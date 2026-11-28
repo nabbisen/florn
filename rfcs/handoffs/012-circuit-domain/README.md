@@ -34,17 +34,15 @@ Milestone M3 is complete (PR-44 to PR-48): Phase 4's exit criterion is met. **M4
 
 **Milestone M4 is complete** with PR-51 (`8839c86`, `dc99597`, 2026-11-28). `guest-diode` agrees with the built-in diode, `cps-loop` and `cps-link` work (the composed actor's `on-message` on every engine), `comparator-latch` passes, and the hostile scenarios fault the same way on every engine. Ten circuit scenarios and the `bit_identity` table are `matched`, bit for bit, on all five engines.
 
-PR-52 is done (`a76058e`, `8ba6db2`, 2026-11-28): `panels.rs` split; series with retention, a workspace per domain, the plot primitives and a time-value viewport; the authoring draft keeps built-in actors.
+PR-53 is done (`ac0ea69`, `8824d68`, `93be490`, 2026-11-29): F-19, the schematic, the plots panel with its keyboard and twin, the inspectors and `limited by: solver`.
 
-**Next: PR-53, the schematic, the plots, the inspectors.** Read its row in `task-breakdown-pr-plan.md`, section 3.8 of `implementation-handoff.md` and B-53 first; it starts from RFC 014 rules 6 to 10 and the external design (revision 3). Put the pictures of the unit in its review-request folder.
+**Next: PR-54, the lab and the journey**, the last unit of milestone M5. Read its row in `task-breakdown-pr-plan.md`, section 3.8 of `implementation-handoff.md` and B-54 first; it starts from RFC 014 rules 11 to 13 and 15 and the external design (revision 3). It brings `motor-lab` with its story in both languages, journey J7 in three browsers, and the draw-budget journey (500 nodes and 200 messages, with the plots running). M5 ends with the owner's own pass over `motor-lab`, at the owner's pace.
 
-**Its first commit, from PR-52's review: finding F-19** (RFC 012 section 11, written before the code):
-1. **The scenario answer's trailing optional section carries each declared domain's table as TOML text**, and the draft writes it back. Every shipped scenario then reads back to its own hash; the kit's test that names `rc-step` as the exception becomes "no exception".
-2. **A nested domain value is written as inline TOML** (`{ input = "rad/s" }`), not Rust's debug text, and the view model reads that. The format tests record the old and the new form of each answer, as F-12 requires.
-
-Also from PR-52's review:
-- A kit test compares the view model's table of the built-ins' layouts and units (`workspace::Drawn::CIRCUIT`) with the circuit domain's own (`builtin_channels` and the units of RFC 012 rule 24), so that the two cannot drift.
-- The plots panel keeps a lane's legend clear of the data. In PR-52's picture the label `pid.output` is drawn over by the trace where it saturates at 1.
+**Its first commit, from PR-53's review:**
+1. **`[views]` travels with the scenario** (F-19 extended). The scenario answer's trailing section carries the `[views]` table's text, the draft writes it back, and the schematic takes positions from it when present (RFC 014 rule 6). A learner's layout is never lost silently.
+2. **Port names never overlap.** A box's ports are spaced by the width of their labels, or the box widens. Today `measurement` and `setpoint` run together on `pid`, and `measurement` and `eth` on `cps-link`'s controller (PR-53's pictures). Add a test that no two labels of the scene overlap.
+3. **`circuit.non-convergence` names a guest device on the net first** (RFC 012 rule 28's row, amended): for a net, a guest device with a pin on it when there is one. `hostile-diverge` then names `d`, not `vs`.
+4. **The stored files are one Tab stop** (a list with roving focus, as the other lists), so that the keyboard count to the plots does not grow with the files a browser keeps.
 
 ## What Phase 4 delivers
 
