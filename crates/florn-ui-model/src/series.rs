@@ -491,16 +491,21 @@ fn builtin_series(
 }
 
 /// A controller's unit for a field of its `control` report (RFC 012 rule 18's `control-units`), as
-/// the module summary carries it: the domain table's `control-units` entry, a map written as
-/// text. A field the table leaves out is dimensionless.
+/// the module summary carries it: the domain table's `control-units` entry, a table written as
+/// inline TOML. A field the table leaves out is dimensionless.
 fn control_unit(m: &ModuleSummary, field: &str) -> Option<String> {
     let (_, table) = m.tables.iter().find(|(name, _)| name == "circuit")?;
     let (_, units) = table.iter().find(|(k, _)| k == "control-units")?;
-    let key = format!("\"{field}\": Text(\"");
-    let start = units.find(&key)? + key.len();
-    let end = units[start..].find('"')?;
-    let unit = &units[start..start + end];
-    (!unit.is_empty()).then(|| unit.to_string())
+    // Inline TOML, `{ input = "rad/s", error = "rad/s" }` (RFC 012 finding F-19).
+    let inner = units.trim().strip_prefix('{')?.strip_suffix('}')?;
+    inner.split(',').find_map(|pair| {
+        let (k, v) = pair.split_once('=')?;
+        if k.trim() != field {
+            return None;
+        }
+        let unit = v.trim().strip_prefix('"')?.strip_suffix('"')?;
+        (!unit.is_empty()).then(|| unit.to_string())
+    })
 }
 
 #[cfg(test)]

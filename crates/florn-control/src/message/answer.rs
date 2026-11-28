@@ -166,6 +166,8 @@ fn scenario_r(d: &mut Decoder) -> Option<ScenarioSummary> {
         })?,
         classes: d.list(|d| Some((d.u8()?, d.text()?)))?,
         limits: d.list(|d| Some((d.text()?, pairs_r(d)?)))?,
+        // Carried by the answer's trailing section, when there is one.
+        tables: Vec::new(),
     })
 }
 fn trace_entry_w(e: &mut Encoder, t: &TraceEntry) {
@@ -522,8 +524,18 @@ pub(super) fn answer_r(d: &mut Decoder) -> Option<Answer> {
 /// The block of version 1 for `a`; `false` when it has nothing to say (and nothing is written).
 fn extension_w(e: &mut Encoder, a: &Answer) -> bool {
     match a {
-        Answer::Scenario(Some(s)) if s.actors.iter().any(|x| x.builtin.is_some()) => {
+        Answer::Scenario(Some(s))
+            if s.actors.iter().any(|x| x.builtin.is_some()) || !s.tables.is_empty() =>
+        {
             e.list(&s.actors, |e, x| opt_text_w(e, &x.builtin));
+            // After the built-ins' names, the domains' tables (finding F-19); a reader of the block
+            // as first written stops after the names and does not look further.
+            if !s.tables.is_empty() {
+                e.list(&s.tables, |e, (domain, body)| {
+                    e.text(domain);
+                    e.text(body);
+                });
+            }
             true
         }
         Answer::Actor(Some(i)) if i.summary.builtin.is_some() => {
@@ -564,6 +576,9 @@ fn extension_r(d: &mut Decoder, a: &mut Answer) -> Option<()> {
             }
             for (actor, name) in s.actors.iter_mut().zip(names) {
                 actor.builtin = name;
+            }
+            if !d.done() {
+                s.tables = d.list(|d| Some((d.text()?, d.text()?)))?;
             }
         }
         Answer::Actor(Some(i)) => i.summary.builtin = opt_text_r(d)?,

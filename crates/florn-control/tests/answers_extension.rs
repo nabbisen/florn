@@ -43,6 +43,7 @@ fn scenario(actors: Vec<ActorSummary>) -> Answer {
         changes: Vec::new(),
         classes: Vec::new(),
         limits: Vec::new(),
+        tables: Vec::new(),
     }))
 }
 
@@ -247,4 +248,34 @@ fn the_inspect_query_and_its_answer_round_trip() {
         unreachable!()
     };
     assert_eq!(value.to_bits(), (-0.0f64).to_bits());
+}
+
+#[test]
+fn a_scenario_carries_each_domains_table_after_the_builtins_names() {
+    // RFC 012 finding F-19: an empty table too, with and without a built-in; the block as first
+    // written (the names alone) still reads, with no tables.
+    for actors in [
+        vec![actor(1, None)],
+        vec![actor(1, Some("circuit/resistor")), actor(2, None)],
+    ] {
+        let Answer::Scenario(Some(mut s)) = scenario(actors) else {
+            unreachable!()
+        };
+        s.tables = vec![
+            ("circuit".into(), String::new()),
+            ("network".into(), "mtu = 1500\nname = \"lan\"\n".into()),
+        ];
+        let with = Answer::Scenario(Some(s.clone()));
+        assert_eq!(answer(&bytes(with.clone())).unwrap(), with);
+        s.tables.clear();
+        let without = Answer::Scenario(Some(s));
+        assert!(bytes(with).len() > bytes(without.clone()).len());
+        assert_eq!(answer(&bytes(without.clone())).unwrap(), without);
+    }
+    // A block of names alone, as 0.4's first form wrote it, has no tables to read.
+    let old = scenario(vec![actor(1, Some("circuit/resistor"))]);
+    let Answer::Scenario(Some(s)) = answer(&bytes(old)).unwrap() else {
+        unreachable!()
+    };
+    assert!(s.tables.is_empty());
 }

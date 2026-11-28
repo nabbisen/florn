@@ -215,6 +215,7 @@ fn every_message_round_trips() {
             }],
             classes: vec![(2, "message".into()), (4, "frame".into())],
             limits: vec![("default".into(), vec![("memory".into(), "2097152B".into())])],
+            tables: Vec::new(),
         })),
         Answer::RunState(RunStateInfo {
             state: RunState::Paused,

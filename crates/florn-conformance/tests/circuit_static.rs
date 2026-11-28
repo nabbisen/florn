@@ -545,3 +545,65 @@ fn a_clean_scenario_has_no_refusal_and_the_same_digest_every_time() {
     // Nothing is advanced yet, so the trace is the run's end alone: the digest does not tell two
     // plants apart before the transient (PR-46); the operating point is read through the inspector.
 }
+
+#[test]
+fn the_view_models_table_of_the_circuits_series_is_the_domains_own() {
+    // The view model cannot depend on the domain, so it keeps the table of what the circuit draws
+    // (`workspace::Drawn::CIRCUIT`: the channel, the field and the unit of each built-in sensor);
+    // this is the control that the two cannot drift (RFC 014 rule 15, item 3; PR-52's review).
+    use florn_domain_circuit::kinds::{KINDS, Role};
+    use florn_ui_model::workspace::Drawn;
+    let d = CircuitDomain::new(Limits::native());
+    // The unit the sensor's signal has when the scenario writes none (RFC 012 rule 4).
+    let unit_of = |dimension: Option<&str>| match dimension {
+        Some("voltage") => Some("V"),
+        Some("current") => Some("A"),
+        Some("angular-speed") => Some("rad/s"),
+        Some("torque") => Some("Nm"),
+        _ => None,
+    };
+    let mut seen = Vec::new();
+    for kind in KINDS {
+        let name = format!("circuit/{}", kind.name);
+        let channels = d.builtin_channels(&name);
+        let entry = Drawn::CIRCUIT.builtins.iter().find(|b| b.builtin == name);
+        let Some(entry) = entry else {
+            assert!(
+                channels.is_empty(),
+                "{name} reports and the view model does not draw it"
+            );
+            continue;
+        };
+        seen.push(name.clone());
+        assert_eq!(channels, [entry.channel], "{name}: the channel");
+        let out = kind
+            .ports
+            .iter()
+            .find(|p| p.role == Role::SignalOut)
+            .unwrap_or_else(|| panic!("{name} has no signal-out port"));
+        assert_eq!(
+            out.name, entry.field,
+            "{name}: the field is its signal-out port's name"
+        );
+        assert_eq!(unit_of(out.dimension), entry.unit, "{name}: the unit");
+    }
+    assert_eq!(
+        seen.len(),
+        Drawn::CIRCUIT.builtins.len(),
+        "every entry is a kind of the domain"
+    );
+    // The first `f64` of each channel at offset 0, which the table assumes.
+    let layouts = d.telemetry();
+    for channel in [CHANNEL_PROBE, CHANNEL_CONDITION] {
+        let name = if channel == CHANNEL_PROBE {
+            "probe"
+        } else {
+            "condition"
+        };
+        let (_, fields) = layouts.iter().find(|(n, _)| *n == name).expect(name);
+        assert_eq!(fields[0].1, "f64", "{name}'s first field");
+    }
+    // What a guest draws is its `control` channel.
+    assert_eq!(Drawn::CIRCUIT.channels, ["control"]);
+    assert!(layouts.iter().any(|(n, _)| *n == "control"));
+}

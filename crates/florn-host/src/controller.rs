@@ -37,7 +37,8 @@ mod summaries;
 
 pub use summaries::export_kinds;
 use summaries::{
-    actor_summary, at, domain_map_text, hex_digest, limit_fields, module_summary, trace_entry,
+    actor_summary, at, domain_map_text, hex_digest, limit_fields, module_summary, table_body,
+    trace_entry,
 };
 
 /// What an export built: the file name, the bytes, whether payloads are in, the modules by hash.

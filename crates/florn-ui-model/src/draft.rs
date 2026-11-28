@@ -82,6 +82,9 @@ pub struct Draft {
     /// is addressed by its place in that list (RFC 004 rule 8), so a scheduled change of a world
     /// (`world:circuit`) is written back to the world it named.
     declared: Vec<String>,
+    /// Each domain's own table as the Host showed it (RFC 012 finding F-19): the lines of its body
+    /// by domain name, an empty one too, written back so that the scenario is the one it was.
+    tables: Vec<(String, String)>,
     next_actor: u32,
     next_connection: u32,
 }
@@ -114,6 +117,7 @@ impl Draft {
             errors: Vec::new(),
             dropped: Vec::new(),
             declared: Vec::new(),
+            tables: Vec::new(),
             next_actor: 1,
             next_connection: FIRST_CONNECTION_ID,
         }
@@ -132,6 +136,7 @@ impl Draft {
         d.seed = Field::new("root", Kind::Integer, &s.seed.to_string());
         d.limits = s.limits.clone();
         d.declared = s.domains.clone();
+        d.tables = s.tables.clone();
         for m in &s.modules {
             d.modules.push(DraftModule {
                 name: m.name.clone(),
@@ -457,6 +462,9 @@ impl Draft {
             for (k, v) in fields {
                 t.push_str(&format!("{k} = {}\n", toml_value(v)));
             }
+        }
+        for (domain, body) in &self.tables {
+            t.push_str(&format!("\n[{domain}]\n{body}"));
         }
         let used: Vec<&DraftModule> = self
             .modules

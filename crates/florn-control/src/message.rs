@@ -524,6 +524,11 @@ pub struct ScenarioSummary {
     pub classes: Vec<(u8, String)>,
     /// `[limits.<class>]` as text, by class (0.2): counts bare, bytes with the unit `B`.
     pub limits: Vec<(String, Fields)>,
+    /// Each declared domain's own table (`[circuit]`, `[network]`; RFC 004 rule 22) as TOML text,
+    /// the lines of its body, by domain name (0.4; RFC 012 finding F-19), so that a draft writes
+    /// the scenario it was made from, an empty table included. A trailing optional section of the
+    /// answer carries them: an answer of a Host without them reads as none.
+    pub tables: Vec<(String, String)>,
 }
 
 /// A value of an intervention's content or a scheduled change, as a front end states it.

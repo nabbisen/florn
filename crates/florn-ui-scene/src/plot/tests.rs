@@ -67,7 +67,7 @@ fn scenario() -> ScenarioSummary {
                 "circuit".into(),
                 vec![(
                     "control-units".into(),
-                    "Map({\"input\": Text(\"rad/s\"), \"error\": Text(\"rad/s\")})".into(),
+                    "{ input = \"rad/s\", error = \"rad/s\" }".into(),
                 )],
             )],
         }],
@@ -76,6 +76,7 @@ fn scenario() -> ScenarioSummary {
         changes: Vec::new(),
         classes: Vec::new(),
         limits: Vec::new(),
+        tables: Vec::new(),
     }
 }
 

@@ -236,13 +236,9 @@ fn the_worlds_identity_base_the_draft_writes_is_the_models() {
 }
 
 #[test]
-fn every_shipped_scenario_reads_back_from_the_draft_to_its_hash_but_the_one_with_a_profile() {
-    // `rc-step` has a `[circuit]` table (the solver's profile, RFC 013 rule 18) that the scenario
-    // summary does not carry (empty as it is: its presence is part of the canonical form), so its
-    // draft writes the scenario without it: another hash. It is the one scenario of the kit that has
-    // a domain table; the review request puts the finding to the
-    // architect (a trailing optional section of the summary, as PR-43 did for the built-in's name).
-    // The test names it, so that a second one, or its repair, is noticed.
+fn every_shipped_scenario_reads_back_from_the_draft_to_its_hash() {
+    // RFC 012 finding F-19: the summary carries each declared domain's table (`rc-step`'s empty
+    // `[circuit]` among them), and the draft writes it back: no scenario is the exception.
     let mut differ = Vec::new();
     for shipped in florn_conformance::shipped::all() {
         let s = shipped.scenario;
@@ -270,7 +266,7 @@ fn every_shipped_scenario_reads_back_from_the_draft_to_its_hash_but_the_one_with
             None => differ.push(format!("{}: does not load", s.name)),
         }
     }
-    assert_eq!(differ, ["rc-step: another hash"], "{differ:#?}");
+    assert!(differ.is_empty(), "{differ:#?}");
 }
 
 // ---- the pictures of the review request: the waveform scene of a real run, drawn as SVG ----
@@ -564,4 +560,43 @@ fn a_move_backward_and_a_new_run_take_their_samples_out_of_the_series() {
         "a new run starts them again"
     );
     assert!(vm.plots.viewport.follow && vm.plots.viewport.from == 0);
+}
+
+#[test]
+fn the_summary_carries_a_domains_table_even_when_it_is_empty_and_nested_values_as_inline_toml() {
+    let rc = florn_conformance::shipped::all()
+        .into_iter()
+        .map(|s| s.scenario)
+        .find(|s| s.name == "rc-step")
+        .expect("rc-step");
+    let (_, vm) = {
+        let mut c = controller();
+        let mut vm = ViewModel::new();
+        vm.connect();
+        pump(&mut c, &mut vm);
+        vm.open_scenario(rc.text(&rc.hashes()).into_bytes());
+        pump(&mut c, &mut vm);
+        (c, vm)
+    };
+    let s = vm.scenario.as_ref().expect("loaded");
+    assert_eq!(s.tables, [("circuit".to_string(), String::new())]);
+    assert!(vm.draft.to_toml().contains("\n[circuit]\n"));
+    // The pid's `control-units` reach the front end as inline TOML.
+    let (_, vm) = run_to_end(&motor_loop());
+    let pid = vm
+        .scenario
+        .as_ref()
+        .and_then(|s| s.modules.iter().find(|m| m.name == "pid"));
+    let table = pid
+        .and_then(|m| m.tables.iter().find(|(n, _)| n == "circuit"))
+        .expect("the circuit table");
+    let units = table
+        .1
+        .iter()
+        .find(|(k, _)| k == "control-units")
+        .expect("units");
+    assert!(
+        units.1.starts_with("{ ") && units.1.contains("input = \"rad/s\""),
+        "{units:?}"
+    );
 }

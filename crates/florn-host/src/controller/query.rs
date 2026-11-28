@@ -97,6 +97,11 @@ impl<E: Engine> Controller<E> {
                         .iter()
                         .map(|(class, l)| (class.clone(), limit_fields(l)))
                         .collect(),
+                    tables: manifest
+                        .domain_tables
+                        .iter()
+                        .map(|(domain, table)| (domain.clone(), table_body(table)))
+                        .collect(),
                 }))
             }
             Query::Decode { protocol, payload } => {

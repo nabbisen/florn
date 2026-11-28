@@ -139,8 +139,86 @@ fn domain_value_text(v: &florn_model::DomainValue) -> String {
         florn_model::DomainValue::Integer(i) => i.to_string(),
         florn_model::DomainValue::Decimal(d) | florn_model::DomainValue::Text(d) => d.clone(),
         florn_model::DomainValue::Boolean(b) => b.to_string(),
-        other => format!("{other:?}"),
+        // A nested value is inline TOML (`{ input = "rad/s" }`), the form a manifest writes it in
+        // and a front end can read (RFC 012 finding F-19), and not Rust's debug text.
+        other => toml_value(other),
     }
+}
+
+/// A key as TOML writes it: bare when it can be, else quoted.
+fn toml_key(k: &str) -> String {
+    if !k.is_empty()
+        && k.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        k.to_string()
+    } else {
+        toml_string(k)
+    }
+}
+
+/// A string as a TOML basic string.
+fn toml_string(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
+                out.push_str(&format!("\\u{:04X}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// A domain value as one TOML value: a number bare (a decimal keeps its point, so that it is read
+/// back as a decimal and the scenario has the same hash), text quoted, a list in brackets and a
+/// table inline.
+pub(super) fn toml_value(v: &florn_model::DomainValue) -> String {
+    use florn_model::DomainValue as V;
+    match v {
+        V::Integer(i) => i.to_string(),
+        V::Decimal(d) => {
+            if d.contains(['.', 'e', 'E']) || d.contains("inf") || d.contains("nan") {
+                d.clone()
+            } else {
+                format!("{d}.0")
+            }
+        }
+        V::Text(t) => toml_string(t),
+        V::Boolean(b) => b.to_string(),
+        V::List(items) => format!(
+            "[{}]",
+            items.iter().map(toml_value).collect::<Vec<_>>().join(", ")
+        ),
+        V::Map(m) => {
+            if m.is_empty() {
+                "{}".to_string()
+            } else {
+                format!(
+                    "{{ {} }}",
+                    m.iter()
+                        .map(|(k, v)| format!("{} = {}", toml_key(k), toml_value(v)))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            }
+        }
+    }
+}
+
+/// A domain's table as the lines of its body (RFC 012 finding F-19): `key = value`, in key order,
+/// each line ended by a newline; an empty table is the empty text.
+pub(super) fn table_body(m: &florn_model::manifest::DomainMap) -> String {
+    m.iter()
+        .map(|(k, v)| format!("{} = {}\n", toml_key(k), toml_value(v)))
+        .collect()
 }
 
 pub(super) fn trace_entry(r: &Record, payloads: &BTreeMap<Digest, Vec<u8>>) -> TraceEntry {
@@ -231,3 +309,6 @@ pub fn export_kinds() -> [FileKind; 4] {
         FileKind::Checkpoint,
     ]
 }
+
+#[cfg(test)]
+mod tests;

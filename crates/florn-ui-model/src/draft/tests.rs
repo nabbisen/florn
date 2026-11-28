@@ -174,6 +174,7 @@ fn builtin_scenario() -> ScenarioSummary {
         }],
         classes: Vec::new(),
         limits: Vec::new(),
+        tables: Vec::new(),
     }
 }
 

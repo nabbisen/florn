@@ -68,7 +68,7 @@ fn scenario() -> ScenarioSummary {
                 ("kind".into(), "controller".into()),
                 (
                     "control-units".into(),
-                    "Map({\"input\": Text(\"rad/s\"), \"error\": Text(\"rad/s\")})".into(),
+                    "{ input = \"rad/s\", error = \"rad/s\" }".into(),
                 ),
             ],
         )],
@@ -120,6 +120,7 @@ fn scenario() -> ScenarioSummary {
         changes: Vec::new(),
         classes: Vec::new(),
         limits: Vec::new(),
+        tables: Vec::new(),
     }
 }
 
@@ -556,8 +557,7 @@ fn the_columns_are_built_again_for_another_window_or_another_width() {
 #[test]
 fn a_unit_the_table_leaves_empty_is_no_unit() {
     let mut s = scenario();
-    s.modules[0].tables[0].1[1].1 =
-        "Map({\"input\": Text(\"\"), \"error\": Text(\"rad/s\")})".into();
+    s.modules[0].tables[0].1[1].1 = "{ input = \"\", error = \"rad/s\" }".into();
     let set = SeriesSet::of(&s, &Drawn::CIRCUIT);
     assert_eq!(set.get(5, 0).and_then(|x| x.unit.as_deref()), None);
     assert_eq!(set.get(5, 2).and_then(|x| x.unit.as_deref()), Some("rad/s"));
