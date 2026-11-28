@@ -13,6 +13,8 @@ pub(super) fn Labs(shared: Shared) -> impl IntoView {
     let i18n = use_i18n();
     let labs = shared.labs;
     let lab = shared.lab;
+    // Whether a run record carries the payload bytes (RFC 005 rule 30): asked for, then previewed.
+    let with_payloads = RwSignal::new(false);
     let rev = shared.rev;
     let sv = StoredValue::new_local(shared.clone());
     let focused = RwSignal::new(0usize);
@@ -84,7 +86,8 @@ pub(super) fn Labs(shared: Shared) -> impl IntoView {
                 <button type="button" id="open-scenario" on:click=move |_| sv.with_value(|s| s.pick_file("scenario"))>{t!(i18n, files.open_scenario)}</button>
                 <button type="button" id="save-scenario" prop:disabled=move || !dropped().is_empty() on:click=move |_| sv.with_value(|s| s.save_scenario())>{t!(i18n, files.save_scenario)}</button>
                 <button type="button" id="import-module" on:click=move |_| sv.with_value(|s| s.pick_file("module"))>{t!(i18n, files.import_module)}</button>
-                <button type="button" id="export-record" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.preview_export(ExportKind::RunRecord { trace: true, payloads: false })))>{t!(i18n, files.export_record)}</button>
+                <label class="export-payloads"><input type="checkbox" id="export-payloads" prop:checked=move || with_payloads.get() on:change=move |ev| with_payloads.set(event_target_checked(&ev))/>{t!(i18n, files.export_payloads)}</label>
+                <button type="button" id="export-record" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.preview_export(ExportKind::RunRecord { trace: true, payloads: with_payloads.get_untracked() })))>{t!(i18n, files.export_record)}</button>
                 <button type="button" id="replay-record" on:click=move |_| sv.with_value(|s| s.pick_file("record"))>{t!(i18n, files.replay_record)}</button>
                 <button type="button" id="load-checkpoint" on:click=move |_| sv.with_value(|s| s.pick_file("checkpoint"))>{t!(i18n, files.load_checkpoint)}</button>
             </div>

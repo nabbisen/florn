@@ -607,3 +607,24 @@ fn the_view_models_table_of_the_circuits_series_is_the_domains_own() {
     assert_eq!(Drawn::CIRCUIT.channels, ["control"]);
     assert!(layouts.iter().any(|(n, _)| *n == "control"));
 }
+
+#[test]
+fn the_view_models_table_of_what_a_learner_can_set_is_the_domains_own() {
+    // RFC 012 rule 15: `v`, `i`, `value`, `threshold`; the view model keeps the table (it cannot
+    // depend on the domain) and this is the control that the two cannot drift.
+    use florn_domain_circuit::kinds::KINDS;
+    use florn_ui_model::workspace::CIRCUIT_SETTABLE;
+    let from_domain: Vec<(String, &str)> = KINDS
+        .iter()
+        .filter_map(|k| k.settable.map(|f| (format!("circuit/{}", k.name), f)))
+        .collect();
+    let from_model: Vec<(String, &str)> = CIRCUIT_SETTABLE
+        .iter()
+        .map(|s| (s.builtin.to_string(), s.field))
+        .collect();
+    let mut a = from_domain;
+    let mut b = from_model;
+    a.sort();
+    b.sort();
+    assert_eq!(a, b);
+}

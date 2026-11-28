@@ -142,6 +142,18 @@ The circuit's results are compared across engines through files the kit records 
 | The workspace is chosen by the domains the scenario declares | `ui_series::the_motor_loop_gets_the_circuits_workspace`; `workspace::tests` |
 | The plots' pictures | `ui_series::the_waveform_scene_of_the_motor_loop_is_drawn_and_kept_under_the_ceiling` (writes SVG when `FLORN_PICTURES` names a folder) |
 
+### RFC 014 rules 11 to 13 and 15, the lab, the journey and the draw budget (PR-54)
+
+| Property | Test |
+|---|---|
+| `motor-lab` runs to its recorded digest, and a set point changed by the view model is applied at an instant the Host reports and followed by the speed after the load step | `ui_series::a_set_point_changed_by_the_view_model_is_applied_at_a_boundary_and_the_speed_follows_it`; the shipped scenario's digest in `scenarios/digests.toml` (the `ladder` test) |
+| The settable built-ins of the view model are the domain's own | `circuit_static::the_view_models_table_of_what_a_learner_can_set_is_the_domains_own` |
+| `[views]` is carried, written back and read by the schematic | `ui_series::a_learners_views_survive_the_draft_and_place_the_boxes_of_the_schematic`; `answers_extension`, `formats_answers` (the new form recorded) |
+| No two labels of any circuit scenario's schematic overlap | `ui_schematic::no_two_labels_of_a_circuit_scenarios_schematic_overlap` |
+| A plant that diverges names the guest device | `circuit_device::stamps_that_never_converge_end_the_run_with_non_convergence_under_stop_run` |
+| J7 in the browsers, the lab's story in both languages, the text typed kept across a switch, the draw budget with 500 nodes and 200 messages, with the schematic of 500 actors and with 100 series | the journeys of `ci/browser/journeys.js` (checks named `J7` and `budget`); the key sets of the two label files by `florn-ui-web`'s `locales` and `catalogue` tests |
+| The browser's record replays natively | the journey's `florn replay` of the exported record; `crates/florn/tests/circuit_replay.rs` for the runner's own |
+
 ### RFC 014 rules 6 to 10 and 15, the schematic, the plots, the inspectors and the status (PR-53)
 
 | Property | Test |

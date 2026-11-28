@@ -203,6 +203,12 @@ chain = "ae4d19e61169ed7bfad730f3703f987a89eaa1e94bc7c13cc7ac3f02e4c59bb4"
 records = 18
 ended = "end-reached"
 
+[runs."motor-lab"]
+seed = 1
+chain = "fa4bec8a09ba3372a1c8898eaeb8395b8e7da121acf242099606b07c9c80be61"
+records = 6005
+ended = "end-reached"
+
 [runs."motor-loop"]
 seed = 1
 chain = "2def5bd5cc9bfd76d797f71e16fd53e21cc18adb5dd884a132f566beb6b8c462"

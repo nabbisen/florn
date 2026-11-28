@@ -486,10 +486,29 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
         .map(|(i, f)| (prefix.to_string(), i, f))
         .collect::<Vec<_>>()
     };
+    let source_ref = NodeRef::<leptos::html::Input>::new();
+    // Not tracked: the field is a fact of the scenario, and the form is made again only when the
+    // selection changes (what a person typed is kept, RFC 005 rule 39).
+    let settable = move |id: u32| -> Option<&'static str> {
+        sv.with_value(|s| s.read(|vm| vm.settable_field(id)).flatten())
+    };
     let actions = move || {
         let sel = selection.get();
         match sel {
             Selection::Actor(id) => view! {
+                {move || settable(id).map(|field| view! {
+                    <form class="source" id="source-form" on:submit=|ev| ev.prevent_default()>
+                        <label>{catalogue::label(lang(), "inspector.source", &[("field", field.to_string())])}
+                            <input type="text" id="source-value" node_ref=source_ref autocomplete="off"/>
+                        </label>
+                        <button type="button" id="source-set" on:click=move |_| {
+                            let text = source_ref.get().map(|i| i.value()).unwrap_or_default();
+                            sv.with_value(|s| s.update(|vm| { vm.set_source(id, &text); }));
+                            if let Some(i) = source_ref.get() { i.set_value(""); }
+                        }>{t!(i18n, inspector.source_set)}</button>
+                        <p class="help">{t!(i18n, inspector.source_help)}</p>
+                    </form>
+                })}
                 <div class="buttons">
                     <button type="button" id="open-in-timeline" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.timeline.filter.actor = Some(id)))>{t!(i18n, inspector.open_in_timeline)}</button>
                     <button type="button" id="node-down" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.set_node(id, false)))>{t!(i18n, inspector.take_node_down)}</button>

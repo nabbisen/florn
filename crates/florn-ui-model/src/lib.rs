@@ -660,6 +660,48 @@ impl ViewModel {
             .collect()
     }
 
+    /// The field of an actor's value a learner can set, when the actor is a built-in the workspace
+    /// lists as settable (RFC 012 rule 15).
+    pub fn settable_field(&self, actor: u32) -> Option<&'static str> {
+        let builtin = self
+            .scenario
+            .as_ref()?
+            .actors
+            .iter()
+            .find(|a| a.id == actor)?
+            .builtin
+            .as_deref()?;
+        self.workspace
+            .settable
+            .iter()
+            .find(|s| s.builtin == builtin)
+            .map(|s| s.field)
+    }
+
+    /// Set a built-in's value as an intervention of kind `source` (RFC 012 rule 15), addressed to
+    /// the circuit's world with the actor and the value as a quantity (`150rad/s`); the Host applies
+    /// it at the next instant boundary and records it as a run input. `false` when the actor has no
+    /// value to set or the scenario has no circuit.
+    pub fn set_source(&mut self, actor: u32, value: &str) -> bool {
+        let (Some(field), Some(world)) = (self.settable_field(actor), self.circuit_world()) else {
+            return false;
+        };
+        let value = value.trim();
+        if value.is_empty() {
+            return false;
+        }
+        self.intervene(
+            world,
+            "source",
+            vec![
+                ("actor".into(), FieldValue::Integer(i64::from(actor))),
+                (field.into(), FieldValue::Text(value.to_string())),
+            ],
+            None,
+        );
+        true
+    }
+
     /// The solver's step proposal in seconds, from the circuit world's inspection (RFC 014 rule
     /// 10: beside `limited by: solver`).
     pub fn solver_step_seconds(&self) -> Option<f64> {

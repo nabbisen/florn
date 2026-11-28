@@ -849,6 +849,15 @@ for (const name of browsers) {
     await runToEnd(page);
     s = await state(page);
     check(s.state === "ended" && s.plots.shown >= 1 && s.plots.rows[0].label === "m1.speed", `${name}: PR-53 the run ends with the motor's speed plotted`, { plots: s.plots && { shown: s.plots.shown, rows: s.plots.rows.map((r) => r.label) } });
+    // After a run the timeline has a row for every event, and the plots are still within the bound:
+    // a row and its "step to here" button are one Tab stop (PR-53's review).
+    await page.focus("#run");
+    let afterRun = 0;
+    for (; afterRun < 120; afterRun++) {
+      await page.keyboard.press(tabKey);
+      if (await page.evaluate(() => document.activeElement && document.activeElement.id === "plots-canvas")) break;
+    }
+    check(afterRun < 48 && (await state(page)).timeline > 100, `${name}: PR-54 after a run of ${(await state(page)).timeline} timeline rows the plots are still reached within 48 presses`, { presses: afterRun + 1 });
     // The cursor moves by one sample of the focused series, from the keyboard.
     await page.focus("#plots-canvas");
     await page.keyboard.press("End");
@@ -951,6 +960,216 @@ for (const name of browsers) {
     await page.close();
   } catch (err) {
     check(false, `${name}: PR-53 limited by the solver`, { error: String(err).split("\n")[0] });
+  }
+  // J7 (RFC 014 rule 12; checklist B-54): open `motor-lab`, run, watch the speed settle and the
+  // controller's samples step along it, see the load step and the recovery, change the set point by
+  // the `source` intervention, export the run record with its payloads (the preview says so), replay
+  // it to a match in the application and under the native Host; a record without payloads replays by
+  // its chain alone.
+  try {
+    const { page, errors } = await openApp(fresh);
+    let s;
+    await page.click('button.lab[data-lab="motor-lab"]');
+    await until(page, (x) => x.state === "ready" && x.nodes === 5, 30000, "motor-lab ready");
+    await page.waitForSelector("#plots", { state: "visible", timeout: 10000 });
+    const title = (await page.textContent("#lab-title")) || "";
+    check(/Motor control/.test(title) && /PID/.test((await page.textContent("#lab-story")) || ""), `${name}: J7 the lab opens with its story`, { title });
+    // "Go to" runs to the tick at the speed chosen: as fast as possible, so that it is quick.
+    await page.selectOption("#speed", "0");
+    const goTo = async (tick) => {
+      await page.fill("#goto-tick", String(tick));
+      await page.click("#goto");
+      return until(page, (x) => x.instant >= tick - 1000000 && x.state !== "running", 120000, `at ${tick}`);
+    };
+    const speedNow = async () => (await state(page)).plots.rows.find((r) => r.label === "m1.speed").value;
+    await goTo(900000000);
+    const settled = await speedNow();
+    check(Math.abs(settled - 100) < 3, `${name}: J7 the speed has settled on the set point before the load step`, { settled });
+    // The controller's series is off until asked for; its samples are steps held to the next.
+    await page.check("#plots-series li:nth-child(3) input");
+    await sleep(300);
+    const before = (await state(page)).plots.rows.find((r) => r.label === "pid.output");
+    check(before && before.value > 0.3 && before.value < 0.6, `${name}: J7 the controller's output is plotted beside the speed`, { before });
+    await goTo(1900000000);
+    const recovered = await speedNow();
+    const after = (await state(page)).plots.rows.find((r) => r.label === "pid.output");
+    check(Math.abs(recovered - 100) < 3 && after.value > before.value + 0.005, `${name}: J7 after the load step at 1 s the controller drives harder and the speed is back`, { recovered, before: before.value, after: after.value });
+    // The set point is changed by an intervention on the first constant.
+    await page.click('#actors button:has-text("sp")');
+    await page.waitForSelector("#source-value", { timeout: 10000 });
+    await page.fill("#source-value", "150rad/s");
+    await page.click("#source-set");
+    s = await until(page, (x) => x.interventions === 1, 10000, "the intervention is listed");
+    await page.selectOption("#speed", "0");
+    await page.click("#run");
+    s = await until(page, (x) => x.state === "ended", 120000, "motor-lab ended");
+    await sleep(500);
+    s = await settledState(page);
+    const final = await speedNow();
+    check(s.applied === 1 && Math.abs(final - 150) < 4.5, `${name}: J7 the intervention is applied at an instant and the speed follows the new set point`, { applied: s.applied, final });
+    // Export with the payloads, previewed first: the preview says the payload bytes are in.
+    await page.check("#export-payloads");
+    const [download] = await Promise.all([
+      page.waitForEvent("download", { timeout: 20000 }),
+      (async () => {
+        await page.click("#export-record");
+        await page.waitForSelector("#export-preview", { timeout: 10000 });
+        const preview = (await page.textContent("#export-preview")) || "";
+        check(/payload bytes included: yes/.test(preview), `${name}: J7 the preview says the payload bytes are included`, { preview: preview.slice(0, 160) });
+        await page.click("#export-confirm");
+      })(),
+    ]);
+    const labRecord = join(dir, `${name}-motor-lab.florn-run`);
+    await download.saveAs(labRecord);
+    const labChain = s.chain;
+    // Replayed in the application: a match, with the intervention applied again.
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#replay-record")]);
+    await chooser.setFiles(labRecord);
+    await until(page, (x) => x.state === "paused" && x.interventions === 0, 20000, "replay started");
+    await page.click("#run");
+    s = await until(page, (x) => x.state === "ended" && x.replay, 120000, "replay ended");
+    await sleep(500);
+    s = await settledState(page);
+    check((s.replay === "replay.matched" || s.replay === "replay.within-tolerance") && s.applied === 1 && s.chain === labChain, `${name}: J7 the replay in the application reads matched, with the intervention applied again`, { replay: s.replay, applied: s.applied });
+    // Replayed by the native Host: matched or within the tolerance, never diverged.
+    if (existsSync(runner)) {
+      const { stdout } = await run(runner, ["replay", labRecord, join(root, "scenarios/motor-lab.toml"), "--modules", join(root, "scenarios/modules")]);
+      check(/^replay = (matched|within-tolerance)$/m.test(stdout), `${name}: J7 the browser's record replays under the native Host to matched or within-tolerance`, { tail: stdout.trim().split("\n").slice(-2) });
+    } else {
+      console.log(JSON.stringify({ notice: `${name}: the runner is not built; J7's native replay is skipped` }));
+    }
+    await consoleCheck(page, errors, `${name}: J7 no error of the application in the console`);
+    await page.close();
+  } catch (err) {
+    check(false, `${name}: J7`, { error: String(err).split("\n")[0] });
+  }
+
+  // J7, the other half: a record exported without the payloads is compared by its chain alone, and
+  // the chains agree.
+  try {
+    const { page, errors } = await openApp(fresh);
+    await page.click('button.lab[data-lab="motor-lab"]');
+    await until(page, (x) => x.state === "ready" && x.nodes === 5, 30000, "motor-lab ready");
+    await runToEnd(page);
+    await sleep(500);
+    const ended = await settledState(page);
+    const [download] = await Promise.all([
+      page.waitForEvent("download", { timeout: 20000 }),
+      (async () => {
+        await page.click("#export-record");
+        await page.waitForSelector("#export-preview", { timeout: 10000 });
+        const preview = (await page.textContent("#export-preview")) || "";
+        check(/payload bytes included: no/.test(preview), `${name}: J7 without the box ticked the preview says the payload bytes are not included`, { preview: preview.slice(0, 160) });
+        await page.click("#export-confirm");
+      })(),
+    ]);
+    const bare = join(dir, `${name}-motor-lab-bare.florn-run`);
+    await download.saveAs(bare);
+    if (existsSync(runner)) {
+      const { stdout } = await run(runner, ["replay", bare, join(root, "scenarios/motor-lab.toml"), "--modules", join(root, "scenarios/modules")]);
+      check(/^replay = matched$/m.test(stdout), `${name}: J7 a record without payloads replays natively by its chain: matched when the chains agree`, { tail: stdout.trim().split("\n").slice(-2) });
+    }
+    check(ended.chain === digests.runs["motor-lab"].chain, `${name}: J7 the lab runs to the digest recorded for it`, { chain: ended.chain });
+    // The language switches and the typed text stays; the story is in Japanese.
+    await page.click('#actors button:has-text("sp")');
+    await page.waitForSelector("#source-value", { timeout: 10000 });
+    await page.fill("#source-value", "１５０rad/s");
+    await page.click("#lang-ja");
+    await sleep(300);
+    const typed = await page.inputValue("#source-value");
+    const titleJa = (await page.textContent("#lab-title")) || "";
+    check(typed === "１５０rad/s" && /モーター制御/.test(titleJa), `${name}: J7 the lab's story is in Japanese and the text typed in the form stays across the switch`, { typed, titleJa });
+    await page.click("#lang-en");
+    await sleep(200);
+    check((await page.inputValue("#source-value")) === "１５０rad/s" && /Motor control/.test((await page.textContent("#lab-title")) || ""), `${name}: J7 and back, with the text still there`);
+    await consoleCheck(page, errors, `${name}: J7 no error of the application in the console (without payloads)`);
+    await page.close();
+  } catch (err) {
+    check(false, `${name}: J7 without payloads`, { error: String(err).split("\n")[0] });
+  }
+
+  // The draw budget (RFC 005 rule 40; external design 3.13; RFC 014 rule 15, item 6): 95th percentile
+  // of the draw at most 8 ms with 500 nodes and 200 moving messages, with the schematic of 500
+  // actors, and with 100 series running in the plots.
+  try {
+    const modulePath = join(root, "scenarios/modules/net_echo.wasm");
+    const hash = (await import("node:crypto")).createHash("sha256").update(await readFile(modulePath)).digest("hex");
+    // 50 senders each with a receiver (100 guests, the chromium capacity is 120), a link of 20 ticks and a
+    // frame every 5: four in flight on each of the 50 links, 200 in all; and 400 blackholes that are nodes too.
+    let text = `florn = 1\nname = "budget"\ndomains = ["core", "network"]\n\n[time]\ntick = "1ns"\nend = "100000ns"\n\n[order]\ntie = "by-identity"\n\n[seed]\nroot = 1\n\n[limits.default]\nmemory = "2MiB"\n\n[modules.net_echo]\nsha256 = "${hash}"\ncontract = "florn:network/router@0.1.0"\n`;
+    for (let k = 0; k < 50; k++) {
+      text += `\n[[actors]]\nid = ${2 * k + 1}\nname = "s${k}"\nkind = "module"\nmodule = "net_echo"\nports = [{ id = 0, name = "p0", type = "network/interface" }]\n[actors.config]\nperiod = 5\necho = false\n`;
+      text += `\n[[actors]]\nid = ${2 * k + 2}\nname = "r${k}"\nkind = "module"\nmodule = "net_echo"\nports = [{ id = 0, name = "p0", type = "network/interface" }]\n[actors.config]\necho = false\n`;
+      text += `\n[[connections]]\nid = ${1000 + k}\nname = "l${k}"\ntype = "network/link"\nports = ["s${k}.p0", "r${k}.p0"]\n[connections.attrs]\ndelay = "20ns"\n`;
+    }
+    for (let k = 0; k < 400; k++) text += `\n[[actors]]\nid = ${101 + k}\nname = "h${k}"\nkind = "builtin"\nbuiltin = "network/blackhole"\nports = [{ id = 0, name = "p0", type = "network/interface" }]\n`;
+    const budgetPath = join(dir, `${name}-budget-network.toml`);
+    await writeFile(budgetPath, text);
+    const { page, errors } = await openApp(fresh);
+    await openScenarioFile(page, budgetPath, 500);
+    await page.selectOption("#speed", "1000");
+    await page.click("#run");
+    await until(page, (x) => x.flights >= 180, 60000, "the messages are in flight");
+    await sleep(3500);
+    const b = await state(page);
+    check(b.flights >= 150 && b.nodes === 500 && b.frame_p95_ms <= 8, `${name}: budget the draw of 500 nodes and about 200 moving messages is within 8 ms at the 95th percentile`, { nodes: b.nodes, flights: b.flights, p95: b.frame_p95_ms, median: b.frame_median_ms });
+    await page.click("#pause");
+    await consoleCheck(page, errors, `${name}: budget no error of the application in the console (network)`);
+    await page.close();
+  } catch (err) {
+    check(false, `${name}: budget (network)`, { error: String(err).split("\n")[0] });
+  }
+  try {
+    // 500 actors of the circuit (a source, 498 resistors in a ladder and a voltmeter, which a scenario
+    // needs to be observed), for the schematic.
+    let text = `florn = 1\nname = "ladder"\ndomains = ["core", "circuit"]\n\n[time]\ntick = "1ns"\nend = "1000000ns"\n\n[order]\ntie = "by-identity"\n\n[seed]\nroot = 1\n\n[limits.default]\nmemory = "2MiB"\n\n[circuit]\nmax-unknowns = 512\n`;
+    const pins = '[{ id = 0, name = "a", type = "circuit/pin" }, { id = 1, name = "b", type = "circuit/pin" }]';
+    text += `\n[[actors]]\nid = 1\nname = "vs"\nkind = "builtin"\nbuiltin = "circuit/voltage-source"\nports = [{ id = 0, name = "p", type = "circuit/pin" }, { id = 1, name = "n", type = "circuit/pin" }]\n[actors.config]\nv = "1V"\n`;
+    for (let k = 1; k <= 498; k++) text += `\n[[actors]]\nid = ${k + 1}\nname = "r${k}"\nkind = "builtin"\nbuiltin = "circuit/resistor"\nports = ${pins}\n[actors.config]\nr = "1ohm"\n`;
+    text += `\n[[actors]]\nid = 500\nname = "vm"\nkind = "builtin"\nbuiltin = "circuit/voltmeter"\nports = [{ id = 0, name = "p", type = "circuit/pin" }, { id = 1, name = "n", type = "circuit/pin" }, { id = 2, name = "v", type = "circuit/signal-out" }]\n[actors.config]\nperiod = "1ms"\n`;
+    text += `\n[[connections]]\nid = 1000\nname = "top"\ntype = "circuit/net"\nports = ["vs.p", "r1.a", "vm.p"]\n`;
+    for (let k = 1; k < 498; k++) text += `\n[[connections]]\nid = ${1000 + k}\nname = "n${k}"\ntype = "circuit/net"\nports = ["r${k}.b", "r${k + 1}.a"]\n`;
+    text += `\n[[connections]]\nid = 1498\nname = "gnd"\ntype = "circuit/net"\nports = ["r498.b", "vs.n", "vm.n"]\n[connections.attrs]\nground = true\n`;
+    const ladder = join(dir, `${name}-budget-ladder.toml`);
+    await writeFile(ladder, text);
+    const { page, errors } = await openApp(fresh);
+    await openScenarioFile(page, ladder, 500);
+    await sleep(4500);
+    const b = await state(page);
+    check(b.scene === "schematic" && b.nodes === 500 && b.frame_p95_ms <= 8, `${name}: budget the draw of the schematic of 500 actors is within 8 ms at the 95th percentile`, { nodes: b.nodes, p95: b.frame_p95_ms, median: b.frame_median_ms });
+    await consoleCheck(page, errors, `${name}: budget no error of the application in the console (schematic)`);
+    await page.close();
+  } catch (err) {
+    check(false, `${name}: budget (schematic)`, { error: String(err).split("\n")[0] });
+  }
+  try {
+    // 100 sensors on a ladder of 20 resistors, each sampling every millisecond: 100 series running in the plots.
+    let text = `florn = 1\nname = "sensors"\ndomains = ["core", "circuit"]\n\n[time]\ntick = "1ns"\nend = "50000000ns"\n\n[order]\ntie = "by-identity"\n\n[seed]\nroot = 1\n\n[limits.default]\nmemory = "2MiB"\n`;
+    const pins = '[{ id = 0, name = "a", type = "circuit/pin" }, { id = 1, name = "b", type = "circuit/pin" }]';
+    text += `\n[[actors]]\nid = 1\nname = "vs"\nkind = "builtin"\nbuiltin = "circuit/voltage-source"\nports = [{ id = 0, name = "p", type = "circuit/pin" }, { id = 1, name = "n", type = "circuit/pin" }]\n[actors.config]\nv = "5V"\n`;
+    for (let k = 1; k <= 20; k++) text += `\n[[actors]]\nid = ${k + 1}\nname = "r${k}"\nkind = "builtin"\nbuiltin = "circuit/resistor"\nports = ${pins}\n[actors.config]\nr = "100ohm"\n`;
+    for (let k = 1; k <= 100; k++) text += `\n[[actors]]\nid = ${100 + k}\nname = "m${k}"\nkind = "builtin"\nbuiltin = "circuit/voltmeter"\nports = [{ id = 0, name = "p", type = "circuit/pin" }, { id = 1, name = "n", type = "circuit/pin" }, { id = 2, name = "v", type = "circuit/signal-out" }]\n[actors.config]\nperiod = "1ms"\n`;
+    const pinsOf = (k) => `"r${k}.b"`;
+    text += `\n[[connections]]\nid = 1000\nname = "top"\ntype = "circuit/net"\nports = ["vs.p", "r1.a", "m1.p"]\n`;
+    for (let k = 1; k < 20; k++) text += `\n[[connections]]\nid = ${1000 + k}\nname = "n${k}"\ntype = "circuit/net"\nports = [${pinsOf(k)}, "r${k + 1}.a", "m${k + 1}.p"]\n`;
+    const gnd = ['"r20.b"', '"vs.n"'];
+    for (let k = 1; k <= 100; k++) gnd.push(`"m${k}.n"`);
+    for (let k = 21; k <= 100; k++) gnd.push(`"m${k}.p"`);
+    text += `\n[[connections]]\nid = 1020\nname = "gnd"\ntype = "circuit/net"\nports = [${gnd.join(", ")}]\n[connections.attrs]\nground = true\n`;
+    const sensors = join(dir, `${name}-budget-sensors.toml`);
+    await writeFile(sensors, text);
+    const { page, errors } = await openApp(fresh);
+    await openScenarioFile(page, sensors, 121);
+    await page.selectOption("#speed", "0");
+    await page.click("#run");
+    await until(page, (x) => x.state === "ended", 120000, "the sensors' run ended");
+    await sleep(3500);
+    const b = await state(page);
+    check(b.plots.series === 100 && b.plots.shown === 100 && b.frame_p95_ms <= 8, `${name}: budget the draw with 100 series running in the plots is within 8 ms at the 95th percentile`, { series: b.plots.series, shown: b.plots.shown, p95: b.frame_p95_ms, median: b.frame_median_ms });
+    await consoleCheck(page, errors, `${name}: budget no error of the application in the console (plots)`);
+    await page.close();
+  } catch (err) {
+    check(false, `${name}: budget (plots)`, { error: String(err).split("\n")[0] });
   }
   await fresh.close();
 

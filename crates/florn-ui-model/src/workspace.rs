@@ -31,6 +31,36 @@ pub struct BuiltinSeries {
     pub unit: Option<&'static str>,
 }
 
+/// A built-in with a value a learner can set while the plant runs (RFC 012 rule 15): its
+/// `<domain>/<name>` and the field a `source` intervention or a scheduled change sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Settable {
+    pub builtin: &'static str,
+    pub field: &'static str,
+}
+
+/// What the circuit lets a learner set (RFC 012 rule 15; the kit compares the table with the
+/// domain's own): `v` of a `voltage-source`, `i` of a `current-source`, `value` of a `constant`,
+/// `threshold` of a `comparator`.
+pub const CIRCUIT_SETTABLE: &[Settable] = &[
+    Settable {
+        builtin: "circuit/voltage-source",
+        field: "v",
+    },
+    Settable {
+        builtin: "circuit/current-source",
+        field: "i",
+    },
+    Settable {
+        builtin: "circuit/constant",
+        field: "value",
+    },
+    Settable {
+        builtin: "circuit/comparator",
+        field: "threshold",
+    },
+];
+
 /// What a domain draws as series: the guests' channels by name (a guest declares its layouts; the
 /// domain says which of them it draws) and the built-ins' reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,6 +118,8 @@ pub struct Workspace {
     /// The channels of a guest the timeline lists as reports (RFC 008 rule 17 for the network): a
     /// report on one is decoded by the layout the module declares for it, whatever the domain.
     pub reads: &'static [&'static str],
+    /// The built-ins whose value a `source` intervention sets.
+    pub settable: &'static [Settable],
 }
 
 /// What the network's views read (RFC 008 rule 17; RFC 011 rule 8).
@@ -116,6 +148,7 @@ impl Workspace {
                 drawn: Drawn::CIRCUIT,
                 // A controller's reports are its series (rule 3); the timeline lists the activations.
                 reads: &[],
+                settable: CIRCUIT_SETTABLE,
             };
         }
         Self {
@@ -123,6 +156,7 @@ impl Workspace {
             panels: Vec::new(),
             drawn: Drawn::NONE,
             reads: NETWORK_READS,
+            settable: &[],
         }
     }
 

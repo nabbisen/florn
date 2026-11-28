@@ -27,6 +27,22 @@ pub fn motor_loop() -> Scenario {
     Scenario::raw("motor-loop", 1_500_000_000, motor_loop_text(), &["pid"])
 }
 
+/// `motor-lab` (RFC 014 rule 11): `motor-loop` for the application's lab list, with its story. The
+/// same plant and controller for three seconds instead of one and a half, so that the start-up
+/// transient, the load step at one second and the recovery, and a set-point change a learner makes
+/// by an intervention, all fit in a run: the sensor (identity 2) has a lower identity than the
+/// controller (identity 5), though the order at a tick is by structure (RFC 012 rule 10).
+pub fn motor_lab() -> Scenario {
+    Scenario::raw("motor-lab", 3_000_000_000, motor_lab_text(), &["pid"])
+}
+
+/// The manifest text of `motor-lab`.
+pub fn motor_lab_text() -> String {
+    motor_loop_text()
+        .replace("name = \"motor-loop\"", "name = \"motor-lab\"")
+        .replace("end = \"1500000000ns\"", "end = \"3000000000ns\"")
+}
+
 /// The manifest text of `motor-loop`, with `@pid@` for the controller module's hash: the tests of
 /// the controller's rows change a line of it.
 pub fn motor_loop_text() -> String {

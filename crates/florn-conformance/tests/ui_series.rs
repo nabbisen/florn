@@ -489,3 +489,88 @@ fn a_learners_views_survive_the_draft_and_place_the_boxes_of_the_schematic() {
     assert_eq!((at("vs").x, at("vs").y), (0.0, 0.0));
     assert_eq!((at("pid").x, at("pid").y), (600.0, 100.0));
 }
+
+#[test]
+fn a_set_point_changed_by_the_view_model_is_applied_at_a_boundary_and_the_speed_follows_it() {
+    // RFC 014 rule 11 and rule 12 (J7): "a set-point change by the `source` intervention on the first
+    // `constant`" of `motor-lab`; the intervention is listed, applied at an instant the Host reports,
+    // and the loop settles on the new set point after the load step and its recovery.
+    let lab = florn_conformance::circuit_scenarios::motor_lab();
+    let mut c = controller();
+    let mut vm = ViewModel::new();
+    vm.connect();
+    pump(&mut c, &mut vm);
+    vm.open_scenario(lab.text(&lab.hashes()).into_bytes());
+    pump(&mut c, &mut vm);
+    for bytes in lab.modules().into_values() {
+        vm.load_module(bytes);
+    }
+    pump(&mut c, &mut vm);
+    vm.new_run(Some(1));
+    pump(&mut c, &mut vm);
+    let step_to = |c: &mut C, vm: &mut ViewModel, tick: u64| {
+        vm.step(Unit::ToTick(tick));
+        pump(c, vm);
+    };
+    step_to(&mut c, &mut vm, 900_000_000);
+    let speed = |vm: &ViewModel| {
+        vm.series
+            .get(2, 0)
+            .and_then(Series::latest)
+            .expect("speed")
+            .value
+    };
+    assert!(
+        (speed(&vm) - 100.0).abs() < 3.0,
+        "settled on 100 before the load step: {}",
+        speed(&vm)
+    );
+    step_to(&mut c, &mut vm, 1_900_000_000);
+    assert!(
+        (speed(&vm) - 100.0).abs() < 3.0,
+        "recovered from the load step: {}",
+        speed(&vm)
+    );
+    // The first `constant` is the set point (identity 3): 150 rad/s.
+    assert!(vm.set_source(3, "150rad/s"));
+    pump(&mut c, &mut vm);
+    while vm.run.state != RunState::Ended {
+        vm.step(Unit::ToTick(vm.run.now.map_or(0, |a| a.tick) + 100_000_000));
+        pump(&mut c, &mut vm);
+    }
+    assert_eq!(vm.interventions.len(), 1);
+    let applied = vm.interventions[0]
+        .applied_at
+        .expect("applied at an instant the Host reports");
+    assert!(
+        applied.tick >= 1_899_000_000 && applied.tick < 2_000_000_000,
+        "{applied:?}"
+    );
+    assert!(
+        (speed(&vm) - 150.0).abs() < 4.5,
+        "settled on the new set point: {}",
+        speed(&vm)
+    );
+    // The picture of the review request: the whole lab run, the speed and the controller's series.
+    if let Ok(dir) = std::env::var("FLORN_PICTURES") {
+        for i in 0..3 {
+            vm.plots.toggle(5, i);
+        }
+        vm.plots.viewport.size = florn_ui_model::Point { x: 900.0, y: 460.0 };
+        let end = vm.run.now.map_or(0, |a| a.tick);
+        vm.plots.viewport.fit(0, end);
+        let scene = florn_ui_scene::waveforms(&mut vm);
+        let dir = std::path::Path::new(&dir);
+        std::fs::create_dir_all(dir).expect("the folder");
+        std::fs::write(
+            dir.join("waveforms-lab.svg"),
+            common::picture::svg(
+                &scene,
+                900.0,
+                460.0,
+                "motor-lab: the load step at 1 s, the set point raised to 150 rad/s at 1.9 s",
+            ),
+        )
+        .expect("the picture");
+    }
+}

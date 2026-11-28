@@ -18,6 +18,7 @@ pub const CIRCUIT: &[&str] = &[
     "rc-step",
     "comparator-latch",
     "motor-loop",
+    "motor-lab",
     "cps-loop",
     "cps-link",
     "diode-clip",

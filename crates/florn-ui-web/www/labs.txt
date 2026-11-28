@@ -1,5 +1,6 @@
 ospf-lab
 bgp-lab
+motor-lab
 dv-triangle
 dv-chain
 net-delay

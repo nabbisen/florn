@@ -631,3 +631,23 @@ fn a_box_is_as_wide_as_the_labels_on_its_edges_and_no_two_ports_share_a_place() 
     // The width is the same for the same actor wherever it is: a plain box stays plain.
     assert_eq!(l.box_of(2).unwrap().w, BOX_W);
 }
+
+#[test]
+fn a_long_name_or_kind_widens_the_box_it_is_written_in() {
+    let mut s = loop_scenario();
+    s.connections.clear();
+    s.actors[3].name = "a_resistor_with_a_rather_long_name_indeed".into();
+    let l = Schematic::of(&s);
+    let b = l.box_of(1).unwrap();
+    assert!(
+        b.w >= 40.0 * NAME_CHAR,
+        "forty characters of a name need their room: {}",
+        b.w
+    );
+    // The kind too: a built-in of a long name.
+    let mut s = loop_scenario();
+    s.connections.clear();
+    s.actors[2].builtin = Some("circuit/a-kind-with-a-very-long-name-indeed-yes".into());
+    let l = Schematic::of(&s);
+    assert!(l.box_of(2).unwrap().w >= 45.0 * KIND_CHAR);
+}

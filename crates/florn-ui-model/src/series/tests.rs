@@ -664,3 +664,57 @@ fn the_guest_device_models_of_a_scenario_are_those_its_modules_contract_says() {
     vm.apply(&florn_control::Message::Answer(Answer::Scenario(Some(s))));
     assert_eq!(vm.device_models(), ["pid"]);
 }
+
+#[test]
+fn a_source_intervention_names_the_actor_and_the_field_the_workspace_lists() {
+    use florn_control::{Command, Message};
+    let mut vm = crate::ViewModel::new();
+    vm.apply(&Message::Answer(Answer::Scenario(Some(scenario()))));
+    // The scenario's built-ins: the voltage source (1) and the constant (3) have a value to set; the
+    // motor (2) and a guest (5) have not.
+    assert_eq!(vm.settable_field(1), Some("v"));
+    assert_eq!(vm.settable_field(3), Some("value"));
+    assert_eq!(vm.settable_field(2), None);
+    assert_eq!(vm.settable_field(5), None);
+    assert_eq!(vm.settable_field(99), None);
+    vm.take_outbox();
+    assert!(!vm.set_source(2, "1V"), "nothing to set on a motor");
+    assert!(!vm.set_source(3, "  "), "no value, no intervention");
+    assert!(vm.take_outbox().is_empty());
+    assert!(vm.set_source(3, " 150rad/s "));
+    let sent: Vec<_> = vm
+        .take_outbox()
+        .into_iter()
+        .filter_map(|m| match m {
+            Message::Command(Command::Intervene {
+                target,
+                content,
+                at,
+            }) => Some((target, content, at)),
+            _ => None,
+        })
+        .collect();
+    let content = florn_control::intervention_content(
+        "source",
+        &[
+            ("actor".into(), florn_control::FieldValue::Integer(3)),
+            (
+                "value".into(),
+                florn_control::FieldValue::Text("150rad/s".into()),
+            ),
+        ],
+    );
+    assert_eq!(
+        sent,
+        [(crate::draft::WORLD_IDENTITY_BASE + 1, content, None)]
+    );
+    assert_eq!(vm.interventions.len(), 1);
+    assert_eq!(vm.interventions[0].kind, "source");
+    // A network scenario lists nothing settable.
+    let mut net = scenario();
+    net.domains = vec!["core".into(), "network".into()];
+    let mut vm = crate::ViewModel::new();
+    vm.apply(&Message::Answer(Answer::Scenario(Some(net))));
+    assert_eq!(vm.settable_field(1), None);
+    assert!(!vm.set_source(1, "1V"));
+}

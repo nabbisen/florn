@@ -59,7 +59,8 @@
   "replay_record": "Replay a run record…",
   "replay_note": "Replay executes the run again from its inputs and applies the recorded interventions at their instants; playback would only display a trace.",
   "preview_title": "Export preview",
-  "confirm": "Write the file"
+  "confirm": "Write the file",
+  "export_payloads": "Include payload bytes in the record"
  },
  "actors": {
   "title": "Actors",
@@ -115,7 +116,9 @@
   "take_node_down": "Take this actor down at the next instant",
   "bring_node_up": "Bring this actor up at the next instant",
   "take_link_down": "Take this link down at the next instant",
-  "bring_link_up": "Bring this link up at the next instant"
+  "bring_link_up": "Bring this link up at the next instant",
+  "source_set": "Set",
+  "source_help": "An intervention of kind source: applied at the next instant boundary and recorded as an input of the run."
  },
  "timeline": {
   "title": "Timeline",

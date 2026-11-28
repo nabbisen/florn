@@ -228,6 +228,9 @@ fn definitions() -> Vec<Shipped> {
         normal(echo_pair()),
         // The closed loop of Phase 4's exit criterion (RFC 012 rule 27): a PID controller, a DC motor.
         normal(crate::circuit_scenarios::motor_loop()),
+        // The lab of 0.4 (RFC 014 rule 11): the same loop for three seconds, with its story in the
+        // application's lab list.
+        normal(crate::circuit_scenarios::motor_lab()),
         // The same loop with the controller on a network (RFC 012 rule 22): two domains in one actor.
         normal(crate::circuit_scenarios::cps_loop()),
         // The same plant with a peer that sends the set point over a link, so that the composed
