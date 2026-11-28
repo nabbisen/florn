@@ -851,6 +851,8 @@ for (const name of browsers) {
     check(s.state === "ended" && s.plots.shown >= 1 && s.plots.rows[0].label === "m1.speed", `${name}: PR-53 the run ends with the motor's speed plotted`, { plots: s.plots && { shown: s.plots.shown, rows: s.plots.rows.map((r) => r.label) } });
     // After a run the timeline has a row for every event, and the plots are still within the bound:
     // a row and its "step to here" button are one Tab stop (PR-53's review).
+    // The trace comes to the timeline in windows after the run ends: wait for the rows to be there.
+    await until(page, (x) => x.timeline > 1000, 60000, "the timeline holds the run's rows");
     await page.focus("#run");
     let afterRun = 0;
     for (; afterRun < 120; afterRun++) {
