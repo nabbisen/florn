@@ -1090,89 +1090,6 @@ for (const name of browsers) {
     check(false, `${name}: J7 without payloads`, { error: String(err).split("\n")[0] });
   }
 
-  // The draw budget (RFC 005 rule 40; external design 3.13; RFC 014 rule 15, item 6): 95th percentile
-  // of the draw at most 8 ms with 500 nodes and 200 moving messages, with the schematic of 500
-  // actors, and with 100 series running in the plots.
-  try {
-    const modulePath = join(root, "scenarios/modules/net_echo.wasm");
-    const hash = (await import("node:crypto")).createHash("sha256").update(await readFile(modulePath)).digest("hex");
-    // 50 senders each with a receiver (100 guests, the chromium capacity is 120), a link of 20 ticks and a
-    // frame every 5: four in flight on each of the 50 links, 200 in all; and 400 blackholes that are nodes too.
-    let text = `florn = 1\nname = "budget"\ndomains = ["core", "network"]\n\n[time]\ntick = "1ns"\nend = "100000ns"\n\n[order]\ntie = "by-identity"\n\n[seed]\nroot = 1\n\n[limits.default]\nmemory = "2MiB"\n\n[modules.net_echo]\nsha256 = "${hash}"\ncontract = "florn:network/router@0.1.0"\n`;
-    for (let k = 0; k < 50; k++) {
-      text += `\n[[actors]]\nid = ${2 * k + 1}\nname = "s${k}"\nkind = "module"\nmodule = "net_echo"\nports = [{ id = 0, name = "p0", type = "network/interface" }]\n[actors.config]\nperiod = 5\necho = false\n`;
-      text += `\n[[actors]]\nid = ${2 * k + 2}\nname = "r${k}"\nkind = "module"\nmodule = "net_echo"\nports = [{ id = 0, name = "p0", type = "network/interface" }]\n[actors.config]\necho = false\n`;
-      text += `\n[[connections]]\nid = ${1000 + k}\nname = "l${k}"\ntype = "network/link"\nports = ["s${k}.p0", "r${k}.p0"]\n[connections.attrs]\ndelay = "20ns"\n`;
-    }
-    for (let k = 0; k < 400; k++) text += `\n[[actors]]\nid = ${101 + k}\nname = "h${k}"\nkind = "builtin"\nbuiltin = "network/blackhole"\nports = [{ id = 0, name = "p0", type = "network/interface" }]\n`;
-    const budgetPath = join(dir, `${name}-budget-network.toml`);
-    await writeFile(budgetPath, text);
-    const { page, errors } = await openApp(fresh);
-    await openScenarioFile(page, budgetPath, 500);
-    await page.selectOption("#speed", "1000");
-    await page.click("#run");
-    await until(page, (x) => x.flights >= 180, 60000, "the messages are in flight");
-    await sleep(3500);
-    const b = await state(page);
-    check(b.flights >= 150 && b.nodes === 500 && b.frame_p95_ms <= 8, `${name}: budget the draw of 500 nodes and about 200 moving messages is within 8 ms at the 95th percentile`, { nodes: b.nodes, flights: b.flights, p95: b.frame_p95_ms, median: b.frame_median_ms });
-    await page.click("#pause");
-    await consoleCheck(page, errors, `${name}: budget no error of the application in the console (network)`);
-    await page.close();
-  } catch (err) {
-    check(false, `${name}: budget (network)`, { error: String(err).split("\n")[0] });
-  }
-  try {
-    // 500 actors of the circuit (a source, 498 resistors in a ladder and a voltmeter, which a scenario
-    // needs to be observed), for the schematic.
-    let text = `florn = 1\nname = "ladder"\ndomains = ["core", "circuit"]\n\n[time]\ntick = "1ns"\nend = "1000000ns"\n\n[order]\ntie = "by-identity"\n\n[seed]\nroot = 1\n\n[limits.default]\nmemory = "2MiB"\n\n[circuit]\nmax-unknowns = 512\n`;
-    const pins = '[{ id = 0, name = "a", type = "circuit/pin" }, { id = 1, name = "b", type = "circuit/pin" }]';
-    text += `\n[[actors]]\nid = 1\nname = "vs"\nkind = "builtin"\nbuiltin = "circuit/voltage-source"\nports = [{ id = 0, name = "p", type = "circuit/pin" }, { id = 1, name = "n", type = "circuit/pin" }]\n[actors.config]\nv = "1V"\n`;
-    for (let k = 1; k <= 498; k++) text += `\n[[actors]]\nid = ${k + 1}\nname = "r${k}"\nkind = "builtin"\nbuiltin = "circuit/resistor"\nports = ${pins}\n[actors.config]\nr = "1ohm"\n`;
-    text += `\n[[actors]]\nid = 500\nname = "vm"\nkind = "builtin"\nbuiltin = "circuit/voltmeter"\nports = [{ id = 0, name = "p", type = "circuit/pin" }, { id = 1, name = "n", type = "circuit/pin" }, { id = 2, name = "v", type = "circuit/signal-out" }]\n[actors.config]\nperiod = "1ms"\n`;
-    text += `\n[[connections]]\nid = 1000\nname = "top"\ntype = "circuit/net"\nports = ["vs.p", "r1.a", "vm.p"]\n`;
-    for (let k = 1; k < 498; k++) text += `\n[[connections]]\nid = ${1000 + k}\nname = "n${k}"\ntype = "circuit/net"\nports = ["r${k}.b", "r${k + 1}.a"]\n`;
-    text += `\n[[connections]]\nid = 1498\nname = "gnd"\ntype = "circuit/net"\nports = ["r498.b", "vs.n", "vm.n"]\n[connections.attrs]\nground = true\n`;
-    const ladder = join(dir, `${name}-budget-ladder.toml`);
-    await writeFile(ladder, text);
-    const { page, errors } = await openApp(fresh);
-    await openScenarioFile(page, ladder, 500);
-    await sleep(4500);
-    const b = await state(page);
-    check(b.scene === "schematic" && b.nodes === 500 && b.frame_p95_ms <= 8, `${name}: budget the draw of the schematic of 500 actors is within 8 ms at the 95th percentile`, { nodes: b.nodes, p95: b.frame_p95_ms, median: b.frame_median_ms });
-    await consoleCheck(page, errors, `${name}: budget no error of the application in the console (schematic)`);
-    await page.close();
-  } catch (err) {
-    check(false, `${name}: budget (schematic)`, { error: String(err).split("\n")[0] });
-  }
-  try {
-    // 100 sensors on a ladder of 20 resistors, each sampling every millisecond: 100 series running in the plots.
-    let text = `florn = 1\nname = "sensors"\ndomains = ["core", "circuit"]\n\n[time]\ntick = "1ns"\nend = "50000000ns"\n\n[order]\ntie = "by-identity"\n\n[seed]\nroot = 1\n\n[limits.default]\nmemory = "2MiB"\n`;
-    const pins = '[{ id = 0, name = "a", type = "circuit/pin" }, { id = 1, name = "b", type = "circuit/pin" }]';
-    text += `\n[[actors]]\nid = 1\nname = "vs"\nkind = "builtin"\nbuiltin = "circuit/voltage-source"\nports = [{ id = 0, name = "p", type = "circuit/pin" }, { id = 1, name = "n", type = "circuit/pin" }]\n[actors.config]\nv = "5V"\n`;
-    for (let k = 1; k <= 20; k++) text += `\n[[actors]]\nid = ${k + 1}\nname = "r${k}"\nkind = "builtin"\nbuiltin = "circuit/resistor"\nports = ${pins}\n[actors.config]\nr = "100ohm"\n`;
-    for (let k = 1; k <= 100; k++) text += `\n[[actors]]\nid = ${100 + k}\nname = "m${k}"\nkind = "builtin"\nbuiltin = "circuit/voltmeter"\nports = [{ id = 0, name = "p", type = "circuit/pin" }, { id = 1, name = "n", type = "circuit/pin" }, { id = 2, name = "v", type = "circuit/signal-out" }]\n[actors.config]\nperiod = "1ms"\n`;
-    const pinsOf = (k) => `"r${k}.b"`;
-    text += `\n[[connections]]\nid = 1000\nname = "top"\ntype = "circuit/net"\nports = ["vs.p", "r1.a", "m1.p"]\n`;
-    for (let k = 1; k < 20; k++) text += `\n[[connections]]\nid = ${1000 + k}\nname = "n${k}"\ntype = "circuit/net"\nports = [${pinsOf(k)}, "r${k + 1}.a", "m${k + 1}.p"]\n`;
-    const gnd = ['"r20.b"', '"vs.n"'];
-    for (let k = 1; k <= 100; k++) gnd.push(`"m${k}.n"`);
-    for (let k = 21; k <= 100; k++) gnd.push(`"m${k}.p"`);
-    text += `\n[[connections]]\nid = 1020\nname = "gnd"\ntype = "circuit/net"\nports = [${gnd.join(", ")}]\n[connections.attrs]\nground = true\n`;
-    const sensors = join(dir, `${name}-budget-sensors.toml`);
-    await writeFile(sensors, text);
-    const { page, errors } = await openApp(fresh);
-    await openScenarioFile(page, sensors, 121);
-    await page.selectOption("#speed", "0");
-    await page.click("#run");
-    await until(page, (x) => x.state === "ended", 120000, "the sensors' run ended");
-    await sleep(3500);
-    const b = await state(page);
-    check(b.plots.series === 100 && b.plots.shown === 100 && b.frame_p95_ms <= 8, `${name}: budget the draw with 100 series running in the plots is within 8 ms at the 95th percentile`, { series: b.plots.series, shown: b.plots.shown, p95: b.frame_p95_ms, median: b.frame_median_ms });
-    await consoleCheck(page, errors, `${name}: budget no error of the application in the console (plots)`);
-    await page.close();
-  } catch (err) {
-    check(false, `${name}: budget (plots)`, { error: String(err).split("\n")[0] });
-  }
   await fresh.close();
 
   // RFC 011 rule 8 (checklist C29): the BGP lab opens from the list with its story, its peer
@@ -1339,6 +1256,93 @@ for (const name of browsers) {
   }
 
   check(foreign.size === 0, `${name}: the network log holds the application's origin only`, { foreign: [...foreign] });
+  // The draw budget runs last and in a context of its own: a scenario of 500 actors and a hundred guests
+  // is a load for a browser, and what comes after it should not depend on how the browser took it.
+  const heavy = await browser.newContext({ acceptDownloads: true });
+  // The draw budget (RFC 005 rule 40; external design 3.13; RFC 014 rule 15, item 6): 95th percentile
+  // of the draw at most 8 ms with 500 nodes and 200 moving messages, with the schematic of 500
+  // actors, and with 100 series running in the plots.
+  try {
+    const modulePath = join(root, "scenarios/modules/net_echo.wasm");
+    const hash = (await import("node:crypto")).createHash("sha256").update(await readFile(modulePath)).digest("hex");
+    // 50 senders each with a receiver (100 guests, the chromium capacity is 120), a link of 20 ticks and a
+    // frame every 5: four in flight on each of the 50 links, 200 in all; and 400 blackholes that are nodes too.
+    let text = `florn = 1\nname = "budget"\ndomains = ["core", "network"]\n\n[time]\ntick = "1ns"\nend = "100000ns"\n\n[order]\ntie = "by-identity"\n\n[seed]\nroot = 1\n\n[limits.default]\nmemory = "2MiB"\n\n[modules.net_echo]\nsha256 = "${hash}"\ncontract = "florn:network/router@0.1.0"\n`;
+    for (let k = 0; k < 50; k++) {
+      text += `\n[[actors]]\nid = ${2 * k + 1}\nname = "s${k}"\nkind = "module"\nmodule = "net_echo"\nports = [{ id = 0, name = "p0", type = "network/interface" }]\n[actors.config]\nperiod = 5\necho = false\n`;
+      text += `\n[[actors]]\nid = ${2 * k + 2}\nname = "r${k}"\nkind = "module"\nmodule = "net_echo"\nports = [{ id = 0, name = "p0", type = "network/interface" }]\n[actors.config]\necho = false\n`;
+      text += `\n[[connections]]\nid = ${1000 + k}\nname = "l${k}"\ntype = "network/link"\nports = ["s${k}.p0", "r${k}.p0"]\n[connections.attrs]\ndelay = "20ns"\n`;
+    }
+    for (let k = 0; k < 400; k++) text += `\n[[actors]]\nid = ${101 + k}\nname = "h${k}"\nkind = "builtin"\nbuiltin = "network/blackhole"\nports = [{ id = 0, name = "p0", type = "network/interface" }]\n`;
+    const budgetPath = join(dir, `${name}-budget-network.toml`);
+    await writeFile(budgetPath, text);
+    const { page, errors } = await openApp(heavy);
+    await openScenarioFile(page, budgetPath, 500);
+    await page.selectOption("#speed", "1000");
+    await page.click("#run");
+    await until(page, (x) => x.flights >= 180, 60000, "the messages are in flight");
+    await sleep(3500);
+    const b = await state(page);
+    check(b.flights >= 150 && b.nodes === 500 && b.frame_p95_ms <= 8, `${name}: budget the draw of 500 nodes and about 200 moving messages is within 8 ms at the 95th percentile`, { nodes: b.nodes, flights: b.flights, p95: b.frame_p95_ms, median: b.frame_median_ms });
+    await page.click("#pause");
+    await consoleCheck(page, errors, `${name}: budget no error of the application in the console (network)`);
+    await page.close();
+  } catch (err) {
+    check(false, `${name}: budget (network)`, { error: String(err).split("\n")[0] });
+  }
+  try {
+    // 500 actors of the circuit (a source, 498 resistors in a ladder and a voltmeter, which a scenario
+    // needs to be observed), for the schematic.
+    let text = `florn = 1\nname = "ladder"\ndomains = ["core", "circuit"]\n\n[time]\ntick = "1ns"\nend = "1000000ns"\n\n[order]\ntie = "by-identity"\n\n[seed]\nroot = 1\n\n[limits.default]\nmemory = "2MiB"\n\n[circuit]\nmax-unknowns = 512\n`;
+    const pins = '[{ id = 0, name = "a", type = "circuit/pin" }, { id = 1, name = "b", type = "circuit/pin" }]';
+    text += `\n[[actors]]\nid = 1\nname = "vs"\nkind = "builtin"\nbuiltin = "circuit/voltage-source"\nports = [{ id = 0, name = "p", type = "circuit/pin" }, { id = 1, name = "n", type = "circuit/pin" }]\n[actors.config]\nv = "1V"\n`;
+    for (let k = 1; k <= 498; k++) text += `\n[[actors]]\nid = ${k + 1}\nname = "r${k}"\nkind = "builtin"\nbuiltin = "circuit/resistor"\nports = ${pins}\n[actors.config]\nr = "1ohm"\n`;
+    text += `\n[[actors]]\nid = 500\nname = "vm"\nkind = "builtin"\nbuiltin = "circuit/voltmeter"\nports = [{ id = 0, name = "p", type = "circuit/pin" }, { id = 1, name = "n", type = "circuit/pin" }, { id = 2, name = "v", type = "circuit/signal-out" }]\n[actors.config]\nperiod = "1ms"\n`;
+    text += `\n[[connections]]\nid = 1000\nname = "top"\ntype = "circuit/net"\nports = ["vs.p", "r1.a", "vm.p"]\n`;
+    for (let k = 1; k < 498; k++) text += `\n[[connections]]\nid = ${1000 + k}\nname = "n${k}"\ntype = "circuit/net"\nports = ["r${k}.b", "r${k + 1}.a"]\n`;
+    text += `\n[[connections]]\nid = 1498\nname = "gnd"\ntype = "circuit/net"\nports = ["r498.b", "vs.n", "vm.n"]\n[connections.attrs]\nground = true\n`;
+    const ladder = join(dir, `${name}-budget-ladder.toml`);
+    await writeFile(ladder, text);
+    const { page, errors } = await openApp(heavy);
+    await openScenarioFile(page, ladder, 500);
+    await sleep(4500);
+    const b = await state(page);
+    check(b.scene === "schematic" && b.nodes === 500 && b.frame_p95_ms <= 8, `${name}: budget the draw of the schematic of 500 actors is within 8 ms at the 95th percentile`, { nodes: b.nodes, p95: b.frame_p95_ms, median: b.frame_median_ms });
+    await consoleCheck(page, errors, `${name}: budget no error of the application in the console (schematic)`);
+    await page.close();
+  } catch (err) {
+    check(false, `${name}: budget (schematic)`, { error: String(err).split("\n")[0] });
+  }
+  try {
+    // 100 sensors on a ladder of 20 resistors, each sampling every millisecond: 100 series running in the plots.
+    let text = `florn = 1\nname = "sensors"\ndomains = ["core", "circuit"]\n\n[time]\ntick = "1ns"\nend = "50000000ns"\n\n[order]\ntie = "by-identity"\n\n[seed]\nroot = 1\n\n[limits.default]\nmemory = "2MiB"\n`;
+    const pins = '[{ id = 0, name = "a", type = "circuit/pin" }, { id = 1, name = "b", type = "circuit/pin" }]';
+    text += `\n[[actors]]\nid = 1\nname = "vs"\nkind = "builtin"\nbuiltin = "circuit/voltage-source"\nports = [{ id = 0, name = "p", type = "circuit/pin" }, { id = 1, name = "n", type = "circuit/pin" }]\n[actors.config]\nv = "5V"\n`;
+    for (let k = 1; k <= 20; k++) text += `\n[[actors]]\nid = ${k + 1}\nname = "r${k}"\nkind = "builtin"\nbuiltin = "circuit/resistor"\nports = ${pins}\n[actors.config]\nr = "100ohm"\n`;
+    for (let k = 1; k <= 100; k++) text += `\n[[actors]]\nid = ${100 + k}\nname = "m${k}"\nkind = "builtin"\nbuiltin = "circuit/voltmeter"\nports = [{ id = 0, name = "p", type = "circuit/pin" }, { id = 1, name = "n", type = "circuit/pin" }, { id = 2, name = "v", type = "circuit/signal-out" }]\n[actors.config]\nperiod = "1ms"\n`;
+    const pinsOf = (k) => `"r${k}.b"`;
+    text += `\n[[connections]]\nid = 1000\nname = "top"\ntype = "circuit/net"\nports = ["vs.p", "r1.a", "m1.p"]\n`;
+    for (let k = 1; k < 20; k++) text += `\n[[connections]]\nid = ${1000 + k}\nname = "n${k}"\ntype = "circuit/net"\nports = [${pinsOf(k)}, "r${k + 1}.a", "m${k + 1}.p"]\n`;
+    const gnd = ['"r20.b"', '"vs.n"'];
+    for (let k = 1; k <= 100; k++) gnd.push(`"m${k}.n"`);
+    for (let k = 21; k <= 100; k++) gnd.push(`"m${k}.p"`);
+    text += `\n[[connections]]\nid = 1020\nname = "gnd"\ntype = "circuit/net"\nports = [${gnd.join(", ")}]\n[connections.attrs]\nground = true\n`;
+    const sensors = join(dir, `${name}-budget-sensors.toml`);
+    await writeFile(sensors, text);
+    const { page, errors } = await openApp(heavy);
+    await openScenarioFile(page, sensors, 121);
+    await page.selectOption("#speed", "0");
+    await page.click("#run");
+    await until(page, (x) => x.state === "ended", 120000, "the sensors' run ended");
+    await sleep(3500);
+    const b = await state(page);
+    check(b.plots.series === 100 && b.plots.shown === 100 && b.frame_p95_ms <= 8, `${name}: budget the draw with 100 series running in the plots is within 8 ms at the 95th percentile`, { series: b.plots.series, shown: b.plots.shown, p95: b.frame_p95_ms, median: b.frame_median_ms });
+    await consoleCheck(page, errors, `${name}: budget no error of the application in the console (plots)`);
+    await page.close();
+  } catch (err) {
+    check(false, `${name}: budget (plots)`, { error: String(err).split("\n")[0] });
+  }
+  await heavy.close();
   await browser.close();
 }
 server.close();
