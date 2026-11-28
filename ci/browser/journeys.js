@@ -1137,7 +1137,7 @@ for (const name of browsers) {
     await consoleCheck(page, errors, `${name}: BGP lab no error of the application in the console`);
     await page.close();
   } catch (err) {
-    check(false, `${name}: BGP lab`, { error: String(err).split("\n")[0] });
+    check(false, `${name}: BGP lab`, { error: String(err).split("\n").slice(0, 8).join(" | ") });
   }
 
   // RFC 009 rule 20 (WEB-004): the web application manifest and its icons, from the origin.
@@ -1250,7 +1250,7 @@ for (const name of browsers) {
     check(isolated, `${name}: the cached application is cross-origin isolated`);
     await page.close();
   } catch (err) {
-    check(false, `${name}: offline start`, { error: String(err).split("\n")[0] });
+    check(false, `${name}: offline start`, { error: String(err).split("\n").slice(0, 8).join(" | ") });
   } finally {
     await context.setOffline(false);
   }
