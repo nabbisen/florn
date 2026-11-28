@@ -639,6 +639,27 @@ impl ViewModel {
         }
     }
 
+    /// The actors that are a guest device model (RFC 012 rule 19), by name: where a plant that
+    /// stops converging has one, its model is a step to check (RFC 014 rule 9). The device the
+    /// solver names is the owner of the unknown with the largest residual, which for a net is the
+    /// lowest-identity device on it and not always the one that is wrong.
+    pub fn device_models(&self) -> Vec<String> {
+        let Some(s) = &self.scenario else {
+            return Vec::new();
+        };
+        s.actors
+            .iter()
+            .filter(|a| {
+                a.module.as_ref().is_some_and(|m| {
+                    s.modules
+                        .iter()
+                        .any(|x| x.name == *m && x.contract.starts_with("florn:circuit/device@"))
+                })
+            })
+            .map(|a| a.name.clone())
+            .collect()
+    }
+
     /// The solver's step proposal in seconds, from the circuit world's inspection (RFC 014 rule
     /// 10: beside `limited by: solver`).
     pub fn solver_step_seconds(&self) -> Option<f64> {

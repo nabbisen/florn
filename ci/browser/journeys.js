@@ -917,7 +917,7 @@ for (const name of browsers) {
     await page.click("#select-world");
     await page.waitForFunction(() => document.querySelector("#inspector-nonconvergence"), null, { timeout: 10000 });
     const text = (await page.textContent("#inspector-nonconvergence")) || "";
-    check(text.includes(s.non_convergence.actor) && /newton\.max-iterations/.test(text) && /gear2/.test(text) && /hold/.test(text), `${name}: PR-53 the world's inspector names the device and the steps to take`, { text: text.slice(0, 400) });
+    check(text.includes(s.non_convergence.actor) && /newton\.max-iterations/.test(text) && /gear2/.test(text) && /hold/.test(text) && /check the device model d/.test(text), `${name}: PR-53 the world's inspector names the device, the guest's model to check and the steps to take`, { text: text.slice(0, 600) });
     await page.click("#lang-ja");
     await sleep(300);
     const ja = (await page.textContent("#inspector-nonconvergence")) || "";

@@ -386,7 +386,7 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
                 if vm.selection != Selection::World {
                     return None;
                 }
-                vm.non_convergence.clone()
+                vm.non_convergence.clone().map(|n| (n, vm.device_models()))
             })
             .flatten()
         })
@@ -522,7 +522,7 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
             <p class="help">{t!(i18n, inspector.help)}</p>
             <p id="inspector-kind" class="kind">{title}</p>
             <dl id="inspector-facts">{move || facts().into_iter().map(|(k, v)| view! { <dt>{label(k)}</dt><dd data-fact=k>{v}</dd> }).collect_view()}</dl>
-            {move || non_convergence().map(|n| view! {
+            {move || non_convergence().map(|(n, devices)| view! {
                 <div id="inspector-nonconvergence" class="problems">
                     <p>{catalogue::label(lang(), "inspect.nonconv", &[("tick", catalogue::group(n.tick)), ("iterations", n.iterations.to_string()), ("actor", n.actor.clone())])}</p>
                     <p>{t!(i18n, inspect.nonconv_next)}</p>
@@ -530,7 +530,7 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
                         <li>{t!(i18n, inspect.next_iterations)}</li>
                         <li>{t!(i18n, inspect.next_method)}</li>
                         <li>{t!(i18n, inspect.next_min_step)}</li>
-                        <li>{catalogue::label(lang(), "inspect.next_device", &[("actor", n.actor.clone())])}</li>
+                        {devices.into_iter().map(|d| view! { <li>{catalogue::label(lang(), "inspect.next_device", &[("actor", d)])}</li> }).collect_view()}
                         <li>{t!(i18n, inspect.next_hold)}</li>
                     </ul>
                 </div>

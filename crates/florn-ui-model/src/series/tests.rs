@@ -647,3 +647,19 @@ fn a_plant_that_stopped_converging_is_a_state_until_the_next_run() {
     vm.apply(&Message::Answer(Answer::Scenario(Some(scenario()))));
     assert_eq!(vm.non_convergence, None);
 }
+
+#[test]
+fn the_guest_device_models_of_a_scenario_are_those_its_modules_contract_says() {
+    let mut s = scenario();
+    let mut vm = crate::ViewModel::new();
+    vm.apply(&florn_control::Message::Answer(Answer::Scenario(Some(
+        s.clone(),
+    ))));
+    assert!(
+        vm.device_models().is_empty(),
+        "a controller is no device model"
+    );
+    s.modules[0].contract = "florn:circuit/device@0.1.0".into();
+    vm.apply(&florn_control::Message::Answer(Answer::Scenario(Some(s))));
+    assert_eq!(vm.device_models(), ["pid"]);
+}
