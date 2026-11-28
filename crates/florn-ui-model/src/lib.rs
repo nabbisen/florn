@@ -21,12 +21,12 @@ pub mod timeline;
 pub mod topology;
 pub mod workspace;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use florn_control::display::Record;
 use florn_control::message::{
-    ActorInfo, CapacityInfo, CheckpointSummary, ExportPreview, ModuleSummary, RunStateInfo,
-    ScenarioSummary, SupportInfo, TelemetryRecord,
+    ActorInfo, CapacityInfo, CheckpointSummary, ExportPreview, Inspection, ModuleSummary,
+    RunStateInfo, ScenarioSummary, SupportInfo, TelemetryRecord,
 };
 use florn_control::{
     Answer, At, Command, Ends, ExportKind, FieldValue, FileKind, Message, Notification, Pacing,
@@ -154,6 +154,15 @@ pub struct InterventionView {
     pub applied_at: Option<At>,
 }
 
+/// The state of a plant that stopped converging (RFC 013 rule 17; RFC 014 rule 9): the cause, with
+/// the device named; the next steps are the catalogue's words for it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NonConvergence {
+    pub actor: String,
+    pub tick: u64,
+    pub iterations: u64,
+}
+
 /// A notification shown as a state (§3.8), until dismissed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notice {
@@ -219,6 +228,15 @@ pub struct ViewModel {
     loading_draft: bool,
     /// Trace records of the run the Host holds, from the last progress or state.
     records_available: u64,
+    /// What the domains say of the elements the view shows, the latest answer of each `inspect`
+    /// query by identity (RFC 014 rule 9; RFC 012 finding F-12): the selected built-in, net or
+    /// signal and the circuit's world, asked again at each progress. Reads of the last accepted
+    /// state: asking changes no digest (RFC 001 rule 39).
+    pub inspections: BTreeMap<u32, Inspection>,
+    inspect_asked: VecDeque<u32>,
+    /// The plant stopped converging, from `circuit.non-convergence` (RFC 013 rule 17): the device
+    /// with the largest residual, the tick and the iterations, until the next run.
+    pub non_convergence: Option<NonConvergence>,
     /// A branch started: the next run identity is this run gone on, not a new run.
     branching: Option<String>,
     /// The instant a move backward reached, said by `run.rewound`, until the state follows.
@@ -570,7 +588,72 @@ impl ViewModel {
         if let Selection::Actor(id) = s {
             self.query(Query::Actor { id });
         }
+        self.refresh_inspections();
     }
+
+    /// The identity of the circuit's world, where the scenario declares the domain (RFC 004 rule 8:
+    /// the place among the declared domains).
+    pub fn circuit_world(&self) -> Option<u32> {
+        let n = self
+            .scenario
+            .as_ref()?
+            .domains
+            .iter()
+            .position(|d| d == "circuit")?;
+        Some(draft::WORLD_IDENTITY_BASE + n as u32)
+    }
+
+    /// The identities whose inspection the view shows now: the selected built-in, net or signal of
+    /// a circuit, and the circuit's world (the status line's step and the world's inspector).
+    fn inspected(&self) -> Vec<u32> {
+        let Some(world) = self.circuit_world() else {
+            return Vec::new();
+        };
+        let mut ids = vec![world];
+        let Some(s) = &self.scenario else {
+            return ids;
+        };
+        match self.selection {
+            Selection::Actor(id) if s.actors.iter().any(|a| a.id == id && a.module.is_none()) => {
+                ids.push(id);
+            }
+            Selection::Connection(id)
+                if s.connections.iter().any(|c| {
+                    c.id == id && c.ty.as_deref().is_some_and(|t| t.starts_with("circuit/"))
+                }) =>
+            {
+                ids.push(id);
+            }
+            _ => {}
+        }
+        ids
+    }
+
+    /// Ask again for what the domains say of the elements shown, unless an answer is on its way.
+    fn refresh_inspections(&mut self) {
+        for id in self.inspected() {
+            if !self.inspect_asked.contains(&id) {
+                self.inspect_asked.push_back(id);
+                self.query(Query::Inspect { id });
+            }
+        }
+    }
+
+    /// The solver's step proposal in seconds, from the circuit world's inspection (RFC 014 rule
+    /// 10: beside `limited by: solver`).
+    pub fn solver_step_seconds(&self) -> Option<f64> {
+        let world = self.circuit_world()?;
+        let i = self.inspections.get(&world)?;
+        i.fields.iter().find_map(|f| match &f.value {
+            florn_control::message::InspectValue::Real { value, unit }
+                if f.name == "proposal" && unit == "ticks" =>
+            {
+                Some(*value * self.plots.seconds_per_tick)
+            }
+            _ => None,
+        })
+    }
+
     /// Keyboard: the next or previous actor in list order (the list is one Tab stop).
     pub fn select_step(&mut self, step: i32) {
         let n = self.topology.nodes.len() as i32;
@@ -843,7 +926,19 @@ impl ViewModel {
             }
             Answer::Done => {}
             // An inspector of a plant is drawn by the circuit workspace (RFC 014, PR-53).
-            Answer::Inspection(_) => {}
+            Answer::Inspection(i) => {
+                let asked = self.inspect_asked.pop_front();
+                match (i, asked) {
+                    (Some(i), _) => {
+                        self.inspections.insert(i.id, i.clone());
+                    }
+                    // Nothing to say of it: what was kept of it goes.
+                    (None, Some(id)) => {
+                        self.inspections.remove(&id);
+                    }
+                    (None, None) => {}
+                }
+            }
             Answer::Checkpoints(list) => self.checkpoints = list.clone(),
         }
     }
@@ -884,6 +979,7 @@ impl ViewModel {
         };
         self.records_available = r.records;
         self.fetch_trace();
+        self.refresh_inspections();
     }
 
     /// The run moved backward (RFC 009 rule 7): what the trace held after the instant is gone
@@ -941,6 +1037,8 @@ impl ViewModel {
         self.status.dropped = 0;
         self.status.replay = None;
         self.status.limited_by = None;
+        self.inspections.clear();
+        self.non_convergence = None;
         self.undone.clear();
         self.go_back = None;
         self.run.parent = None;
@@ -982,6 +1080,7 @@ impl ViewModel {
         self.run.records = p.records;
         self.records_available = p.records;
         self.fetch_trace();
+        self.refresh_inspections();
     }
 
     /// The run is known to have ended and its state answer is on the way: what only the answer
@@ -1036,6 +1135,17 @@ impl ViewModel {
                     self.status.limited_by = Some(w.clone());
                 }
                 return;
+            }
+            "circuit.non-convergence" => {
+                if let (Some(Value::Name(actor)), Some(Value::Tick(tick)), Some(Value::Count(n))) =
+                    (get("actor"), get("tick"), get("iterations"))
+                {
+                    self.non_convergence = Some(NonConvergence {
+                        actor: actor.clone(),
+                        tick: *tick,
+                        iterations: *n,
+                    });
+                }
             }
             "host.swapping" => {
                 if let (Some(Value::Count(r)), Some(Value::Count(a))) =

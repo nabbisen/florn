@@ -1,4 +1,5 @@
 //! The inspector and the fields of a form (§3.6).
+use super::plots::{number, seconds_text};
 use super::{roving, tabindex};
 use crate::shell::i18n_gen::i18n::*;
 use crate::shell::{Shared, catalogue, lang_of};
@@ -300,6 +301,96 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
             .unwrap_or_default()
         })
     };
+    // What the domain says of the selected element or of its world (RFC 014 rule 9): the fields as
+    // the Host answered, a real with its unit; the names are the catalogue's where it has them.
+    let inspection = move || -> Vec<(String, String)> {
+        rev.track();
+        sv.with_value(|s| {
+            s.read(|vm| {
+                let id = match vm.selection {
+                    Selection::Actor(id) | Selection::Connection(id) => Some(id),
+                    Selection::World => vm.circuit_world(),
+                    _ => None,
+                };
+                let Some(i) = id.and_then(|id| vm.inspections.get(&id)) else {
+                    return Vec::new();
+                };
+                i.fields
+                    .iter()
+                    .map(|f| {
+                        let name = match f.name.as_str() {
+                            "status" => t_string!(i18n, inspect.status).to_string(),
+                            "method" => t_string!(i18n, inspect.method).to_string(),
+                            "control" => t_string!(i18n, inspect.control).to_string(),
+                            "solved" => t_string!(i18n, inspect.solved).to_string(),
+                            "proposal" => t_string!(i18n, inspect.proposal).to_string(),
+                            "steps" => t_string!(i18n, inspect.steps).to_string(),
+                            "iterations" => t_string!(i18n, inspect.iterations).to_string(),
+                            "rejected" => t_string!(i18n, inspect.rejected).to_string(),
+                            "rejections" => t_string!(i18n, inspect.rejections).to_string(),
+                            "at-minimum" => t_string!(i18n, inspect.at_minimum).to_string(),
+                            "pending-breakpoints" => {
+                                t_string!(i18n, inspect.pending_breakpoints).to_string()
+                            }
+                            "next-advance" => t_string!(i18n, inspect.next_advance).to_string(),
+                            "operating-point" => {
+                                t_string!(i18n, inspect.operating_point).to_string()
+                            }
+                            "unknowns" => t_string!(i18n, inspect.unknowns).to_string(),
+                            "kind" => t_string!(i18n, inspect.kind).to_string(),
+                            "voltage" => t_string!(i18n, inspect.voltage).to_string(),
+                            "held" => t_string!(i18n, inspect.held).to_string(),
+                            "frozen" => t_string!(i18n, inspect.frozen).to_string(),
+                            "unit" => t_string!(i18n, inspect.unit).to_string(),
+                            "producer" => t_string!(i18n, inspect.producer).to_string(),
+                            "current" => t_string!(i18n, inspect.current).to_string(),
+                            "speed" => t_string!(i18n, inspect.speed).to_string(),
+                            // A pin's or a port's name is the scenario's, as written.
+                            other => other.to_string(),
+                        };
+                        let value = match &f.value {
+                            florn_ui_model::florn_control::message::InspectValue::Text(t) => {
+                                t.clone()
+                            }
+                            florn_ui_model::florn_control::message::InspectValue::Real {
+                                value,
+                                unit,
+                            } => {
+                                if unit.is_empty() {
+                                    number(*value)
+                                } else if unit == "ticks" {
+                                    // A time in ticks is also said in seconds (RFC 014 rule 9).
+                                    format!(
+                                        "{} {unit} ({})",
+                                        number(*value),
+                                        seconds_text(*value * vm.plots.seconds_per_tick)
+                                    )
+                                } else {
+                                    format!("{} {unit}", number(*value))
+                                }
+                            }
+                        };
+                        (name, value)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+        })
+    };
+    // The state of a plant that stopped converging, with its cause and what to change (RFC 013
+    // rule 17): shown with the world's inspection.
+    let non_convergence = move || {
+        rev.track();
+        sv.with_value(|s| {
+            s.read(|vm| {
+                if vm.selection != Selection::World {
+                    return None;
+                }
+                vm.non_convergence.clone()
+            })
+            .flatten()
+        })
+    };
     let label = move |key: &str| -> String {
         match key {
             "name" => t_string!(i18n, inspector.name).to_string(),
@@ -431,6 +522,20 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
             <p class="help">{t!(i18n, inspector.help)}</p>
             <p id="inspector-kind" class="kind">{title}</p>
             <dl id="inspector-facts">{move || facts().into_iter().map(|(k, v)| view! { <dt>{label(k)}</dt><dd data-fact=k>{v}</dd> }).collect_view()}</dl>
+            {move || non_convergence().map(|n| view! {
+                <div id="inspector-nonconvergence" class="problems">
+                    <p>{catalogue::label(lang(), "inspect.nonconv", &[("tick", catalogue::group(n.tick)), ("iterations", n.iterations.to_string()), ("actor", n.actor.clone())])}</p>
+                    <p>{t!(i18n, inspect.nonconv_next)}</p>
+                    <ul>
+                        <li>{t!(i18n, inspect.next_iterations)}</li>
+                        <li>{t!(i18n, inspect.next_method)}</li>
+                        <li>{t!(i18n, inspect.next_min_step)}</li>
+                        <li>{catalogue::label(lang(), "inspect.next_device", &[("actor", n.actor.clone())])}</li>
+                        <li>{t!(i18n, inspect.next_hold)}</li>
+                    </ul>
+                </div>
+            })}
+            <dl id="inspector-inspection" class="inspection">{move || inspection().into_iter().map(|(k, v)| view! { <dt>{k.clone()}</dt><dd data-inspect=k>{v}</dd> }).collect_view()}</dl>
             <form id="inspector-fields" on:submit=|ev| ev.prevent_default()>
                 {move || fields().into_iter().map(|(prefix, i, f)| view! { <FieldInput shared=sv.with_value(|s| s.clone()) prefix=prefix index=i field=f on_type=on_type on_commit=on_commit/> }).collect_view()}
             </form>

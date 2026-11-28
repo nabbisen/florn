@@ -33,7 +33,7 @@ pub(super) fn Canvas(shared: Shared) -> impl IntoView {
                             x: w as f32,
                             y: h as f32,
                         };
-                        florn_ui_scene::fit_all(&mut vm);
+                        s.view.borrow_mut().fit(&mut vm);
                     }
                 });
             }
@@ -62,7 +62,7 @@ pub(super) fn Canvas(shared: Shared) -> impl IntoView {
             *last_fit.borrow_mut() = name;
             sv.with_value(|s| {
                 if let Ok(mut vm) = s.vm.try_borrow_mut() {
-                    florn_ui_scene::fit_all(&mut vm);
+                    s.view.borrow_mut().fit(&mut vm);
                 }
             });
         }
@@ -71,10 +71,14 @@ pub(super) fn Canvas(shared: Shared) -> impl IntoView {
         rev.track();
         sv.with_value(|s| {
             s.read(|vm| {
-                let d = florn_ui_scene::build(vm, vm.topology.instant).description;
+                let d = s.view.borrow_mut().description(vm);
+                let key = match vm.workspace.scene() {
+                    florn_ui_model::workspace::SceneKind::Schematic => "canvas.schematic",
+                    florn_ui_model::workspace::SceneKind::Topology => "canvas.label",
+                };
                 catalogue::label(
                     lang_of(i18n.get_locale()),
-                    "canvas.label",
+                    key,
                     &[
                         ("nodes", d.nodes.to_string()),
                         ("links", d.links.to_string()),
@@ -123,7 +127,7 @@ pub(super) fn Canvas(shared: Shared) -> impl IntoView {
                 y: ev.offset_y() as f32,
             };
             let hit = sv.with_value(|s| {
-                s.read(|vm| florn_ui_scene::hit_test(vm, p, 10.0))
+                s.read(|vm| s.view.borrow_mut().hit_test(vm, p, 10.0))
                     .unwrap_or_default()
             });
             sv.with_value(|s| s.select(hit));

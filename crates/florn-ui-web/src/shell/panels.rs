@@ -8,6 +8,7 @@ mod header;
 mod inspector;
 mod labs;
 mod notices;
+mod plots;
 mod timeline;
 
 use super::i18n_gen::i18n::*;
@@ -18,6 +19,7 @@ use inspector::InspectorPanel;
 use labs::{Actors, Labs};
 use leptos::prelude::*;
 use notices::Notices;
+use plots::Plots;
 use timeline::{Interventions, Timeline};
 use wasm_bindgen::JsCast;
 
@@ -35,7 +37,7 @@ pub(super) fn roving(ev: web_sys::KeyboardEvent) {
     else {
         return;
     };
-    let Some(li) = target.closest("li").ok().flatten() else {
+    let Some(li) = target.closest("li, tr").ok().flatten() else {
         return;
     };
     let sibling = if step > 0 {
@@ -86,7 +88,10 @@ pub fn App() -> impl IntoView {
                 <Interventions shared=s.clone()/>
             </div>
         </main>
-        <Timeline shared=s.clone()/>
+        <div class="bottom">
+            <Timeline shared=s.clone()/>
+            <Plots shared=s.clone()/>
+        </div>
         <Notices shared=s/>
     }
     .into_any()

@@ -8,14 +8,14 @@
 //! part of the run: it is what a person looks at (a per-browser convenience, rule 7).
 use std::collections::BTreeSet;
 
-use crate::series::Series;
+use crate::series::{Series, SeriesSet};
 use crate::topology::Point;
 
 /// The room the axes take in the panel: the value axis's labels on the left, the time axis's under
-/// the lanes, the unit of the value axis above them, a little air on the right.
+/// the lanes, a little air above and on the right (a lane's legend and its axis' unit are inside the area, in the strip above its frame).
 pub const MARGIN_LEFT: f32 = 64.0;
 pub const MARGIN_BOTTOM: f32 = 28.0;
-pub const MARGIN_TOP: f32 = 20.0;
+pub const MARGIN_TOP: f32 = 8.0;
 pub const MARGIN_RIGHT: f32 = 12.0;
 
 /// The window the run starts with, in ticks, before any sample says more.
@@ -116,6 +116,22 @@ impl PlotViewport {
     }
 }
 
+/// One row of the table that is the plots' accessible twin (RFC 014 rule 8): a visible series, its
+/// unit and its value at the cursor.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    pub actor: u32,
+    pub index: u8,
+    pub label: String,
+    pub unit: Option<String>,
+    /// The value held at the cursor: the last sample at or before it; `None` before the first.
+    pub value: Option<f32>,
+    /// The tick of that sample.
+    pub at: Option<u64>,
+    /// The series the arrow keys move the cursor along.
+    pub focused: bool,
+}
+
 /// What the plots show: the window, the toggles and the cursor.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plots {
@@ -126,6 +142,9 @@ pub struct Plots {
     pub cursor: Option<u64>,
     /// A tick's length in seconds, from the scenario.
     pub seconds_per_tick: f64,
+    /// The series the keyboard moves the cursor along, by actor and index; the first shown when
+    /// none is.
+    pub focus: Option<(u32, u8)>,
 }
 
 impl Default for Plots {
@@ -135,6 +154,7 @@ impl Default for Plots {
             toggled: BTreeSet::new(),
             cursor: None,
             seconds_per_tick: 1e-9,
+            focus: None,
         }
     }
 }
@@ -151,6 +171,128 @@ impl Plots {
         if !self.toggled.remove(&(actor, index)) {
             self.toggled.insert((actor, index));
         }
+    }
+
+    /// The series the keyboard moves along: the focused one if it is shown, else the first shown.
+    pub fn focused<'a>(&self, set: &'a SeriesSet) -> Option<&'a Series> {
+        let shown = || set.list().iter().filter(|s| self.shown(s));
+        self.focus
+            .and_then(|(a, i)| shown().find(|s| s.source.actor == a && s.source.index == i))
+            .or_else(|| shown().next())
+    }
+
+    /// Focus a series (the person clicked its row or toggled it on).
+    pub fn focus_on(&mut self, actor: u32, index: u8) {
+        self.focus = Some((actor, index));
+    }
+
+    /// The cursor moves by `steps` samples of the focused series (negative: back): to the next
+    /// sample after the cursor, or the previous before it, and stops at the ends. The cursor is
+    /// the person's from then on (it no longer follows the instant), and the window is released
+    /// to show it if it lies outside.
+    pub fn step_cursor(&mut self, set: &SeriesSet, now: u64, steps: i64) {
+        let Some(s) = self.focused(set) else {
+            return;
+        };
+        let mut at = self.cursor.unwrap_or(now);
+        for _ in 0..steps.unsigned_abs() {
+            let next = if steps > 0 {
+                s.samples().map(|p| p.tick).find(|t| *t > at)
+            } else {
+                s.samples().map(|p| p.tick).take_while(|t| *t < at).last()
+            };
+            match next {
+                Some(t) => at = t,
+                None => break,
+            }
+        }
+        self.put_cursor(at);
+    }
+
+    /// Home and End: the cursor goes to the series' first or last sample.
+    pub fn cursor_to_end(&mut self, set: &SeriesSet, last: bool) {
+        let Some(s) = self.focused(set) else {
+            return;
+        };
+        let t = if last {
+            s.latest().map(|p| p.tick)
+        } else {
+            s.oldest()
+        };
+        if let Some(t) = t {
+            self.put_cursor(t);
+        }
+    }
+
+    /// Page up and page down: the cursor moves by the window's length, to the sample at or before
+    /// the tick it lands on.
+    pub fn page_cursor(&mut self, set: &SeriesSet, now: u64, forward: bool) {
+        let Some(s) = self.focused(set) else {
+            return;
+        };
+        let at = self.cursor.unwrap_or(now);
+        let span = self.viewport.span;
+        let target = if forward {
+            at.saturating_add(span)
+        } else {
+            at.saturating_sub(span)
+        };
+        let landed = s.held_at(target).map(|p| p.tick);
+        // A page always moves: if the sample at or before the landing is where the cursor is (or
+        // beyond it, going back), the next one in the direction is taken.
+        let t = match (forward, landed) {
+            (true, Some(t)) if t > at => Some(t),
+            (true, _) => s.samples().map(|p| p.tick).find(|t| *t > at),
+            (false, Some(t)) if t < at => Some(t),
+            // Landing before the first sample: the first.
+            (false, None) => s.oldest().filter(|t| *t < at),
+            (false, _) => s.samples().map(|p| p.tick).take_while(|t| *t < at).last(),
+        };
+        if let Some(t) = t {
+            self.put_cursor(t);
+        }
+    }
+
+    /// The cursor to `tick`, the window released to show it.
+    pub fn put_cursor(&mut self, tick: u64) {
+        self.cursor = Some(tick);
+        let (from, to) = (self.viewport.from, self.viewport.to());
+        if tick < from || tick > to {
+            self.viewport.follow = false;
+            self.viewport.from = if tick < from {
+                tick
+            } else {
+                tick.saturating_sub(self.viewport.span - 1)
+            };
+        }
+    }
+
+    /// The cursor goes back to following the run's instant.
+    pub fn follow_instant(&mut self) {
+        self.cursor = None;
+    }
+
+    /// The table that is the plots' twin: a row for each shown series with its value at the
+    /// cursor (the instant when none is set).
+    pub fn rows(&self, set: &SeriesSet, now: u64) -> Vec<Row> {
+        let at = self.cursor.unwrap_or(now);
+        let focused = self.focused(set).map(|s| (s.source.actor, s.source.index));
+        set.list()
+            .iter()
+            .filter(|s| self.shown(s))
+            .map(|s| {
+                let held = s.held_at(at);
+                Row {
+                    actor: s.source.actor,
+                    index: s.source.index,
+                    label: s.label.clone(),
+                    unit: s.unit.clone(),
+                    value: held.map(|p| p.value),
+                    at: held.map(|p| p.tick),
+                    focused: focused == Some((s.source.actor, s.source.index)),
+                }
+            })
+            .collect()
     }
 
     /// A new run: the window starts at 0 following the run, and the cursor follows it too.

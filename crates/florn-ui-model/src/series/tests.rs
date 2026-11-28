@@ -562,3 +562,88 @@ fn a_unit_the_table_leaves_empty_is_no_unit() {
     assert_eq!(set.get(5, 0).and_then(|x| x.unit.as_deref()), None);
     assert_eq!(set.get(5, 2).and_then(|x| x.unit.as_deref()), Some("rad/s"));
 }
+
+fn world_inspection(proposal: f64) -> florn_control::message::Inspection {
+    use florn_control::message::{InspectField, InspectValue};
+    florn_control::message::Inspection {
+        id: crate::draft::WORLD_IDENTITY_BASE + 1,
+        kind: "world".into(),
+        fields: vec![InspectField {
+            name: "proposal".into(),
+            value: InspectValue::Real {
+                value: proposal,
+                unit: "ticks".into(),
+            },
+        }],
+    }
+}
+
+#[test]
+fn what_the_domains_say_is_asked_for_the_selection_and_the_world_kept_and_forgotten() {
+    use florn_control::{Message, Query};
+    let mut vm = crate::ViewModel::new();
+    vm.apply(&Message::Answer(Answer::Scenario(Some(scenario()))));
+    let world = crate::draft::WORLD_IDENTITY_BASE + 1;
+    assert_eq!(vm.circuit_world(), Some(world));
+    // The scenario's own answer asked for the world's (the status line's step); it is on its way.
+    let ids = |vm: &mut crate::ViewModel| -> Vec<u32> {
+        vm.take_outbox()
+            .into_iter()
+            .filter_map(|m| match m {
+                Message::Query(Query::Inspect { id }) => Some(id),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(ids(&mut vm), [world]);
+    // Selecting a built-in asks for it as well; a guest is its own report's, not the domain's.
+    vm.select(crate::Selection::Actor(2));
+    assert_eq!(ids(&mut vm), [2], "the world's is still on its way");
+    vm.select(crate::Selection::Actor(5));
+    assert!(ids(&mut vm).is_empty());
+    // The answers come in the order asked: the world's, then the built-in's.
+    let of = |id: u32, proposal: f64| {
+        let mut i = world_inspection(proposal);
+        i.id = id;
+        i
+    };
+    vm.apply(&Message::Answer(Answer::Inspection(Some(of(world, 50.0)))));
+    vm.apply(&Message::Answer(Answer::Inspection(Some(of(2, 1.0)))));
+    assert_eq!(vm.inspections.len(), 2);
+    assert_eq!(vm.solver_step_seconds(), Some(50.0 * 1e-9));
+    // At the next progress both are asked again; an answer of nothing takes the kept one away.
+    vm.select(crate::Selection::Actor(2));
+    assert_eq!(ids(&mut vm), [world, 2]);
+    vm.apply(&Message::Answer(Answer::Inspection(None)));
+    assert!(!vm.inspections.contains_key(&world) && vm.inspections.contains_key(&2));
+    assert_eq!(vm.solver_step_seconds(), None);
+    vm.apply(&Message::Answer(Answer::Inspection(None)));
+    assert!(vm.inspections.is_empty(), "{:?}", vm.inspections);
+}
+
+#[test]
+fn a_plant_that_stopped_converging_is_a_state_until_the_next_run() {
+    use florn_control::{Code, Message, Scope, Value};
+    let mut vm = crate::ViewModel::new();
+    vm.apply(&Message::Answer(Answer::Scenario(Some(scenario()))));
+    let note = Code::CircuitNonConvergence.notification(
+        Scope::run(),
+        vec![
+            Value::Name("d".into()),
+            Value::Tick(4_000),
+            Value::Count(51),
+        ],
+    );
+    vm.apply(&Message::Notification(note));
+    assert_eq!(
+        vm.non_convergence,
+        Some(crate::NonConvergence {
+            actor: "d".into(),
+            tick: 4_000,
+            iterations: 51
+        })
+    );
+    // A scenario answered again is a new run's start: the state goes.
+    vm.apply(&Message::Answer(Answer::Scenario(Some(scenario()))));
+    assert_eq!(vm.non_convergence, None);
+}

@@ -808,6 +808,152 @@ for (const name of browsers) {
     check(false, `${name}: PR-52`, { error: String(err).split("\n")[0] });
   }
 
+  // PR-53 (RFC 014 rules 6 to 10; checklist B-53): the circuit's workspace. `motor-loop` opens to the
+  // schematic, whose layout is the digest the native test records; the plots have their panel, a
+  // cursor that moves by sample from the keyboard and a table that reads the values; the inspectors
+  // say what the domain says; the controller's and the sensor's series are toggled.
+  const MOTOR_LAYOUT = "c084e9c1af900b9d";
+  const importModule = async (page, file) => {
+    const before = (await state(page)).admitted;
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#import-module")]);
+    await chooser.setFiles(join(root, "scenarios/modules", file));
+    await until(page, (x) => x.admitted > before, 20000, `${file} admitted`);
+  };
+  const openScenarioFile = async (page, path, nodes) => {
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#open-scenario")]);
+    await chooser.setFiles(path);
+    await until(page, (x) => x.state === "ready" && x.nodes === nodes, 30000, `${path} ready`);
+  };
+  // A context of its own: the stored files of the journeys before are none of this one's tab order.
+  const fresh = await browser.newContext({ acceptDownloads: true });
+  try {
+    const { page, errors } = await openApp(fresh);
+    await importModule(page, "pid.wasm");
+    await openScenarioFile(page, join(root, "scenarios/motor-loop.toml"), 5);
+    // The page paints what the model holds a moment after the model says it is ready.
+    await page.waitForSelector("#plots", { state: "visible", timeout: 10000 });
+    await page.waitForFunction(() => /^Schematic/.test(document.querySelector("#topology")?.getAttribute("aria-label") || ""), null, { timeout: 10000 });
+    let s = await state(page);
+    check(s.scene === "schematic" && s.schematic_digest === MOTOR_LAYOUT, `${name}: PR-53 the circuit opens to the schematic, laid out as the native layout is`, { scene: s.scene, digest: s.schematic_digest });
+    check(await page.isVisible("#plots") && await page.isVisible("#plots-canvas"), `${name}: PR-53 the plots panel is there for a circuit scenario`);
+    const description = (await page.getAttribute("#topology", "aria-label")) || "";
+    check(/Schematic: 5 actors/.test(description), `${name}: PR-53 the canvas describes the schematic in words`, { description });
+    // The keyboard reaches the plots within the bound.
+    await page.focus("#run");
+    let presses = 0;
+    for (; presses < 80; presses++) {
+      await page.keyboard.press(tabKey);
+      if (await page.evaluate(() => document.activeElement && document.activeElement.id === "plots-canvas")) break;
+    }
+    check(presses < 48, `${name}: PR-53 the plots are reached by keyboard within 48 presses of the run control`, { presses: presses + 1 });
+    await runToEnd(page);
+    s = await state(page);
+    check(s.state === "ended" && s.plots.shown >= 1 && s.plots.rows[0].label === "m1.speed", `${name}: PR-53 the run ends with the motor's speed plotted`, { plots: s.plots && { shown: s.plots.shown, rows: s.plots.rows.map((r) => r.label) } });
+    // The cursor moves by one sample of the focused series, from the keyboard.
+    await page.focus("#plots-canvas");
+    await page.keyboard.press("End");
+    let a = (await state(page)).plots;
+    await page.keyboard.press("ArrowLeft");
+    let b = (await state(page)).plots;
+    check(a.cursor !== null && b.cursor !== null && a.cursor - b.cursor === 1000000, `${name}: PR-53 the arrow moves the cursor by one sample (1 ms) of the speed`, { end: a.cursor, back: b.cursor });
+    await page.keyboard.press("Home");
+    const home = (await state(page)).plots;
+    check(home.cursor === 0, `${name}: PR-53 Home goes to the first sample`, { cursor: home.cursor });
+    await page.keyboard.press("PageDown");
+    const paged = (await state(page)).plots;
+    check(paged.cursor > 0 && paged.cursor <= paged.from + paged.span, `${name}: PR-53 Page down moves by the window`, { cursor: paged.cursor, from: paged.from, span: paged.span });
+    await page.keyboard.press("Escape");
+    check((await state(page)).plots.cursor === null, `${name}: PR-53 Escape lets the cursor follow the run again`);
+    // The table twin reads the value the model holds at the cursor.
+    await page.keyboard.press("End");
+    await sleep(400);
+    const row = await page.evaluate(() => {
+      const tr = document.querySelector("#plots-table tbody tr");
+      return tr ? { series: tr.querySelector("th").textContent.trim(), value: tr.querySelector("td.value").textContent, unit: tr.children[2].textContent } : null;
+    });
+    const model = (await state(page)).plots.rows[0];
+    check(row && row.series === "m1.speed" && Math.abs(parseFloat(row.value) - model.value) < 1e-3 && row.unit === "rad/s", `${name}: PR-53 the table beside the plots has the series, its value at the cursor and its unit`, { row, model });
+    const live = (await page.textContent("#plots-live")) || "";
+    check(/m1\.speed: .* rad\/s at /.test(live), `${name}: PR-53 a live region says the value at the cursor`, { live });
+    // The controller's series are off until asked for, and a toggle makes a second lane.
+    const before = (await state(page)).plots.shown;
+    await page.check("#plots-series li:nth-child(3) input");
+    await sleep(300);
+    const after = (await state(page)).plots;
+    check(after.shown === before + 1, `${name}: PR-53 a controller's series is added by its toggle`, { before, after: after.shown });
+    // The inspectors: the motor's speed read at the last accepted step, the world's solver state.
+    await page.click('#actors button:has-text("m1")');
+    await page.waitForFunction(() => document.querySelector("#inspector-inspection")?.textContent.includes("rad/s"), null, { timeout: 10000 });
+    const motor = (await page.textContent("#inspector-inspection")) || "";
+    check(/speed/.test(motor) && /va\+/.test(motor), `${name}: PR-53 the built-in's inspector has its pin voltages and speed`, { motor: motor.slice(0, 200) });
+    // A controller's inspector has its parameters and its last `control` report, decoded.
+    await page.click('#actors button:has-text("pid")');
+    await page.waitForFunction(() => /output/.test(document.querySelector('[data-fact="reports"]')?.textContent || ""), null, { timeout: 10000 });
+    const controller = (await page.textContent('[data-fact="reports"]')) || "";
+    check(/input/.test(controller) && /error/.test(controller), `${name}: PR-53 the controller's inspector has its last control report`, { controller: controller.slice(0, 200) });
+    await page.click("#select-world");
+    await page.waitForFunction(() => document.querySelector("#inspector-inspection")?.textContent.includes("steps"), null, { timeout: 10000 });
+    const solver = (await page.textContent("#inspector-inspection")) || "";
+    check(/next step proposed/.test(solver) && /Newton iterations/.test(solver) && /ticks \(\d/.test(solver), `${name}: PR-53 the world's inspector has the solver's state, a step in ticks and in seconds`, { solver: solver.slice(0, 300) });
+    const stepText = (await page.textContent("#status-step")) || "";
+    check(/^step \d/.test(stepText), `${name}: PR-53 the status line shows the solver's step`, { stepText });
+    check(await page.evaluate(() => !document.querySelector("#inspector-nonconvergence")), `${name}: PR-53 a converging plant shows no non-convergence`);
+    // The draw budget holds with the schematic and the plots drawing.
+    s = await state(page);
+    check(s.frame_p95_ms <= 16, `${name}: PR-53 the draw time of the schematic and the plots is within the frame`, { p95: s.frame_p95_ms });
+    await consoleCheck(page, errors, `${name}: PR-53 no error of the application in the console`);
+    await page.close();
+  } catch (err) {
+    check(false, `${name}: PR-53 the circuit's workspace`, { error: String(err).split("\n")[0] });
+  }
+
+  // PR-53: after `hostile-diverge` the world's inspector names the device and says what to change.
+  try {
+    const { page, errors } = await openApp(fresh);
+    await importModule(page, "bad_device.wasm");
+    await openScenarioFile(page, join(root, "scenarios/hostile-diverge.toml"), 4);
+    await runToEnd(page);
+    const s = await until(page, (x) => x.state === "ended" && x.non_convergence !== null, 20000, "non-convergence");
+    await page.click("#select-world");
+    await page.waitForFunction(() => document.querySelector("#inspector-nonconvergence"), null, { timeout: 10000 });
+    const text = (await page.textContent("#inspector-nonconvergence")) || "";
+    check(text.includes(s.non_convergence.actor) && /newton\.max-iterations/.test(text) && /gear2/.test(text) && /hold/.test(text), `${name}: PR-53 the world's inspector names the device and the steps to take`, { text: text.slice(0, 400) });
+    await page.click("#lang-ja");
+    await sleep(300);
+    const ja = (await page.textContent("#inspector-nonconvergence")) || "";
+    check(/収束/.test(ja) && ja.includes(s.non_convergence.actor), `${name}: PR-53 the same in Japanese`, { ja: ja.slice(0, 200) });
+    await page.click("#lang-en");
+    await consoleCheck(page, errors, `${name}: PR-53 no error of the application in the console (hostile-diverge)`);
+    await page.close();
+  } catch (err) {
+    check(false, `${name}: PR-53 hostile-diverge`, { error: String(err).split("\n")[0] });
+  }
+
+  // PR-53 (RFC 014 rule 10): a step of one tick makes `limited by: solver` appear, with the step beside it.
+  try {
+    const { page, errors } = await openApp(fresh);
+    await importModule(page, "pid.wasm");
+    const text = (await readFile(join(root, "scenarios/motor-loop.toml"), "utf8"))
+      .replace('period = "1ms"', 'period = "100us"')
+      .concat('\n[circuit]\nstep = "1ns"\ncontrol = "fixed"\n');
+    const slow = join(dir, `${name}-one-tick-step.toml`);
+    await writeFile(slow, text);
+    await openScenarioFile(page, slow, 5);
+    await page.selectOption("#speed", "100000");
+    await page.click("#run");
+    const s = await until(page, (x) => x.limited_by === "solver", 120000, "limited by the solver");
+    await page.click("#pause");
+    await sleep(500);
+    const limited = (await page.textContent("#status-limited")) || "";
+    const step = (await page.textContent("#status-step")) || "";
+    check(/solver/.test(limited) && /step 1 ns/.test(step), `${name}: PR-53 a step of one tick shows "limited by: solver" with the step beside it`, { limited, step, step_seconds: s.step_seconds });
+    await consoleCheck(page, errors, `${name}: PR-53 no error of the application in the console (one-tick step)`);
+    await page.close();
+  } catch (err) {
+    check(false, `${name}: PR-53 limited by the solver`, { error: String(err).split("\n")[0] });
+  }
+  await fresh.close();
+
   // RFC 011 rule 8 (checklist C29): the BGP lab opens from the list with its story, its peer
   // and route reports decode in the inspector, a frame decodes, and the run ends with the
   // recorded digest.

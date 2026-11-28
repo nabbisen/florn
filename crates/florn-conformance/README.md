@@ -142,6 +142,20 @@ The circuit's results are compared across engines through files the kit records 
 | The workspace is chosen by the domains the scenario declares | `ui_series::the_motor_loop_gets_the_circuits_workspace`; `workspace::tests` |
 | The plots' pictures | `ui_series::the_waveform_scene_of_the_motor_loop_is_drawn_and_kept_under_the_ceiling` (writes SVG when `FLORN_PICTURES` names a folder) |
 
+### RFC 014 rules 6 to 10 and 15, the schematic, the plots, the inspectors and the status (PR-53)
+
+| Property | Test |
+|---|---|
+| Every circuit scenario has a box for each actor, a route for each connection, no two boxes overlap, and the layout is the same every time | `ui_schematic::every_circuit_scenario_has_a_box_for_each_actor_…` |
+| The layout of `motor-loop` is the one the browser computes | `ui_schematic::the_layout_of_motor_loop_is_the_one_the_browser_computes` (the digest literal is the journey's too) |
+| `cps-link` draws the wire from the network into the controller into the plant in one scene | `ui_schematic::cps_loop_shows_the_wire_into_the_controller_into_the_plant_in_one_scene` |
+| A built-in's pin voltages and speed equal the sensor's last sample read at that sample's tick; a net and a signal say their voltage, held value, unit and producer | `ui_inspect::a_built_ins_pin_voltages_and_speed_are_…`, `…a_net_and_a_signal_say_…` |
+| The world says the solver's state; after `hostile-diverge` the state names the device | `ui_inspect::the_world_says_the_solvers_state_…`, `…after_hostile_diverge_the_state_names_the_device_…` |
+| Opening an inspector changes no digest | `ui_inspect::opening_an_inspector_changes_no_digest` |
+| `limited by: solver` is named when the domain's `advance` events are the slice | `circuit_limited` (the events are timed and no other; a slice whose clock moves inside them is the solver's); the browser journey makes it appear with a step of one tick |
+| The scenario answer carries each domain's table and nested values are inline TOML; the draft writes them back | `formats_answers` (the new form recorded), `answers_extension`, `ui_series::every_shipped_scenario_reads_back_from_the_draft_to_its_hash`, `…the_summary_carries_a_domains_table_even_when_it_is_empty_…` |
+| The view model's table of the circuit's series is the domain's own | `circuit_static::the_view_models_table_of_the_circuits_series_is_the_domains_own` |
+
 ### RFC 012 rules 9 and 22, two domains in one actor (PR-50)
 
 | Property | Test |

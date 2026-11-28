@@ -65,3 +65,28 @@ dd { margin: 0; white-space: pre-wrap; word-break: break-all; font-family: ui-mo
 .hash { word-break: break-all; font-size: 0.85em; opacity: 0.85; }
 .files li, .checkpoints li { display: flex; gap: 0.4rem; align-items: baseline; flex-wrap: wrap; }
 .undone li { display: flex; gap: 0.4rem; align-items: baseline; flex-wrap: wrap; }
+
+/* The plots (RFC 014 rules 7 and 8): beside the timeline when the window allows, a tab otherwise. */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.bottom { display: flex; flex: 0 0 34vh; height: 34vh; min-height: 0; }
+.bottom > .timeline { flex: 1 1 0; min-width: 0; height: 100%; }
+.plots-panel { flex: 0 0 46%; min-width: 0; height: 100%; overflow: auto; border-top: 1px solid var(--line); border-left: 1px solid var(--line); padding: 6px 12px; background: var(--panel); }
+.plots-panel[hidden] { display: none; }
+.plots-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.plots-head h2 { margin: 0 8px 0 0; font-size: 14px; }
+.plots-tab { display: none; }
+.plots-series { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; }
+canvas#plots-canvas { display: block; width: 100%; height: 190px; border: 1px solid var(--line); background: #fff; }
+canvas#plots-canvas:focus-visible { outline: 3px solid var(--focus, #1a73e8); outline-offset: 1px; }
+.plots-table { border-collapse: collapse; font-size: 12px; margin-top: 4px; }
+.plots-table caption { text-align: left; font-weight: 600; }
+.plots-table th, .plots-table td { padding: 2px 10px 2px 0; text-align: left; font-weight: normal; }
+.plots-table td.value { font-family: ui-monospace, monospace; text-align: right; }
+.plots-table tr.focused th button { font-weight: 700; text-decoration: underline; }
+@media (max-width: 900px) {
+  .bottom { flex-direction: column; flex: 0 0 auto; height: auto; }
+  .bottom > .timeline { height: 30vh; }
+  .plots-panel { flex: 0 0 auto; height: auto; border-left: none; }
+  .plots-tab { display: inline-block; }
+  .plots-collapsed .plots-body { display: none; }
+}

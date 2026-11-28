@@ -1,5 +1,5 @@
 //! The canvas back end: draws what the scene produced, batch by batch (RFC 005 rule 38).
-use florn_ui_scene::{Axis, Color, Item, Scene, Stroke};
+use florn_ui_scene::{Align, Axis, Color, Item, Scene, Stroke};
 use web_sys::CanvasRenderingContext2d;
 
 fn css(c: Color) -> String {
@@ -217,10 +217,15 @@ fn items(ctx: &CanvasRenderingContext2d, list: &[Item]) {
                 labels,
                 font_px,
                 fill,
+                align,
             } => {
                 ctx.set_fill_style_str(&css(*fill));
                 ctx.set_font(&format!("{font_px}px system-ui, sans-serif"));
-                ctx.set_text_align("center");
+                ctx.set_text_align(match align {
+                    Align::Middle => "center",
+                    Align::Start => "left",
+                    Align::End => "right",
+                });
                 for (p, text) in labels {
                     let _ = ctx.fill_text(text, f64::from(p.x), f64::from(p.y));
                 }

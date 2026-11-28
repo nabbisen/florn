@@ -37,8 +37,8 @@ mod summaries;
 
 pub use summaries::export_kinds;
 use summaries::{
-    actor_summary, at, domain_map_text, hex_digest, limit_fields, module_summary, table_body,
-    trace_entry,
+    SliceFigures, actor_summary, at, domain_map_text, hex_digest, limit_fields, limiting_factor,
+    module_summary, table_body, trace_entry,
 };
 
 /// What an export built: the file name, the bytes, whether payloads are in, the modules by hash.
@@ -298,7 +298,11 @@ impl<E: Engine> Controller<E> {
             let t0 = self.platform.monotonic_us();
             let (handled0, swaps0, dropped0) =
                 (run.kernel().handled(), run.swaps(), run.telemetry_dropped());
-            run.advance(Advance::ToTick(to));
+            // The time the domains' `advance` events took is measured beside the slice (RFC 014
+            // rule 10): the solver's share when the slice overran.
+            let platform = &mut self.platform;
+            let (_, solver_us) =
+                run.advance_timed(Advance::ToTick(to), &mut || platform.monotonic_us());
             let elapsed = self.platform.monotonic_us().saturating_sub(t0);
             // The unit is complete when every event before the target is handled.
             if to >= target || !run.kernel().has_next() {
@@ -313,15 +317,15 @@ impl<E: Engine> Controller<E> {
                 let dropped = run.telemetry_dropped().saturating_sub(dropped0);
                 let memory = run.memory_counted();
                 let capacity = run.capacity().memory_bytes;
-                let what = if swaps > 0 && swaps.saturating_mul(2) >= handled {
-                    "swapping"
-                } else if memory.saturating_mul(10) >= capacity.saturating_mul(9) {
-                    "memory"
-                } else if dropped > 0 {
-                    "display"
-                } else {
-                    "actors"
-                };
+                let what = limiting_factor(&SliceFigures {
+                    handled,
+                    swaps,
+                    memory,
+                    capacity,
+                    dropped,
+                    solver_us,
+                    elapsed,
+                });
                 let now_us = self.platform.monotonic_us();
                 let say = match self.limited {
                     Some((at, last)) => last != what || now_us.saturating_sub(at) >= 1_000_000,

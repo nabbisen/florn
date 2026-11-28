@@ -21,9 +21,27 @@ impl<E: Engine> Run<E> {
     /// Advance by one unit (RFC 001 §2.1; RFC 005 rule 15). Returns the events handled. Pacing is
     /// the caller's: this computes, it never waits.
     pub fn advance(&mut self, unit: Advance) -> u64 {
+        self.advance_timed(unit, &mut || 0).0
+    }
+
+    /// [`advance`](Self::advance), measuring what a domain's `advance` events cost (RFC 014 rule 10:
+    /// the solver's share of a slice): `clock` is the platform's monotonic microseconds, read twice
+    /// around each event of a class a domain calls `advance`, and only then. Returns the events
+    /// handled and the microseconds those events took. The clock is a measurement of the Host's
+    /// own and never an input of the run.
+    pub fn advance_timed(&mut self, unit: Advance, clock: &mut dyn FnMut() -> u64) -> (u64, u64) {
         if self.ended.is_some() {
-            return 0;
+            return (0, 0);
         }
+        let advance_classes: Vec<u8> = self
+            .world
+            .domains()
+            .iter()
+            .flat_map(|d| d.classes())
+            .filter(|(_, name)| *name == "advance")
+            .map(|(class, _)| class)
+            .collect();
+        let mut advance_us = 0u64;
         let start = self.kernel.now();
         let mut handled = 0u64;
         loop {
@@ -62,7 +80,15 @@ impl<E: Engine> Run<E> {
                 break;
             };
             handled += 1;
-            self.handle(ev);
+            if advance_classes.contains(&ev.key.class)
+                && matches!(ev.kind, florn_kernel::EventKind::Domain { .. })
+            {
+                let t0 = clock();
+                self.handle(ev);
+                advance_us = advance_us.saturating_add(clock().saturating_sub(t0));
+            } else {
+                self.handle(ev);
+            }
             self.poll_end_requests();
         }
         let now = self.kernel.now().tick;
@@ -75,7 +101,7 @@ impl<E: Engine> Run<E> {
             (None, _) => now,
         }
         .max(self.reached);
-        handled
+        (handled, advance_us)
     }
 
     /// Run to the end (`end` reached, the queue empty, or a fault that stops the run).

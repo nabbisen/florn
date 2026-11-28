@@ -113,6 +113,10 @@ pub struct Shared {
     dirty: Rc<Cell<bool>>,
     last_status: Rc<Cell<f64>>,
     canvas: Rc<RefCell<Option<web_sys::HtmlCanvasElement>>>,
+    /// The plots' canvas, once the panel exists (RFC 014 rule 7).
+    plot_canvas: Rc<RefCell<Option<web_sys::HtmlCanvasElement>>>,
+    /// What the main canvas draws and the layout it keeps for the scenario.
+    pub view: Rc<RefCell<florn_ui_scene::View>>,
     draws: Rc<RefCell<Vec<f64>>>,
     frames: Rc<Cell<u64>>,
     last_report: Rc<Cell<f64>>,
@@ -359,6 +363,7 @@ pub fn shell_frame(ts: f64) {
         let reduced = s.bridge.reduced_motion();
         if !reduced || s.frames.get().is_multiple_of(4) {
             draw_now(s);
+            draw_plots(s);
         }
         if ts - s.last_status.get() >= 250.0 {
             s.last_status.set(ts);
@@ -412,8 +417,8 @@ fn draw_now(s: &Shared) {
                     x: w as f32,
                     y: h as f32,
                 };
-                // The whole topology stays in view at the new size.
-                florn_ui_scene::fit_all(&mut vm);
+                // The whole of the scene stays in view at the new size.
+                s.view.borrow_mut().fit(&mut vm);
             }
         }
     }
@@ -422,7 +427,7 @@ fn draw_now(s: &Shared) {
     };
     let perf = window().performance();
     let t0 = perf.as_ref().map_or(0.0, |p| p.now());
-    let scene = florn_ui_scene::build(&vm, vm.topology.instant);
+    let scene = s.view.borrow_mut().scene(&vm, vm.topology.instant);
     let ctx: Option<web_sys::CanvasRenderingContext2d> = canvas
         .get_context("2d")
         .ok()
@@ -442,14 +447,97 @@ fn draw_now(s: &Shared) {
         .push(perf.as_ref().map_or(0.0, |p| p.now()) - t0);
 }
 
+/// The plots' canvas, once it exists: sized to its element and drawn each frame (RFC 014 rule 7).
+fn draw_plots(s: &Shared) {
+    let Some(canvas) = s.plot_canvas.borrow().clone() else {
+        return;
+    };
+    let dpr = window().device_pixel_ratio();
+    let (w, h) = (
+        f64::from(canvas.client_width()),
+        f64::from(canvas.client_height()),
+    );
+    if w <= 0.0 || h <= 0.0 {
+        return;
+    }
+    let perf = window().performance();
+    let t0 = perf.as_ref().map_or(0.0, |p| p.now());
+    let Ok(mut vm) = s.vm.try_borrow_mut() else {
+        return;
+    };
+    let (pw, ph) = ((w * dpr) as u32, (h * dpr) as u32);
+    let size = vm.plots.viewport.size;
+    if canvas.width() != pw
+        || canvas.height() != ph
+        || (f64::from(size.x) - w).abs() > 0.5
+        || (f64::from(size.y) - h).abs() > 0.5
+    {
+        canvas.set_width(pw);
+        canvas.set_height(ph);
+        vm.plots.viewport.size = florn_ui_model::Point {
+            x: w as f32,
+            y: h as f32,
+        };
+    }
+    let scene = florn_ui_scene::waveforms(&mut vm);
+    let ctx: Option<web_sys::CanvasRenderingContext2d> = canvas
+        .get_context("2d")
+        .ok()
+        .flatten()
+        .and_then(|c| c.dyn_into().ok());
+    if let Some(ctx) = ctx {
+        draw::draw(&ctx, &scene, dpr, w, h);
+    }
+    s.draws
+        .borrow_mut()
+        .push(perf.as_ref().map_or(0.0, |p| p.now()) - t0);
+}
+
 /// What the journeys read (checklist C20): the facts a person sees, as JSON.
 #[wasm_bindgen]
 pub fn shell_state() -> String {
     let mut out = String::from("{}");
     with_shared(|s| {
         if let Some(text) = s.read(|vm| {
-            let scene = florn_ui_scene::build(vm, vm.topology.instant);
+            let (scene_kind, schematic_digest) = {
+                let mut view = s.view.borrow_mut();
+                (
+                    match vm.workspace.scene() {
+                        florn_ui_model::workspace::SceneKind::Schematic => "schematic",
+                        florn_ui_model::workspace::SceneKind::Topology => "topology",
+                    },
+                    view.digest(vm),
+                )
+            };
+            let scene = s.view.borrow_mut().scene(vm, vm.topology.instant);
             let d = &scene.description;
+            let plots = {
+                let now = vm.run.now.map_or(0, |a| a.tick);
+                let rows = vm.plots.rows(&vm.series, now);
+                let row_json: Vec<String> = rows
+                    .iter()
+                    .map(|r| {
+                        format!(
+                            "{{\"label\":{},\"unit\":{},\"value\":{},\"at\":{},\"focused\":{}}}",
+                            js_str(&r.label),
+                            r.unit.as_deref().map_or("null".into(), js_str),
+                            r.value.map_or("null".into(), |v| v.to_string()),
+                            r.at.map_or("null".into(), |a| a.to_string()),
+                            r.focused
+                        )
+                    })
+                    .collect();
+                format!(
+                    "{{\"series\":{},\"shown\":{},\"cursor\":{},\"follow\":{},\"from\":{},\"span\":{},\"rows\":[{}]}}",
+                    vm.series.list().len(),
+                    rows.len(),
+                    vm.plots.cursor.map_or("null".into(), |c| c.to_string()),
+                    vm.plots.viewport.follow,
+                    vm.plots.viewport.from,
+                    vm.plots.viewport.span,
+                    row_json.join(",")
+                )
+            };
             let routes = vm
                 .timeline
                 .entries
@@ -483,7 +571,7 @@ pub fn shell_state() -> String {
                 .collect();
             let checkpoints: Vec<String> = vm.checkpoints.iter().map(|c| c.instant.tick.to_string()).collect();
             format!(
-                "{{\"state\":{},\"now\":{},\"instant\":{},\"handled\":{},\"records\":{},\"chain\":{},\"seed\":{},\"ended\":{},\"replay\":{},\"transport\":{},\"dropped\":{},\"nodes\":{},\"links\":{},\"links_down\":{},\"faulted\":{},\"flights\":{},\"flights_seen\":{},\"selected\":{},\"timeline\":{},\"routes\":{},\"neighbours\":{},\"interventions\":{},\"applied\":{},\"notices\":{},\"draft_problems\":{},\"draft_errors\":{},\"admitted\":{},\"frame_median_ms\":{},\"frame_p95_ms\":{},\"frames\":{},\"offline\":{},\"positions\":{{{}}},\"codes\":[{}],\"undone\":{},\"go_back\":{},\"checkpoints\":[{}],\"parent\":{},\"run_id\":{},\"files\":[{}],\"storage_bytes\":{},\"swapping\":{},\"limited_by\":{},\"residency\":{}}}",
+                "{{\"state\":{},\"now\":{},\"instant\":{},\"handled\":{},\"records\":{},\"chain\":{},\"seed\":{},\"ended\":{},\"replay\":{},\"transport\":{},\"dropped\":{},\"nodes\":{},\"links\":{},\"links_down\":{},\"faulted\":{},\"flights\":{},\"flights_seen\":{},\"selected\":{},\"timeline\":{},\"routes\":{},\"neighbours\":{},\"interventions\":{},\"applied\":{},\"notices\":{},\"draft_problems\":{},\"draft_errors\":{},\"admitted\":{},\"frame_median_ms\":{},\"frame_p95_ms\":{},\"frames\":{},\"offline\":{},\"positions\":{{{}}},\"codes\":[{}],\"undone\":{},\"go_back\":{},\"checkpoints\":[{}],\"parent\":{},\"run_id\":{},\"files\":[{}],\"storage_bytes\":{},\"swapping\":{},\"limited_by\":{},\"residency\":{},\"scene\":{},\"schematic_digest\":{},\"step_seconds\":{},\"plots\":{},\"non_convergence\":{},\"inspected\":{}}}",
                 js_str(vm.run.state.as_str()),
                 vm.run.now.map_or("null".into(), |a| a.tick.to_string()),
                 vm.topology.instant,
@@ -527,6 +615,17 @@ pub fn shell_state() -> String {
                 vm.status.swapping.map_or("null".into(), |(r, a)| format!("[{r},{a}]")),
                 vm.status.limited_by.as_deref().map_or("null".into(), js_str),
                 js_str(vm.residency.as_str()),
+                js_str(scene_kind),
+                schematic_digest.map_or("null".into(), |d| format!("\"{d:016x}\"")),
+                vm.solver_step_seconds().map_or("null".into(), |x| x.to_string()),
+                plots,
+                vm.non_convergence.as_ref().map_or("null".into(), |n| format!(
+                    "{{\"actor\":{},\"tick\":{},\"iterations\":{}}}",
+                    js_str(&n.actor),
+                    n.tick,
+                    n.iterations
+                )),
+                vm.inspections.len(),
             )
         }) {
             out = text;
@@ -571,6 +670,8 @@ pub fn shell_start(bridge: Bridge) {
         dirty: Rc::new(Cell::new(false)),
         last_status: Rc::new(Cell::new(0.0)),
         canvas: Rc::new(RefCell::new(None)),
+        plot_canvas: Rc::new(RefCell::new(None)),
+        view: Rc::new(RefCell::new(florn_ui_scene::View::default())),
         draws: Rc::new(RefCell::new(Vec::new())),
         frames: Rc::new(Cell::new(0)),
         last_report: Rc::new(Cell::new(0.0)),
@@ -581,6 +682,13 @@ pub fn shell_start(bridge: Bridge) {
     leptos::mount::mount_to_body(
         || view! { <I18nContextProvider> <panels::App/> </I18nContextProvider> },
     );
+}
+
+/// The plots' canvas the frame loop draws on, once it exists.
+pub fn attach_plot_canvas(canvas: web_sys::HtmlCanvasElement) {
+    with_shared(|s| {
+        *s.plot_canvas.borrow_mut() = Some(canvas);
+    });
 }
 
 /// The canvas the frame loop draws on, once it exists.

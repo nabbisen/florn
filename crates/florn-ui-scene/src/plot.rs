@@ -13,7 +13,7 @@ use florn_ui_model::plot::{PlotViewport, nice_step};
 use florn_ui_model::series::{Column, Sample, Series};
 use florn_ui_model::topology::Point;
 
-use crate::{Axis, Color, Description, Item, LABEL, Scene, Stroke};
+use crate::{Align, Axis, Color, Description, Item, LABEL, Scene, Stroke};
 
 /// The frame and the grid of a lane, and the cursor.
 pub const FRAME: Color = Color(120, 126, 136, 255);
@@ -33,6 +33,14 @@ pub const DASHES: u8 = 4;
 
 /// The gap between two lanes, in pixels.
 const GAP: f32 = 8.0;
+/// The strip above a lane's frame where its legend is written, clear of the data (RFC 014 rule 8:
+/// the series' labels beside their dash patterns, never on the lines).
+pub const LEGEND_H: f32 = 16.0;
+/// What a legend entry spends: the swatch, the gap after it and, per character, the text (an
+/// estimate of a proportional font at 11 px: the legend only needs to not overlap itself).
+const SWATCH_PX: f32 = 22.0;
+const CHAR_PX: f32 = 6.4;
+const ENTRY_GAP_PX: f32 = 16.0;
 /// Pixels a time axis' tick label wants at least.
 const TICK_SPACING_PX: f32 = 90.0;
 /// Pixels a value axis' tick label wants at least.
@@ -91,9 +99,11 @@ pub fn waveforms(vm: &mut ViewModel) -> Scene {
         }
     }
     let count = lanes.len().max(1) as f32;
-    let lane_h = ((ah - GAP * (count - 1.0)) / count).max(1.0);
+    // Each lane is its legend strip and its frame; the gap is between lanes.
+    let block = ((ah - GAP * (count - 1.0)) / count).max(LEGEND_H + 1.0);
+    let lane_h = block - LEGEND_H;
     for (n, l) in lanes.iter_mut().enumerate() {
-        l.top = ay + n as f32 * (lane_h + GAP);
+        l.top = ay + n as f32 * (block + GAP) + LEGEND_H;
         l.height = lane_h;
         let mut extent: Option<(f32, f32)> = None;
         for &i in &l.members {
@@ -113,6 +123,7 @@ pub fn waveforms(vm: &mut ViewModel) -> Scene {
 
     let mut items = Vec::new();
     let mut labels = Vec::new();
+    let mut swatches = Vec::new();
     for l in &lanes {
         let rect = [ax, l.top, aw, l.height];
         items.push(Item::Rects {
@@ -156,7 +167,8 @@ pub fn waveforms(vm: &mut ViewModel) -> Scene {
             fill: LABEL,
         }));
         let mut lines = Vec::new();
-        for (k, &i) in l.members.iter().enumerate() {
+        let mut legend_x = ax + 6.0;
+        for &i in &l.members {
             let colour = PALETTE[i % PALETTE.len()];
             let dash = (i % usize::from(DASHES)) as u8;
             let s = &mut vm.series.list_mut()[i];
@@ -172,13 +184,36 @@ pub fn waveforms(vm: &mut ViewModel) -> Scene {
                     dash,
                 });
             }
-            labels.push((
-                Point {
-                    x: ax + 6.0,
-                    y: l.top + 12.0 + 13.0 * k as f32,
-                },
-                s.label.clone(),
-            ));
+            // The legend: a swatch of the series' own colour and dash, then its label, in the strip
+            // above the lane's frame; an entry that would run past the lane's width is left out of
+            // the strip (the table beside the plots has every series).
+            let entry = SWATCH_PX + CHAR_PX * s.label.chars().count() as f32;
+            let y = l.top - 5.0;
+            if legend_x + entry <= ax + aw {
+                swatches.push(Item::Polyline {
+                    points: vec![
+                        Point { x: legend_x, y },
+                        Point {
+                            x: legend_x + SWATCH_PX - 6.0,
+                            y,
+                        },
+                    ],
+                    stroke: Stroke {
+                        color: colour,
+                        width: 2.0,
+                        dashed: false,
+                    },
+                    dash,
+                });
+                labels.push((
+                    Point {
+                        x: legend_x + SWATCH_PX,
+                        y: y + 4.0,
+                    },
+                    s.label.clone(),
+                ));
+            }
+            legend_x += entry + ENTRY_GAP_PX;
         }
         items.push(Item::Clip { rect, items: lines });
     }
@@ -222,11 +257,13 @@ pub fn waveforms(vm: &mut ViewModel) -> Scene {
             },
         });
     }
+    items.extend(swatches);
     if !labels.is_empty() {
         items.push(Item::Labels {
             labels,
             font_px: 11.0,
             fill: LABEL,
+            align: Align::Start,
         });
     }
     Scene {

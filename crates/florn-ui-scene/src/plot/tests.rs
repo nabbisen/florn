@@ -486,3 +486,86 @@ fn a_polyline_is_one_object_however_many_points_it_joins() {
         2
     );
 }
+
+#[test]
+fn the_legend_is_in_the_strip_above_each_lane_and_never_on_the_data() {
+    // PR-52's picture had `pid.output` drawn over where it saturates: the legend now has a strip of
+    // its own above the frame, with a swatch of the series' colour and dash before each label.
+    let mut vm = model();
+    for i in 0..3 {
+        vm.plots.toggle(5, i);
+    }
+    for (place, index) in [(0u16, 0u8), (1, 0), (1, 1), (1, 2)] {
+        sample(&mut vm, place, index, 100, 1.0);
+        sample(&mut vm, place, index, 400, 2.0);
+    }
+    let s = waveforms(&mut vm);
+    let frames: Vec<[f32; 4]> = s
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Clip { rect, .. } => Some(*rect),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(frames.len(), 2, "two lanes");
+    let labels: Vec<&(Point, String)> = s
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Labels { labels, align, .. } => {
+                assert_eq!(*align, Align::Start);
+                Some(labels)
+            }
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert_eq!(labels.len(), 4);
+    for (p, text) in &labels {
+        let lane = frames
+            .iter()
+            .find(|f| f[1] >= p.y)
+            .unwrap_or_else(|| panic!("{text}: above a lane"));
+        assert!(
+            p.y < lane[1] && p.y > lane[1] - LEGEND_H - 1.0,
+            "{text}: in its strip"
+        );
+    }
+    // No two labels of a lane overlap: each starts after the one before it ends.
+    let mut by_lane: Vec<Vec<&(Point, String)>> = vec![Vec::new(); 2];
+    for l in &labels {
+        let lane = frames
+            .iter()
+            .position(|f| f[1] > l.0.y && f[1] - LEGEND_H - 1.0 < l.0.y)
+            .unwrap();
+        by_lane[lane].push(l);
+    }
+    for lane in &by_lane {
+        for w in lane.windows(2) {
+            assert!(w[1].0.x > w[0].0.x + 6.4 * w[0].1.chars().count() as f32);
+        }
+    }
+    // The swatches carry the series' dash patterns, each different.
+    let dashes: Vec<u8> = s
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Polyline { points, dash, .. } if points.len() == 2 => Some(*dash),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(dashes.len(), 4);
+    // A lane too narrow for an entry leaves it out of the strip, not on the data.
+    vm.plots.viewport.size = Point { x: 140.0, y: 300.0 };
+    let narrow = waveforms(&mut vm);
+    let kept: usize = narrow
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Labels { labels, .. } => Some(labels.len()),
+            _ => None,
+        })
+        .sum();
+    assert!(kept < 4, "{kept}");
+}

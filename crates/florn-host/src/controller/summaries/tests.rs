@@ -57,3 +57,69 @@ fn a_string_is_escaped_as_toml_reads_it() {
     assert_eq!(toml_key("plain-key_1"), "plain-key_1");
     assert_eq!(toml_key(""), "\"\"");
 }
+
+fn figures() -> SliceFigures {
+    SliceFigures {
+        handled: 100,
+        swaps: 0,
+        memory: 10,
+        capacity: 1_000,
+        dropped: 0,
+        solver_us: 0,
+        elapsed: 40_000,
+    }
+}
+
+#[test]
+fn the_solver_is_named_when_its_advance_events_are_more_than_half_of_the_slice() {
+    let f = |solver_us| SliceFigures {
+        solver_us,
+        ..figures()
+    };
+    assert_eq!(limiting_factor(&f(0)), "actors");
+    assert_eq!(
+        limiting_factor(&f(20_000)),
+        "actors",
+        "half is not more than half"
+    );
+    assert_eq!(limiting_factor(&f(20_001)), "solver");
+    assert_eq!(limiting_factor(&f(40_000)), "solver");
+}
+
+#[test]
+fn the_other_factors_come_before_the_solver_in_the_order_the_host_knows_them() {
+    let solver = SliceFigures {
+        solver_us: 40_000,
+        ..figures()
+    };
+    assert_eq!(limiting_factor(&solver), "solver");
+    let dropped = SliceFigures {
+        dropped: 1,
+        ..solver
+    };
+    assert_eq!(limiting_factor(&dropped), "display");
+    let memory = SliceFigures {
+        memory: 900,
+        dropped: 1,
+        solver_us: 40_000,
+        ..figures()
+    };
+    assert_eq!(limiting_factor(&memory), "memory");
+    let swapping = SliceFigures {
+        swaps: 50,
+        memory: 900,
+        dropped: 1,
+        solver_us: 40_000,
+        ..figures()
+    };
+    assert_eq!(limiting_factor(&swapping), "swapping");
+    let few = SliceFigures {
+        swaps: 49,
+        ..swapping
+    };
+    assert_eq!(
+        limiting_factor(&few),
+        "memory",
+        "49 swaps of 100 do not keep up"
+    );
+}

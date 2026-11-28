@@ -126,3 +126,157 @@ fn an_axis_steps_by_one_two_or_five_times_a_power_of_ten() {
     assert_eq!(nice_step(f64::NAN, 5), 1.0);
     assert_eq!(nice_step(100.0, 0), 100.0);
 }
+
+fn set_of(samples: &[(u64, f32)]) -> SeriesSet {
+    use florn_control::message::{ActorSummary, PortSummary, ScenarioSummary};
+    let s = ScenarioSummary {
+        name: "t".into(),
+        sha256: String::new(),
+        tick: "1ns".into(),
+        end: 1_000_000,
+        tie: "by-identity".into(),
+        seed: 1,
+        actors: vec![ActorSummary {
+            id: 2,
+            name: "m1".into(),
+            module: None,
+            class: "default".into(),
+            ports: vec![PortSummary {
+                id: 2,
+                name: "speed".into(),
+                ty: "circuit/signal-out".into(),
+            }],
+            config: Vec::new(),
+            builtin: Some("circuit/dc-motor".into()),
+        }],
+        connections: Vec::new(),
+        modules: Vec::new(),
+        missing_modules: Vec::new(),
+        domains: vec!["core".into(), "circuit".into()],
+        changes: Vec::new(),
+        classes: Vec::new(),
+        limits: Vec::new(),
+        tables: Vec::new(),
+    };
+    let mut set = SeriesSet::of(&s, &crate::workspace::Drawn::CIRCUIT);
+    for (t, v) in samples {
+        set.display(0, 0, *v, *t);
+    }
+    set
+}
+
+#[test]
+fn the_arrow_keys_move_the_cursor_one_sample_of_the_focused_series_and_stop_at_the_ends() {
+    let set = set_of(&[(100, 1.0), (200, 2.0), (300, 3.0)]);
+    let mut p = Plots::default();
+    p.viewport.span = 1_000;
+    p.step_cursor(&set, 250, 1);
+    assert_eq!(p.cursor, Some(300), "the next sample after the instant");
+    p.step_cursor(&set, 250, 1);
+    assert_eq!(p.cursor, Some(300), "the end");
+    p.step_cursor(&set, 250, -1);
+    assert_eq!(p.cursor, Some(200));
+    p.step_cursor(&set, 250, -5);
+    assert_eq!(p.cursor, Some(100), "the start");
+    p.step_cursor(&set, 250, 2);
+    assert_eq!(p.cursor, Some(300), "two at once");
+    // From the instant, back: the sample before it.
+    let mut q = Plots::default();
+    q.step_cursor(&set, 250, -1);
+    assert_eq!(q.cursor, Some(200));
+}
+
+#[test]
+fn home_and_end_go_to_the_ends_and_the_page_keys_by_the_window() {
+    let set = set_of(&[(100, 1.0), (200, 2.0), (300, 3.0), (900, 9.0)]);
+    let mut p = Plots::default();
+    p.viewport.from = 0;
+    p.viewport.span = 400;
+    p.cursor_to_end(&set, true);
+    assert_eq!(p.cursor, Some(900));
+    assert!(
+        !p.viewport.follow && p.viewport.to() >= 900,
+        "the window shows it"
+    );
+    p.cursor_to_end(&set, false);
+    assert_eq!(p.cursor, Some(100));
+    assert!(p.viewport.from <= 100);
+    p.page_cursor(&set, 0, true);
+    assert_eq!(
+        p.cursor,
+        Some(300),
+        "100 + 400 lands at 500: the sample at or before it"
+    );
+    p.page_cursor(&set, 0, true);
+    assert_eq!(
+        p.cursor,
+        Some(900),
+        "and again: it lands on 700, the page moves on to the next"
+    );
+    p.page_cursor(&set, 0, true);
+    assert_eq!(p.cursor, Some(900), "at the end it stays");
+    p.page_cursor(&set, 0, false);
+    assert_eq!(
+        p.cursor,
+        Some(300),
+        "500 back from 900: the sample at or before 500"
+    );
+    p.page_cursor(&set, 0, false);
+    assert_eq!(p.cursor, Some(100));
+    p.page_cursor(&set, 0, false);
+    assert_eq!(p.cursor, Some(100), "at the start it stays");
+}
+
+#[test]
+fn the_table_twin_has_a_row_for_each_shown_series_with_its_value_at_the_cursor() {
+    let set = set_of(&[(100, 1.0), (200, 2.0)]);
+    let mut p = Plots::default();
+    let rows = p.rows(&set, 150);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        (
+            rows[0].label.as_str(),
+            rows[0].value,
+            rows[0].at,
+            rows[0].focused
+        ),
+        ("m1.speed", Some(1.0), Some(100), true)
+    );
+    assert_eq!(rows[0].unit.as_deref(), Some("rad/s"));
+    p.cursor = Some(250);
+    assert_eq!(p.rows(&set, 150)[0].value, Some(2.0));
+    p.cursor = Some(50);
+    assert_eq!(p.rows(&set, 150)[0].value, None, "before the first sample");
+    p.toggle(2, 0);
+    assert!(
+        p.rows(&set, 150).is_empty(),
+        "a series that is off has no row"
+    );
+    assert!(p.focused(&set).is_none());
+    p.follow_instant();
+    assert_eq!(p.cursor, None);
+}
+
+#[test]
+fn a_cursor_on_the_windows_last_tick_keeps_the_window_following_and_one_beyond_releases_it() {
+    let mut p = Plots::default();
+    p.viewport.from = 0;
+    p.viewport.span = 1_000;
+    p.viewport.follow = true;
+    p.put_cursor(999);
+    assert!(
+        p.viewport.follow && p.viewport.from == 0,
+        "inside: nothing moves"
+    );
+    p.put_cursor(1_000);
+    assert!(
+        !p.viewport.follow,
+        "outside: the window is released to show it"
+    );
+    assert_eq!(p.viewport.to(), 1_000);
+    p.put_cursor(0);
+    assert_eq!(
+        p.viewport.from, 0,
+        "before the window (now 1 to 1,000): it starts at the cursor"
+    );
+}

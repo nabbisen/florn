@@ -145,6 +145,37 @@ fn domain_value_text(v: &florn_model::DomainValue) -> String {
     }
 }
 
+/// The Host's own figures of a slice that overran its share of the second (NFR-004; RFC 009
+/// rule 21; RFC 014 rule 10).
+pub(super) struct SliceFigures {
+    pub handled: u64,
+    pub swaps: u64,
+    pub memory: u64,
+    pub capacity: u64,
+    pub dropped: u64,
+    /// The microseconds the domains' `advance` events took.
+    pub solver_us: u64,
+    /// The microseconds the whole slice took.
+    pub elapsed: u64,
+}
+
+/// What limited the slice, from its figures: swapping when the swaps keep up with the activations,
+/// memory near the capacity, the display when records were dropped, the solver when its `advance`
+/// events were more than half of the slice, else the actors.
+pub(super) fn limiting_factor(f: &SliceFigures) -> &'static str {
+    if f.swaps > 0 && f.swaps.saturating_mul(2) >= f.handled {
+        "swapping"
+    } else if f.memory.saturating_mul(10) >= f.capacity.saturating_mul(9) {
+        "memory"
+    } else if f.dropped > 0 {
+        "display"
+    } else if f.solver_us.saturating_mul(2) > f.elapsed {
+        "solver"
+    } else {
+        "actors"
+    }
+}
+
 /// A key as TOML writes it: bare when it can be, else quoted.
 fn toml_key(k: &str) -> String {
     if !k.is_empty()

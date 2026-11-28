@@ -13,12 +13,15 @@
 
 pub mod layout;
 pub mod plot;
+pub mod schematic;
+pub mod view;
 
 use florn_ui_model::topology::Point;
 use florn_ui_model::{Selection, ViewModel};
 
 pub use layout::Layout;
 pub use plot::waveforms;
+pub use view::View;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Color(pub u8, pub u8, pub u8, pub u8);
@@ -28,6 +31,18 @@ pub struct Stroke {
     pub color: Color,
     pub width: f32,
     pub dashed: bool,
+}
+
+/// Which side of its point a label's text lies on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Align {
+    /// The point is the middle of the text.
+    #[default]
+    Middle,
+    /// The text begins at the point.
+    Start,
+    /// The text ends at the point.
+    End,
 }
 
 /// An axis (RFC 014 rule 15, item 4): a line from `origin` along the panel's x (`horizontal`) or up
@@ -68,11 +83,12 @@ pub enum Item {
         size: f32,
         stroke: Stroke,
     },
-    /// Text anchored at a point (centred horizontally, above the point).
+    /// Text anchored at a point (by default centred horizontally, above the point).
     Labels {
         labels: Vec<(Point, String)>,
         font_px: f32,
         fill: Color,
+        align: Align,
     },
     /// One joined line through the points, in order; `dash` is a pattern of the canvas back end
     /// (0 solid), a cue beside the colour (RFC 014 rule 8).
@@ -349,6 +365,7 @@ pub fn build(vm: &ViewModel, instant: u64) -> Scene {
             labels,
             font_px,
             fill: LABEL,
+            align: Align::Middle,
         });
     }
     let selected_name = match vm.selection {

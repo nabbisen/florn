@@ -1,5 +1,6 @@
 //! The header and the run controls (external design §3.3).
 use super::GoBackPlan;
+use super::plots::seconds_text;
 use crate::shell::catalogue::Lang;
 use crate::shell::i18n_gen::i18n::*;
 use crate::shell::{SPEEDS, Shared, StepUnit, catalogue, lang_of};
@@ -56,6 +57,10 @@ pub(super) fn Header(shared: Shared) -> impl IntoView {
         read(&|vm| vm.status.dropped.to_string())
             .parse::<u64>()
             .unwrap_or(0)
+    };
+    let step = move || -> Option<f64> {
+        rev.track();
+        sv.with_value(|s| s.read(|vm| vm.solver_step_seconds()).flatten())
     };
     let limited = move || {
         rev.track();
@@ -222,6 +227,7 @@ pub(super) fn Header(shared: Shared) -> impl IntoView {
                 <span id="status-transport">{move || if transport() == "messages" { t_string!(i18n, status.messages).to_string() } else { String::new() }}</span>
                 <span id="status-dropped">{move || if dropped() > 0 { catalogue::label(lang_of(i18n.get_locale()), "status.dropped", &[("count", catalogue::group(dropped()))]) } else { String::new() }}</span>
                 <span id="status-limited">{move || { let l = limited(); if l.is_empty() { String::new() } else { catalogue::label(lang_of(i18n.get_locale()), "status.limited", &[("what", catalogue::enum_text(lang_of(i18n.get_locale()), "limiting-factor", &l))]) } }}</span>
+                <span id="status-step">{move || step().map(|s| catalogue::label(lang_of(i18n.get_locale()), "status.step", &[("step", seconds_text(s))])).unwrap_or_default()}</span>
                 <span id="status-swapping">{move || swapping().map(|(r, a)| catalogue::label(lang_of(i18n.get_locale()), "status.swapping", &[("resident", catalogue::group(r)), ("actors", catalogue::group(a))])).unwrap_or_default()}</span>
                 <span id="status-frame">{move || { let (m, p) = frame.get(); catalogue::label(lang_of(i18n.get_locale()), "status.frame", &[("median", format!("{m:.1}")), ("p95", format!("{p:.1}"))]) }}</span>
                 <span id="status-offline">{move || match offline.get() {
