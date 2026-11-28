@@ -19,7 +19,7 @@ type C = Controller<florn_engine_wasmtime::WasmtimeEngine>;
 
 /// The digest of `motor-loop`'s layout: the browser journey asserts the same literal, so that a
 /// layout computed in the browser and one computed here are the same or one of them fails.
-pub const MOTOR_LOOP_DIGEST: u64 = 0xc084_e9c1_af90_0b9d;
+pub const MOTOR_LOOP_DIGEST: u64 = 0x01f9_5e43_4b30_4179;
 
 fn opened(s: &Scenario) -> ViewModel {
     let mut c: C = Controller::new(
@@ -201,6 +201,30 @@ fn the_schematics_of_the_motor_loop_and_the_cps_link_are_drawn() {
                 common::picture::svg(&s, 1000.0, 460.0, title),
             )
             .expect("the picture");
+        }
+    }
+}
+
+#[test]
+fn no_two_labels_of_a_circuit_scenarios_schematic_overlap() {
+    // PR-53's review: "measurement" and "setpoint" ran together on `pid`, "measurement" and "eth"
+    // on the controller of `cps-link`. At the zoom where port names are written and larger.
+    for name in CIRCUIT {
+        let mut vm = opened(&scenario(name));
+        let l = Schematic::of(vm.scenario.as_ref().expect("loaded"));
+        for zoom in [0.7f32, 1.0, 1.6] {
+            vm.topology.viewport.size = florn_ui_model::Point {
+                x: 4000.0,
+                y: 2400.0,
+            };
+            vm.topology.viewport.zoom = zoom;
+            vm.topology.viewport.center = florn_ui_model::Point {
+                x: (l.min.x + l.max.x) / 2.0,
+                y: (l.min.y + l.max.y) / 2.0,
+            };
+            let s = florn_ui_scene::schematic::build(&vm, &l);
+            let overlaps = common::overlapping_labels(&s);
+            assert!(overlaps.is_empty(), "{name} at {zoom}: {overlaps:?}");
         }
     }
 }

@@ -44,6 +44,7 @@ fn scenario(actors: Vec<ActorSummary>) -> Answer {
         classes: Vec::new(),
         limits: Vec::new(),
         tables: Vec::new(),
+        views: String::new(),
     }))
 }
 
@@ -278,4 +279,39 @@ fn a_scenario_carries_each_domains_table_after_the_builtins_names() {
         unreachable!()
     };
     assert!(s.tables.is_empty());
+}
+
+#[test]
+fn a_scenario_carries_its_views_after_the_tables() {
+    // RFC 012 finding F-19, extended (PR-53's review): a learner's layout is not lost silently.
+    let views = "layout = \"free\"\npositions = { a1 = [10, 20] }\n".to_string();
+    // Views alone (no built-in, no table), views with tables, views with a built-in.
+    for (actors, tables) in [
+        (vec![actor(1, None)], Vec::new()),
+        (
+            vec![actor(1, None)],
+            vec![("circuit".to_string(), String::new())],
+        ),
+        (vec![actor(1, Some("circuit/resistor"))], Vec::new()),
+    ] {
+        let Answer::Scenario(Some(mut s)) = scenario(actors) else {
+            unreachable!()
+        };
+        s.tables = tables;
+        let without = Answer::Scenario(Some(s.clone()));
+        s.views = views.clone();
+        let with = Answer::Scenario(Some(s));
+        assert!(bytes(with.clone()).len() > bytes(without.clone()).len());
+        assert_eq!(answer(&bytes(with.clone())).unwrap(), with);
+        assert_eq!(answer(&bytes(without.clone())).unwrap(), without);
+    }
+    // The block with the names and the tables only, as the release before wrote it, has no views.
+    let Answer::Scenario(Some(mut s)) = scenario(vec![actor(1, None)]) else {
+        unreachable!()
+    };
+    s.tables = vec![("circuit".into(), String::new())];
+    let Answer::Scenario(Some(read)) = answer(&bytes(Answer::Scenario(Some(s)))).unwrap() else {
+        unreachable!()
+    };
+    assert!(read.views.is_empty() && read.tables.len() == 1);
 }

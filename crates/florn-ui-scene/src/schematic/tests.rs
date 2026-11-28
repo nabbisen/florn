@@ -110,6 +110,7 @@ fn loop_scenario() -> ScenarioSummary {
         classes: Vec::new(),
         limits: Vec::new(),
         tables: Vec::new(),
+        views: String::new(),
     }
 }
 
@@ -542,4 +543,91 @@ fn a_wire_is_hit_within_the_radius_in_pixels_at_any_zoom() {
         Selection::None,
         "ten pixels is beyond six"
     );
+}
+
+#[test]
+fn positions_are_read_from_the_views_text_as_the_host_shows_it() {
+    let v = view_positions(
+        "layout = \"free\"\npositions = { r1 = [100, 40.5], \"vs\" = [0, 0], bad = [1] }\n",
+    );
+    assert_eq!(
+        v,
+        [
+            ("r1".to_string(), Point { x: 100.0, y: 40.5 }),
+            ("vs".to_string(), Point { x: 0.0, y: 0.0 })
+        ]
+    );
+    assert!(view_positions("").is_empty());
+    assert!(
+        view_positions("positions = { r1 = [1, 2]").is_empty(),
+        "no closing brace"
+    );
+    assert!(view_positions("layout = \"x\"\n").is_empty());
+}
+
+#[test]
+fn a_learners_positions_place_the_boxes_when_they_place_every_actor_and_not_otherwise() {
+    let mut s = loop_scenario();
+    s.views =
+        "positions = { vs = [0, 100], r = [400, 100], vm = [0, 400], pid = [400, 400] }\n".into();
+    let l = Schematic::of(&s);
+    let at = |id: u32| l.box_of(id).unwrap().min;
+    assert_eq!((at(1).x, at(1).y), (0.0, 100.0));
+    assert_eq!((at(2).x, at(2).y), (400.0, 100.0));
+    assert_eq!((at(3).x, at(3).y), (0.0, 400.0));
+    assert_eq!((at(9).x, at(9).y), (400.0, 400.0));
+    assert_eq!(l.box_of(1).unwrap().row, 0);
+    assert_eq!(
+        l.box_of(3).unwrap().row,
+        1,
+        "the rows are the distinct heights"
+    );
+    // The buses of the first row are above its boxes.
+    let bus = l.routes.iter().find(|r| r.connection == 100).unwrap();
+    assert!(
+        bus.segments
+            .iter()
+            .any(|g| g[1] == g[3] && g[1] < 100.0 + 0.1)
+    );
+    // One actor left out: the automatic layout, as if there were no views.
+    s.views = "positions = { vs = [0, 100], r = [400, 100], vm = [0, 400] }\n".into();
+    assert_eq!(
+        Schematic::of(&s).digest(),
+        Schematic::of(&loop_scenario()).digest()
+    );
+}
+
+#[test]
+fn a_box_is_as_wide_as_the_labels_on_its_edges_and_no_two_ports_share_a_place() {
+    let mut s = loop_scenario();
+    s.actors[0].ports = vec![
+        port(0, "measurement", "circuit/signal-in"),
+        port(1, "setpoint", "circuit/signal-in"),
+        port(2, "output", "circuit/signal-out"),
+        port(3, "eth", "network/interface"),
+    ];
+    s.connections.clear();
+    let l = Schematic::of(&s);
+    let b = l.box_of(9).unwrap();
+    assert!(
+        b.w > BOX_W,
+        "four labels on the bottom edge need more than the plain box: {}",
+        b.w
+    );
+    let xs: Vec<(f32, usize)> = b
+        .anchors
+        .iter()
+        .map(|a| (a.at.x, a.name.chars().count()))
+        .collect();
+    for pair in xs.windows(2) {
+        let need = (pair[0].1 + pair[1].1) as f32 / 2.0 * PORT_CHAR;
+        assert!(
+            pair[1].0 - pair[0].0 >= need,
+            "{pair:?} apart by {}",
+            pair[1].0 - pair[0].0
+        );
+    }
+    assert!(xs.iter().all(|(x, _)| *x > b.min.x && *x < b.max().x));
+    // The width is the same for the same actor wherever it is: a plain box stays plain.
+    assert_eq!(l.box_of(2).unwrap().w, BOX_W);
 }

@@ -529,6 +529,11 @@ pub struct ScenarioSummary {
     /// the scenario it was made from, an empty table included. A trailing optional section of the
     /// answer carries them: an answer of a Host without them reads as none.
     pub tables: Vec<(String, String)>,
+    /// The scenario's `[views]` table (RFC 004 rule 21: opaque to the core, not hashed) as the lines
+    /// of its body, so that a draft writes back a learner's layout and the schematic takes the
+    /// positions from it (RFC 014 rule 6; RFC 012 finding F-19, extended). A trailing optional
+    /// section carries it after the tables; empty when there is none.
+    pub views: String,
 }
 
 /// A value of an intervention's content or a scheduled change, as a front end states it.

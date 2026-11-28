@@ -236,3 +236,40 @@ pub mod picture {
         out
     }
 }
+
+/// Labels that overlap in a scene, by their text: each label is a rectangle of the width the
+/// canvas gives its characters (about 0.55 of the font's size) and the height of the font,
+/// anchored as the label says (RFC 014 rule 6, PR-53's review: port names never overlap).
+#[allow(dead_code)]
+pub fn overlapping_labels(scene: &florn_ui_scene::Scene) -> Vec<(String, String)> {
+    use florn_ui_scene::{Align, Item};
+    let mut rects: Vec<(String, [f32; 4])> = Vec::new();
+    for item in &scene.items {
+        if let Item::Labels {
+            labels,
+            font_px,
+            align,
+            ..
+        } = item
+        {
+            for (p, t) in labels {
+                let w = t.chars().count() as f32 * 0.55 * font_px;
+                let x0 = match align {
+                    Align::Middle => p.x - w / 2.0,
+                    Align::Start => p.x,
+                    Align::End => p.x - w,
+                };
+                rects.push((t.clone(), [x0, p.y - font_px, x0 + w, p.y + font_px * 0.25]));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (i, (a, r)) in rects.iter().enumerate() {
+        for (b, q) in &rects[i + 1..] {
+            if r[0] < q[2] && q[0] < r[2] && r[1] < q[3] && q[1] < r[3] {
+                out.push((a.clone(), b.clone()));
+            }
+        }
+    }
+    out
+}

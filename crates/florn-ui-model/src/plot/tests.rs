@@ -157,6 +157,7 @@ fn set_of(samples: &[(u64, f32)]) -> SeriesSet {
         classes: Vec::new(),
         limits: Vec::new(),
         tables: Vec::new(),
+        views: String::new(),
     };
     let mut set = SeriesSet::of(&s, &crate::workspace::Drawn::CIRCUIT);
     for (t, v) in samples {

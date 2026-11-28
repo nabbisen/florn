@@ -175,6 +175,7 @@ fn builtin_scenario() -> ScenarioSummary {
         classes: Vec::new(),
         limits: Vec::new(),
         tables: Vec::new(),
+        views: String::new(),
     }
 }
 
@@ -274,4 +275,18 @@ fn an_actor_with_a_module_is_the_modules_whatever_else_the_summary_says() {
     let d = Draft::from_scenario(&s);
     assert_eq!(d.actors[0].builtin, None);
     assert_eq!(d.actors[0].kind_name(), "pid");
+}
+
+#[test]
+fn a_learners_views_are_written_back_with_the_scenario() {
+    // PR-53's review: a draft that dropped a learner's layout would be the F-19 loss again.
+    let mut s = builtin_scenario();
+    s.views = "layout = \"free\"\npositions = { vs = [0, 0], r1 = [200, 0] }\n".into();
+    let t = Draft::from_scenario(&s).to_toml();
+    assert!(
+        t.contains("\n[views]\nlayout = \"free\"\npositions = { vs = [0, 0], r1 = [200, 0] }\n"),
+        "{t}"
+    );
+    s.views.clear();
+    assert!(!Draft::from_scenario(&s).to_toml().contains("[views]"));
 }

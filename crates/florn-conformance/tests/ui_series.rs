@@ -446,3 +446,46 @@ fn a_solver_profile_with_values_is_written_back_by_the_draft_to_the_same_hash() 
     let second = again.scenario.as_ref().expect("the draft's manifest loads");
     assert_eq!(second.sha256, first.sha256, "the same hash:\n{text}");
 }
+
+#[test]
+fn a_learners_views_survive_the_draft_and_place_the_boxes_of_the_schematic() {
+    // PR-53's review (F-19 extended): `[views.positions]` is carried by the scenario answer, written
+    // back by the draft (the hash is the same: views are not hashed) and read by the schematic.
+    let s = Scenario::raw(
+        "motor-loop-views",
+        1_500_000_000,
+        format!(
+            "{}\n[views]\nlayout = \"free\"\n[views.positions]\nvs = [0, 0]\nm1 = [300, 0]\nsp = [0, 200]\ntl = [300, 200]\npid = [600, 100]\n",
+            motor_loop_text()
+        ),
+        &["pid"],
+    );
+    let (again, text) = reloaded(&s);
+    let mut c = controller();
+    let mut vm = ViewModel::new();
+    vm.connect();
+    pump(&mut c, &mut vm);
+    vm.open_scenario(s.text(&s.hashes()).into_bytes());
+    pump(&mut c, &mut vm);
+    for bytes in s.modules().into_values() {
+        vm.load_module(bytes);
+    }
+    pump(&mut c, &mut vm);
+    let first = vm.scenario.clone().expect("loaded");
+    assert!(
+        first.views.contains("layout = \"free\"") && first.views.contains("positions"),
+        "{:?}",
+        first.views
+    );
+    assert!(text.contains("\n[views]\n"), "{text}");
+    let second = again.scenario.as_ref().expect("the draft's manifest loads");
+    assert_eq!(
+        second.sha256, first.sha256,
+        "views are not hashed, the draft is the same scenario"
+    );
+    assert_eq!(second.views, first.views, "and the layout is kept");
+    let l = florn_ui_scene::schematic::Schematic::of(&first);
+    let at = |name: &str| l.boxes.iter().find(|b| b.name == name).expect(name).min;
+    assert_eq!((at("vs").x, at("vs").y), (0.0, 0.0));
+    assert_eq!((at("pid").x, at("pid").y), (600.0, 100.0));
+}

@@ -168,6 +168,7 @@ fn scenario_r(d: &mut Decoder) -> Option<ScenarioSummary> {
         limits: d.list(|d| Some((d.text()?, pairs_r(d)?)))?,
         // Carried by the answer's trailing section, when there is one.
         tables: Vec::new(),
+        views: String::new(),
     })
 }
 fn trace_entry_w(e: &mut Encoder, t: &TraceEntry) {
@@ -525,16 +526,22 @@ pub(super) fn answer_r(d: &mut Decoder) -> Option<Answer> {
 fn extension_w(e: &mut Encoder, a: &Answer) -> bool {
     match a {
         Answer::Scenario(Some(s))
-            if s.actors.iter().any(|x| x.builtin.is_some()) || !s.tables.is_empty() =>
+            if s.actors.iter().any(|x| x.builtin.is_some())
+                || !s.tables.is_empty()
+                || !s.views.is_empty() =>
         {
             e.list(&s.actors, |e, x| opt_text_w(e, &x.builtin));
-            // After the built-ins' names, the domains' tables (finding F-19); a reader of the block
-            // as first written stops after the names and does not look further.
-            if !s.tables.is_empty() {
+            // After the built-ins' names, the domains' tables (finding F-19) and then the views'
+            // text; a reader of the block as first written stops after the names and does not look
+            // further.
+            if !s.tables.is_empty() || !s.views.is_empty() {
                 e.list(&s.tables, |e, (domain, body)| {
                     e.text(domain);
                     e.text(body);
                 });
+            }
+            if !s.views.is_empty() {
+                e.text(&s.views);
             }
             true
         }
@@ -579,6 +586,9 @@ fn extension_r(d: &mut Decoder, a: &mut Answer) -> Option<()> {
             }
             if !d.done() {
                 s.tables = d.list(|d| Some((d.text()?, d.text()?)))?;
+            }
+            if !d.done() {
+                s.views = d.text()?;
             }
         }
         Answer::Actor(Some(i)) => i.summary.builtin = opt_text_r(d)?,

@@ -85,6 +85,8 @@ pub struct Draft {
     /// Each domain's own table as the Host showed it (RFC 012 finding F-19): the lines of its body
     /// by domain name, an empty one too, written back so that the scenario is the one it was.
     tables: Vec<(String, String)>,
+    /// The scenario's `[views]` as the Host showed it: a learner's layout, written back.
+    views: String,
     next_actor: u32,
     next_connection: u32,
 }
@@ -118,6 +120,7 @@ impl Draft {
             dropped: Vec::new(),
             declared: Vec::new(),
             tables: Vec::new(),
+            views: String::new(),
             next_actor: 1,
             next_connection: FIRST_CONNECTION_ID,
         }
@@ -137,6 +140,7 @@ impl Draft {
         d.limits = s.limits.clone();
         d.declared = s.domains.clone();
         d.tables = s.tables.clone();
+        d.views = s.views.clone();
         for m in &s.modules {
             d.modules.push(DraftModule {
                 name: m.name.clone(),
@@ -465,6 +469,9 @@ impl Draft {
         }
         for (domain, body) in &self.tables {
             t.push_str(&format!("\n[{domain}]\n{body}"));
+        }
+        if !self.views.is_empty() {
+            t.push_str(&format!("\n[views]\n{}", self.views));
         }
         let used: Vec<&DraftModule> = self
             .modules

@@ -77,6 +77,7 @@ fn scenario() -> ScenarioSummary {
         classes: Vec::new(),
         limits: Vec::new(),
         tables: Vec::new(),
+        views: String::new(),
     }
 }
 

@@ -26,10 +26,17 @@ use crate::{
 /// Boxes in a row before the next row begins.
 pub const ROW_MAX: usize = 8;
 pub const BOX_W: f32 = 120.0;
+/// What a label of the scene is estimated to take, in world units a character (the font is at
+/// least eight pixels and the scene writes names at 0.6 of the zoom upwards): a box is as wide as
+/// its ports' labels, its name and its kind need, so that no two labels of a box overlap.
+pub const PORT_CHAR: f32 = 5.4;
+pub const NAME_CHAR: f32 = 7.0;
+pub const KIND_CHAR: f32 = 6.0;
+pub const LABEL_PAD: f32 = 10.0;
 pub const BOX_H: f32 = 64.0;
 pub const GAP: f32 = 70.0;
 /// The distance between two buses of a band, and the band's margin.
-pub const LANE: f32 = 12.0;
+pub const LANE: f32 = 18.0;
 const ROW_GAP: f32 = 40.0;
 const PIN_STUB: f32 = 6.0;
 
@@ -64,13 +71,15 @@ pub struct Box2 {
     pub kind: String,
     pub row: usize,
     pub min: Point,
+    /// The width: at least [`BOX_W`], wider for the labels of its ports, its name and its kind.
+    pub w: f32,
     pub anchors: Vec<Anchor>,
 }
 
 impl Box2 {
     pub fn max(&self) -> Point {
         Point {
-            x: self.min.x + BOX_W,
+            x: self.min.x + self.w,
             y: self.min.y + BOX_H,
         }
     }
@@ -131,14 +140,41 @@ impl Schematic {
     pub fn of(s: &ScenarioSummary) -> Self {
         let mut actors: Vec<&ActorSummary> = s.actors.iter().collect();
         actors.sort_by_key(|a| (rank(a), a.id));
-        let rows = actors.len().div_ceil(ROW_MAX).max(1);
+        // A learner's layout (`[views.positions]`, RFC 014 rule 6) when it places every actor: the
+        // rows are then the distinct heights; else the automatic one.
+        let positions = view_positions(&s.views);
+        let placed: Option<Vec<Point>> = (!actors.is_empty())
+            .then(|| {
+                actors
+                    .iter()
+                    .map(|a| {
+                        positions
+                            .iter()
+                            .find(|(n, _)| *n == a.name)
+                            .map(|(_, p)| *p)
+                    })
+                    .collect()
+            })
+            .flatten();
+        let row_index: Vec<usize> = match &placed {
+            Some(ps) => {
+                let mut ys: Vec<f32> = ps.iter().map(|p| p.y).collect();
+                ys.sort_by(f32::total_cmp);
+                ys.dedup();
+                ps.iter()
+                    .map(|p| ys.iter().position(|y| *y == p.y).unwrap_or(0))
+                    .collect()
+            }
+            None => (0..actors.len()).map(|i| i / ROW_MAX).collect(),
+        };
+        let rows = row_index.iter().max().map_or(1, |m| m + 1);
         // The buses and wires each row needs decide its bands: a connection is in a row when one of
         // its ports is.
         let row_of = |actor: u32| {
             actors
                 .iter()
                 .position(|a| a.id == actor)
-                .map(|i| i / ROW_MAX)
+                .map(|i| row_index[i])
         };
         let mut nets_in = vec![0usize; rows];
         let mut wires_in = vec![0usize; rows];
@@ -160,19 +196,34 @@ impl Schematic {
             }
         }
         let mut row_top = vec![0.0f32; rows];
-        let mut y = 0.0f32;
-        for r in 0..rows {
-            row_top[r] = y + (nets_in[r] as f32 + 1.0) * LANE;
-            y = row_top[r] + BOX_H + (wires_in[r] as f32 + 1.0) * LANE + ROW_GAP;
+        match &placed {
+            Some(ps) => {
+                for (i, p) in ps.iter().enumerate() {
+                    row_top[row_index[i]] = p.y;
+                }
+            }
+            None => {
+                let mut y = 0.0f32;
+                for r in 0..rows {
+                    row_top[r] = y + (nets_in[r] as f32 + 1.0) * LANE;
+                    y = row_top[r] + BOX_H + (wires_in[r] as f32 + 1.0) * LANE + ROW_GAP;
+                }
+            }
         }
         let mut boxes = Vec::with_capacity(actors.len());
+        let mut next_x = vec![0.0f32; rows];
         for (i, a) in actors.iter().enumerate() {
-            let (row, col) = (i / ROW_MAX, i % ROW_MAX);
-            let min = Point {
-                x: col as f32 * (BOX_W + GAP),
-                y: row_top[row],
+            let row = row_index[i];
+            let w = width_of(a);
+            let min = match &placed {
+                Some(ps) => ps[i],
+                None => {
+                    let x = next_x[row];
+                    next_x[row] = x + w + GAP;
+                    Point { x, y: row_top[row] }
+                }
             };
-            boxes.push(place(a, row, min));
+            boxes.push(place(a, row, min, w));
         }
         let mut routes = Vec::new();
         let mut net_lane = vec![0usize; rows];
@@ -264,35 +315,33 @@ fn kind_of(c: &ConnectionSummary) -> RouteKind {
 
 /// A box with its anchors: pins along the top edge, every other port along the bottom, each in
 /// port order and evenly spaced.
-fn place(a: &ActorSummary, row: usize, min: Point) -> Box2 {
+fn place(a: &ActorSummary, row: usize, min: Point, w: f32) -> Box2 {
     let mut ports: Vec<_> = a.ports.iter().collect();
     ports.sort_by_key(|p| p.id);
     let pins: Vec<_> = ports.iter().filter(|p| is_pin(&p.ty)).collect();
     let others: Vec<_> = ports.iter().filter(|p| !is_pin(&p.ty)).collect();
     let mut anchors = Vec::new();
-    for (i, p) in pins.iter().enumerate() {
-        anchors.push(Anchor {
-            port: p.id,
-            name: p.name.clone(),
-            ty: p.ty.clone(),
-            edge: Edge::Top,
-            at: Point {
-                x: min.x + BOX_W * (i as f32 + 1.0) / (pins.len() as f32 + 1.0),
-                y: min.y,
-            },
-        });
-    }
-    for (i, p) in others.iter().enumerate() {
-        anchors.push(Anchor {
-            port: p.id,
-            name: p.name.clone(),
-            ty: p.ty.clone(),
-            edge: Edge::Bottom,
-            at: Point {
-                x: min.x + BOX_W * (i as f32 + 1.0) / (others.len() as f32 + 1.0),
-                y: min.y + BOX_H,
-            },
-        });
+    for (edge, list, y) in [
+        (Edge::Top, &pins, min.y),
+        (Edge::Bottom, &others, min.y + BOX_H),
+    ] {
+        // Centred on the edge, each as far from the one before as its label is wide.
+        let total: f32 = list.iter().map(|p| port_width(&p.name)).sum();
+        let mut x = min.x + (w - total) / 2.0;
+        for p in list {
+            let width = port_width(&p.name);
+            anchors.push(Anchor {
+                port: p.id,
+                name: p.name.clone(),
+                ty: p.ty.clone(),
+                edge,
+                at: Point {
+                    x: x + width / 2.0,
+                    y,
+                },
+            });
+            x += width;
+        }
     }
     Box2 {
         actor: a.id,
@@ -304,8 +353,72 @@ fn place(a: &ActorSummary, row: usize, min: Point) -> Box2 {
             .unwrap_or_default(),
         row,
         min,
+        w,
         anchors,
     }
+}
+
+fn label_width(text: &str, per_char: f32) -> f32 {
+    text.chars().count() as f32 * per_char
+}
+
+/// What a port's label takes along its edge.
+fn port_width(name: &str) -> f32 {
+    label_width(name, PORT_CHAR) + LABEL_PAD
+}
+
+/// A box is as wide as the labels on each of its edges, its name and its kind need.
+fn width_of(a: &ActorSummary) -> f32 {
+    let edge = |pin: bool| -> f32 {
+        a.ports
+            .iter()
+            .filter(|p| is_pin(&p.ty) == pin)
+            .map(|p| port_width(&p.name))
+            .sum()
+    };
+    let kind = a
+        .builtin
+        .as_deref()
+        .or(a.module.as_deref())
+        .unwrap_or_default();
+    BOX_W
+        .max(edge(true))
+        .max(edge(false))
+        .max(label_width(&a.name, NAME_CHAR) + 2.0 * LABEL_PAD)
+        .max(label_width(kind, KIND_CHAR) + 2.0 * LABEL_PAD)
+}
+
+/// `[views.positions]` as the Host shows `[views]`: the line `positions = { r1 = [100, 100], … }`,
+/// each a box's top-left corner in world units. What cannot be read is no position.
+pub fn view_positions(views: &str) -> Vec<(String, Point)> {
+    let Some(start) = views.find("positions = {") else {
+        return Vec::new();
+    };
+    let rest = &views[start + "positions = {".len()..];
+    let Some(end) = rest.find('}') else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut s = &rest[..end];
+    while let Some(eq) = s.find('=') {
+        let name = s[..eq]
+            .trim()
+            .trim_matches(|c| c == ',' || c == ' ')
+            .trim_matches('"');
+        let after = &s[eq + 1..];
+        let (Some(open), Some(close)) = (after.find('['), after.find(']')) else {
+            break;
+        };
+        let nums: Vec<f32> = after[open + 1..close]
+            .split(',')
+            .filter_map(|n| n.trim().parse().ok())
+            .collect();
+        if let [x, y] = nums[..] {
+            out.push((name.to_string(), Point { x, y }));
+        }
+        s = &after[close + 1..];
+    }
+    out
 }
 
 /// One connection's route: for each row it has ports in, a bus (for a net) or a wire (for a signal
@@ -597,7 +710,7 @@ pub fn build(vm: &ViewModel, layout: &Schematic) -> Scene {
         });
     }
     let font = (11.0 * vp.zoom).clamp(8.0, 15.0);
-    if vp.zoom >= 0.35 {
+    if vp.zoom >= 0.6 {
         items.push(Item::Labels {
             labels,
             font_px: font,

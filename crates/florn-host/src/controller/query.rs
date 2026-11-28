@@ -102,6 +102,7 @@ impl<E: Engine> Controller<E> {
                         .iter()
                         .map(|(domain, table)| (domain.clone(), table_body(table)))
                         .collect(),
+                    views: table_body(&manifest.views),
                 }))
             }
             Query::Decode { protocol, payload } => {

@@ -812,7 +812,7 @@ for (const name of browsers) {
   // schematic, whose layout is the digest the native test records; the plots have their panel, a
   // cursor that moves by sample from the keyboard and a table that reads the values; the inspectors
   // say what the domain says; the controller's and the sensor's series are toggled.
-  const MOTOR_LAYOUT = "c084e9c1af900b9d";
+  const MOTOR_LAYOUT = "01f95e434b304179";
   const importModule = async (page, file) => {
     const before = (await state(page)).admitted;
     const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#import-module")]);

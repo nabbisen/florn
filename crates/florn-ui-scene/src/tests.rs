@@ -47,6 +47,7 @@ fn triangle() -> ViewModel {
         classes: Vec::new(),
         limits: Vec::new(),
         tables: Vec::new(),
+        views: String::new(),
     };
     let mut vm = ViewModel::new();
     vm.apply(&Message::Answer(Answer::Scenario(Some(s))));

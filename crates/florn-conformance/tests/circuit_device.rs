@@ -363,6 +363,12 @@ fn stamps_that_never_converge_end_the_run_with_non_convergence_under_stop_run() 
         host::faults(&run).is_empty(),
         "the device did not fault: it never converged"
     );
+    // The device named is the guest on the net, not the source of the lowest identity (RFC 012
+    // rule 28's row, amended 2026-11-29): `d` has a pin on the net whose residual is the largest.
+    assert_eq!(
+        host::log_param(&run, "circuit.non-convergence", "actor").as_deref(),
+        Some("Name(\"d\")")
+    );
 }
 
 #[test]

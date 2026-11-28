@@ -133,7 +133,7 @@ pub(super) fn Timeline(shared: Shared) -> impl IntoView {
                                 <span class="code">{code}</span>
                                 <span class="detail">{detail}</span>
                             </button>
-                            <button type="button" class="step-to" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.step_to(i)))>{t!(i18n, timeline.step_to)}</button>
+                            <button type="button" class="step-to" tabindex=tabindex(focused, n) on:click=move |_| sv.with_value(|s| s.update(|vm| vm.step_to(i)))>{t!(i18n, timeline.step_to)}</button>
                         </li>
                     }
                 }/>

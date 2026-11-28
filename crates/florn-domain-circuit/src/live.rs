@@ -337,16 +337,22 @@ impl Live {
                 .owner
                 .or_else(|| s.unknown.map(|u| owner_of_unknown(plant, u)));
             let builtin = device.and_then(|d| plant.devices.get(d));
-            // The device with the largest residual (rule 17), the guest device included: it is named
-            // when it has a pin on the net and a lower identity than the built-in found.
+            // The device with the largest residual (rule 17), a guest being the likelier cause (RFC
+            // 012 rule 28's row, amended 2026-11-29): for a net, a guest device with a pin on it
+            // first, else the lowest-identity device with a pin on it. A branch current or a state
+            // belongs to its owner, but a linear owner cannot diverge by itself: when the scenario
+            // has a guest device model the failure is its, and it is named (the unknown of
+            // `hostile-diverge` is the source's branch current).
+            let linear_owner = builtin.is_some_and(|b| is_linear(&b.element));
             let name = match (&guest, s.unknown) {
                 (Some(g), Some(u))
-                    if self
-                        .transient
-                        .as_ref()
-                        .is_some_and(|t| t.plant().guest.is_some())
-                        && g.nodes.contains(&Some(u))
-                        && builtin.is_none_or(|b| g.actor < b.actor) =>
+                    if s.owner.is_none()
+                        && self
+                            .transient
+                            .as_ref()
+                            .is_some_and(|t| t.plant().guest.is_some())
+                        && (g.nodes.contains(&Some(u))
+                            || (u >= plant.nets.len() && linear_owner)) =>
                 {
                     g.name.clone()
                 }
@@ -520,6 +526,21 @@ pub fn owner_of_unknown(plant: &Plant, unknown: usize) -> usize {
         }
     }
     0
+}
+
+/// Whether an element's equations are linear in the unknowns: it cannot make Newton fail by itself.
+fn is_linear(e: &Element) -> bool {
+    matches!(
+        e,
+        Element::Resistor { .. }
+            | Element::Capacitor { .. }
+            | Element::Inductor { .. }
+            | Element::VoltageSource { .. }
+            | Element::CurrentSource { .. }
+            | Element::Voltmeter { .. }
+            | Element::Ammeter { .. }
+            | Element::Constant { .. }
+    )
 }
 
 fn pins_of(e: &Element) -> [Option<usize>; 2] {
