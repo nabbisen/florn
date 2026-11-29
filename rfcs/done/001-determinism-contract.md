@@ -1,6 +1,6 @@
 # RFC 001 — Determinism contract
 
-**Status.** Implemented (0.1.0, 2026-10-20); accepted 2026-10-13. Open questions 1 to 5 are deferred as stated in their table; none blocks implementation. Open questions 3 and 4 resolved 2026-10-20 by PR-13. Amended 2026-10-29 by PR-23 (RFC 009): rule 17's order among events with one key, the several deliveries of one send (a lan's frame reaches every other port), is by the target's identity; the queue's own order had decided it, which stepping and restoring exposed; the shipped `net-lan` digest, recorded from a run straight through, stands under the rule. Rules 53 and 55 implemented 2026-10-29 by PR-25 (RFC 009 rules 7 and 9); rule 54 implemented 2026-10-29 by PR-26 (RFC 009 rules 10 to 12); the phasing table's later row is 0.3.0.
+**Status.** Implemented (0.1.0, 2026-10-20); accepted 2026-10-13. Open questions 1 to 5 are deferred as stated in their table; none blocks implementation. Open questions 3 and 4 resolved 2026-10-20 by PR-13. Amended 2026-10-29 by PR-23 (RFC 009): rule 17's order among events with one key, the several deliveries of one send (a lan's frame reaches every other port), is by the target's identity; the queue's own order had decided it, which stepping and restoring exposed; the shipped `net-lan` digest, recorded from a run straight through, stands under the rule. Rules 53 and 55 implemented 2026-10-29 by PR-25 (RFC 009 rules 7 and 9); rule 54 implemented 2026-10-29 by PR-26 (RFC 009 rules 10 to 12); the phasing table's later row is 0.3.0. Amended 2026-11-29 by PR-55 (RFC 012 section 11): rule 15 lists the circuit's classes 6 to 8, section 4.1's "Total" is read as the key being unique, rule 24 has a third outcome for a domain's rejected compound activation (`discarded`, finding F-2, `Kernel::discard` since PR-38), rule 37's outage has the circuit's form, rule 50's "faithful" is read with RFC 013 rule 20 for a continuous class, and rule 21 is unchanged.
 **Tracks.** Requirements DES-001 to DES-010, BUS-002, BUS-004, BUS-007, FIN-004, FIN-006, NUM-002, NUM-006, NFR-001, NFR-011, DATA-002, DATA-005, AUTO-003, AUTO-004, AUTO-006. Requirement IDs refer to the florn requirements specification, which will be published under `docs/`.
 **Touches.** The kernel, every guest contract, the scenario format, replay, and the conformance tests.
 
@@ -138,7 +138,7 @@ Rule 13 turns an endless chain of zero-delay events into a reported fault. Witho
 | 5 | Origin | Unsigned 32-bit | Rule 16 |
 | 6 | Sequence number | Unsigned 64-bit | Rule 17 |
 
-**Rule 15.** Class 0 is reserved for interventions and for changes that the scenario schedules. A domain assigns the other classes to its kinds of events and documents the assignment in its RFC.
+**Rule 15.** Class 0 is reserved for interventions and for changes that the scenario schedules. A domain assigns the other classes to its kinds of events and documents the assignment in its RFC. (Noted 2026-11-29, PR-55, as RFC 012 rule 14 assigns them: the circuit domain's classes are 6 `advance` (the plant is made current; targets the world and leaves no trace record), 7 `sample` (a controller's `on-sample` or a sensor's report) and 8 `condition` (a detector's output changed), beside the core's 0 to 2 and the network's 3 to 5.)
 
 **Rule 16.** The origin is the stable identity of whatever caused the event. The scenario gives it, or the Host reserves it. It never depends on the order in which actors were created.
 
@@ -157,7 +157,7 @@ Rule 13 turns an endless chain of zero-delay events into a reported fault. Witho
 
 | Property | Reason |
 |---|---|
-| Total | Origin and sequence number together are unique. No two events share a key. |
+| Total | Origin and sequence number together are unique. No two events share a key. (Read as: the key is unique. An event a domain schedules for an actor, the circuit's class-7 and class-8 events, takes its sequence number from the world's counter for that origin, which a checkpoint carries (RFC 012 rule 10), not from the count of the actor's committed effects; the class in the key keeps such an event apart from a message of the same origin and the same number, so origin and sequence number are unique per class, and the key is unique. Noted 2026-11-29, PR-55.) |
 | Causal | An event sorts after its cause (rules 5 and 11). |
 | Local | An origin computes the key of its events from its own state and the current instant. |
 | Independent of arrival | Rule 19. This keeps the order valid if execution is ever distributed over threads. |
@@ -173,7 +173,7 @@ Rule 13 turns an endless chain of zero-delay events into a reported fault. Witho
 
 **Rule 20.** One event addressed to a guest-backed actor causes one activation of that actor.
 
-**Rule 21.** The kernel handles one event at a time. It starts no activation while another is in progress. A later RFC may relax this rule only if the trace stays identical.
+**Rule 21.** The kernel handles one event at a time. It starts no activation while another is in progress. A later RFC may relax this rule only if the trace stays identical. (Noted 2026-11-29, PR-55: unchanged by the circuit domain. The solver's attempted steps, each a compound activation of the device model, happen inside the one `advance` event; RFC 012 rule 19 and finding F-8, a relaxation of this rule, is deferred and not made in 0.4.)
 
 **Rule 22.** During an activation the Host records the effects of the actor. It does not apply them.
 
@@ -182,6 +182,8 @@ Rule 13 turns an endless chain of zero-delay events into a reported fault. Witho
 **Rule 24.** When an activation ends in a fault, its effects are discarded, and so is every change to the actor's state made during the activation, including the position of its random stream. The fault is committed to the trace in their place. The actor handles no further event until it is reset or restored.
 
 The faults of an activation are: a trap; exhaustion of the execution budget, the stack limit, the memory limit, or a quota; and a violation of the contract.
+
+An activation has a third outcome besides commit and fault, which only a domain's compound activation can reach: **discarded** (noted 2026-11-29, PR-55, as RFC 012 rule 21 and finding F-2 ask; `Kernel::discard`, PR-38). A step the circuit's solver rejects discards the compound activation of a device model whole: its effects and every change to the actor's state are dropped and the position of its random stream is restored, as for a fault, but no fault is committed, nothing is recorded and the actor stays alive and handles its next event. The rejection itself is a notification, which takes no sequence number, so how many attempts a Host made cannot change a key.
 
 **Rule 25.** A Host function that returns a value answers from two sources only: the state of the logical world at the start of the activation, and the effects that this activation has recorded so far.
 
@@ -227,7 +229,7 @@ The faults of an activation are: a trap; exhaustion of the execution budget, the
 
 **Rule 36.** Replay applies the recorded interventions at their recorded instants.
 
-**Rule 37.** The core offers no operation that suspends one actor while time advances for the others. A domain may define the outage of a node as an intervention, with stated consequences for the events of that node.
+**Rule 37.** The core offers no operation that suspends one actor while time advances for the others. A domain may define the outage of a node as an intervention, with stated consequences for the events of that node. (Noted 2026-11-29, PR-55: the circuit's outage is the intervention of kind `signal` with `connection` and `held`, which freezes a signal's held value while its producer and the plant run on; RFC 012 rule 15.)
 
 **Rule 38.** An intervention requested while a run advances is applied at the first boundary after the Host receives it. The user interface shows the instant at which it was applied.
 
@@ -294,7 +296,7 @@ This rule has three parts.
 
 **Rule 49.** Replay is execution of the run again, from the run inputs. The stored trace is never an input.
 
-**Rule 50.** A replay is faithful when its digest equals the stored digest at every stored point. A difference is reported together with the interval in which it first appears.
+**Rule 50.** A replay is faithful when its digest equals the stored digest at every stored point. A difference is reported together with the interval in which it first appears. (Noted 2026-11-29, PR-55: two runs of one build are compared by this rule for every domain. A run of a scenario that declares the circuit domain on another Host, engine or architecture is compared by RFC 013 rule 20, Tier 2: `matched` when every stored chain point is equal, `within-tolerance` when the chains differ and every pair of records agrees within the stated tolerance, and `diverged` otherwise; `needs-payloads` when a record lacks the payloads the comparison reads. Only `matched` and `within-tolerance` are faithful there.)
 
 **Rule 51.** A checkpoint is taken at the boundary between two instants. It contains the state of the kernel, of the domain, and of every actor.
 

@@ -242,6 +242,27 @@ async function offlineAfterRecords(browser, name) {
       await page.close();
     }
   };
+  // What a context holds, for the record: the files of both caches and the browser's own estimate.
+  const storageNote = async (ctx, when) => {
+    try {
+      const page = await ctx.newPage();
+      try {
+        await page.goto(`${origin}/page.css`);
+        const n = await page.evaluate(async () => {
+          const keys = await caches.keys();
+          const counts = {};
+          for (const k of keys) counts[k] = (await (await caches.open(k)).keys()).length;
+          const e = (navigator.storage && navigator.storage.estimate && (await navigator.storage.estimate())) || {};
+          return { counts, usage: e.usage, quota: e.quota };
+        });
+        console.log(JSON.stringify({ storage: `${name}: ${when}`, ...n }));
+      } finally {
+        await page.close();
+      }
+    } catch (err) {
+      console.log(JSON.stringify({ storage: `${name}: ${when}`, error: String(err).split("\n")[0] }));
+    }
+  };
   const startOffline = async (ctx, what) => {
     await ctx.setOffline(true);
     try {
@@ -294,8 +315,14 @@ async function offlineAfterRecords(browser, name) {
     await until(visit.page, (x) => x.offline === 1, 30000, "the application is cached");
     await visit.page.close();
     stage = "keep";
-    for (const sp of [120, 150, 180]) await keepRecord(keeping, sp);
+    await storageNote(visiting, "visiting, after its visit");
+    for (const sp of [120, 150, 180]) {
+      await keepRecord(keeping, sp);
+      await storageNote(visiting, "visiting, after a record was kept elsewhere");
+      await storageNote(keeping, "keeping, after a record");
+    }
     await keeping.close();
+    await storageNote(visiting, "visiting, after the other context closed");
     stage = "offline";
     await startOffline(visiting, "in a context that visited while another kept the records");
     await visiting.close();

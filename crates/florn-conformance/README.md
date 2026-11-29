@@ -8,6 +8,7 @@ The conformance kit (requirement AUTO-007): it checks a guest against its contra
 cargo test -p florn-conformance                        # every test, under the native Host
 cargo run --release -p florn-conformance -- figures    # the benchmarks' figures, as a table
 cargo run --release -p florn-conformance -- scenarios  # rewrite scenarios/ and its digests
+cargo run --release -p florn-conformance -- fuzz-seeds --out DIR  # the checkpoint seeds of the fuzz job
 ```
 
 The tests build the SDK's example guests for `wasm32-unknown-unknown` with the Rust toolchain alone, into `target/guests`, and run the behaviour tests over that build. Set `FLORN_GUESTS` to a directory of built modules to use those instead. The shipped scenarios run over the modules shipped in `scenarios/modules`, which `scenarios` rewrites from a fresh build; the same source built on an AArch64 host gives other bytes than on x86-64 (measured in CI), so the digests are recorded over shipped bytes and `figures` reports how the machine's own build compares.
@@ -40,6 +41,29 @@ The browser Host runs the same scenarios through its test page: `ci/browser/run.
 ## The tables
 
 Where a row is proven by another crate's own test, the row names it; the kit does not repeat it.
+
+### By RFC
+
+The same tables by the RFC they verify: which file of `tests/` (or which crate's own tests) to read for each RFC, and the section of this page that maps the rows. (Added in release 0.4.0; the sections below keep the order they were written in.)
+
+| RFC | Subject | Where |
+|---|---|---|
+| 001 | The determinism contract | `rfc_001.rs`; `formats.rs` (the frozen encodings); `replay_tier2.rs` (Tier 2, with RFC 013); `compound.rs` (the third outcome, `discarded`) |
+| 002 | The guest contract | `rfc_002.rs`; `compound.rs`, `compound_handle.rs` (compound activations); `recorded_imports.rs` (rule 47); `circuit_cps.rs` (two domains, rule 48); the contracts of record in `florn-abi/tests/contract_of_record.rs` and each SDK crate's `contract_copy.rs` |
+| 003 | Admission and limits | `rfc_003.rs`; `cost_model_2.rs` (with RFC 010); `rfc_012_core.rs` (`cabi_post_*`, the shape table) |
+| 004 | The core model | `florn-model`'s own tests; `formats.rs`; `circuit_static.rs` (units with dimensions, the sign of a quantity, the `[circuit]` table) |
+| 005 | The Host | `rfc_005.rs`; `ac.rs` (AC-001 to AC-006); `display.rs`, `display_samples.rs` (rule 14); `formats_answers.rs`, `inspect.rs` (the control interface's answers); `ui.rs` (rules 37 and 41); the journeys of `ci/browser` (rules 33 to 41) |
+| 006 | Security | `fuzz_seeds.rs` (the checkpoint target's seeds, a checkpoint's circuit state cut and flipped); the maxima in `circuit_static.rs`, `circuit_advance.rs` and `florn-domain-circuit`'s tests; the fuzz targets under `fuzz/` run by `ci/fuzz.sh`; the hostile guests in `rfc_003.rs`, `circuit_device.rs` and `circuit_guests.rs` |
+| 007 | Errors and internationalisation | `florn-control`'s catalogue tests (every code has a sentence in both languages); `circuit_static.rs` (table 4.7's codes one by one); `replay_tier2.rs` (the `replay.*` codes) |
+| 008 | The network domain and the domain interface | `rfc_008.rs` (the interface, with a second domain); `network.rs`, `ladder.rs`, `ospf.rs`; `composed_worlds.rs`, `start_hook.rs`, `run_ends.rs`, `domain_notes.rs` (the additions of RFC 012 section 11) |
+| 009 | Checkpoints, navigation and branching | `checkpoints.rs`, `navigation.rs`, `branching.rs`, `swapping.rs`, `retention.rs`; `circuit_advance.rs` (the plant's state across a checkpoint) |
+| 010 | Cost model version 2 | `cost_model_2.rs` |
+| 011 | The BGP subset | `bgp.rs` |
+| 012 | The circuit domain | `circuit_static.rs`, `circuit_advance.rs`, `circuit_motor_loop.rs`, `circuit_device.rs`, `circuit_guests.rs`, `circuit_detector.rs`, `circuit_cps.rs`, `rfc_012_core.rs` (the findings' rows); the sections "RFC 012 …" below |
+| 013 | The solver | `circuit_transient.rs`, `circuit_transient_verifier.rs` (against an independent model), `circuit_results.rs` and `replay_tier2.rs` (the results across engines and the comparison), `circuit_limited.rs` (`limited by: solver`); the kit's `cross-engine` command |
+| 014 | Waveforms and the workspace | `ui_series.rs`, `ui_schematic.rs`, `ui_inspect.rs`, `display_samples.rs`; the journeys J1 to J7 and the draw budget in `ci/browser/journeys.js` |
+
+The kit's commands: `scenarios` (writes the shipped scenarios, their digests and the circuit scenarios' results files), `figures`, `cross-engine` (the table of results across engines), `results` (the results text of a run record) and `fuzz-seeds --out <dir>` (the checkpoint seeds of the fuzz job).
 
 ### RFC 001 section 14
 

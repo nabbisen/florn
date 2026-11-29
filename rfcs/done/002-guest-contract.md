@@ -1,6 +1,6 @@
 # RFC 002 — Guest contract: artifact, ABI, activation, layering
 
-**Status.** Implemented (0.1.0, 2026-10-20); accepted 2026-10-14. Rule 36 and the randomness row of section 10 amended 2026-10-20 by PR-14a.
+**Status.** Implemented (0.1.0, 2026-10-20); accepted 2026-10-14. Rule 36 and the randomness row of section 10 amended 2026-10-20 by PR-14a. Amended 2026-11-29 by PR-55 (RFC 012 section 11): rule 2 notes the first export that needs a `cabi_post_*`, rule 12 notes the domain tables of a manifest (`[circuit]`), rule 47's import that records an effect is the circuit's `set-output` (finding F-11, PR-40), section 9 lists the circuit's contracts of record and their equality tests, and the verification table's compound-activation and two-domain rows name their tests.
 **Tracks.** Requirements ARCH-001, ARCH-003, ARCH-004, ARCH-006, ARCH-010, ACT-001, ACT-002, ACT-003, ACT-005, ACT-009, BUS-002, BUS-005, OBS-008, SEC-002, SEC-003, MIG-001, MIG-008, NUM-006, PKG-003, PKG-004, PKG-006, PKG-007, AUTO-007, AC-005, AC-007. Requirement IDs refer to `docs/src/requirements.md`.
 **Touches.** The form of a guest module, its self-description, the core contract every domain builds on, what happens during an activation, the guest SDK, and the guest half of the conformance kit.
 **Depends on.** [RFC 001 — Determinism contract](./001-determinism-contract.md) for time, activation, effects, randomness, and faults. [RFC 004 — Core model](./004-core-model.md) for identities, the scenario's `config`, ports, and the canonical encoding.
@@ -42,7 +42,7 @@ The terms of RFC 001 and RFC 004 apply. In addition:
 
 **Rule 1.** A guest is one core WebAssembly module. It is identified by the SHA-256 of its bytes (RFC 004 rule 16). The same bytes are admitted by both Hosts.
 
-**Rule 2.** The module follows the canonical ABI of the Component Model for its declared world, with these options: string encoding UTF-8; one exported linear memory named `memory`; an exported `cabi_realloc`; for every export that returns a list or a string, the corresponding `cabi_post_*` export. The Host lifts and lowers values itself. No binding code is generated at admission.
+**Rule 2.** The module follows the canonical ABI of the Component Model for its declared world, with these options: string encoding UTF-8; one exported linear memory named `memory`; an exported `cabi_realloc`; for every export that returns a list or a string, the corresponding `cabi_post_*` export. The Host lifts and lowers values itself. No binding code is generated at admission. (Noted 2026-11-29, PR-55, finding F-16: the first export of the contracts that returns a list is the device model's `evaluate`, so the first `cabi_post_*` the Host calls is `cabi_post_evaluate`, after it has lifted the result; `florn-guest-device` exports it, and `florn-admission` requires it of every module of a world that returns a list or a string.)
 
 **Rule 3.** The module imports only the functions of its world, under the import module names the canonical ABI defines (`florn:core/host@0.1.0` and the domain interfaces). Every other import, including any WASI interface, is refused at admission (RFC 003). The imports that the admission transformation adds for metering and limits are added by the Host; a module that declares them itself is refused.
 
@@ -135,6 +135,8 @@ fields = [{ name = "neighbour", type = "u64" }, { name = "state", type = "u64" }
 memory = "4MiB"
 pending-timers = 16
 ```
+
+(Noted 2026-11-29, PR-55: a domain may add a table of its own to the manifest, which admission carries as it is, nested tables and lists included, and the domain reads: `[network]` (RFC 008 rule 16) and `[circuit]` (RFC 012 rule 18: `kind = "controller"` or `"device"`, `period` and `phase`, each naming a `ticks` parameter, and `control-units`, a table of the units of the guest's `control` series). The table is part of the module's bytes and so of its identity.)
 
 **Rule 13.** Parameter types.
 
@@ -340,7 +342,7 @@ world router {
 }
 ```
 
-**Rule 47.** A domain contract may not redefine, shadow, or bypass a core function, add a source of time or randomness, or give a guest a reference into Host memory. It may define messages (layouts for `send` and `on-message` payloads), additional exports (further kinds of event), additional imports that record effects or answer from the activation's starting state (an import a domain's world declares as recording is recorded by the Host as a `send` of the value's eight canonical bytes on the port the guest names, and the domain is not asked: RFC 012 rule 11), compound activations, and `result`-returning functions for conditions of its model.
+**Rule 47.** A domain contract may not redefine, shadow, or bypass a core function, add a source of time or randomness, or give a guest a reference into Host memory. It may define messages (layouts for `send` and `on-message` payloads), additional exports (further kinds of event), additional imports that record effects or answer from the activation's starting state (an import a domain's world declares as recording is recorded by the Host as a `send` of the value's eight canonical bytes on the port the guest names, and the domain is not asked: RFC 012 rule 11), compound activations, and `result`-returning functions for conditions of its model. (Noted 2026-11-29, PR-55: the first such import is the circuit controller's `set-output` (RFC 012 rule 11, finding F-11, PR-40): its call is recorded as a `send` on the `signal-out` port the guest names, whose payload is the value's eight canonical bytes, and the circuit domain is not asked at the call. A value that is not finite is a contract violation.)
 
 **Rule 48.** A module's world may include the interfaces of more than one domain package. The module manifest names the world; the scenario must declare every domain the world uses (RFC 004 rule 5). A controller with an Ethernet port and a signal input is one actor with one world that includes `florn:network` and `florn:circuit` interfaces. The core prevents nothing here (ARCH-010); each domain validates the ports of its own types.
 
@@ -367,7 +369,8 @@ world router {
 |---|---|---|
 | 0.1.0 | `florn:core@0.1.0` | The echo guest of the conformance kit; the hostile guests of the kit |
 | 0.2.0 | `florn:network@0.1.0` | Echo, distance-vector, and the OSPF subset (NET-012, NET-004) |
-| Later | `florn:circuit`, `florn:finance` | Per their domain RFCs |
+| 0.4.0 | `florn:circuit@0.1.0` (the sampled controller and the device model, whose `evaluate` is the first compound activation), `florn:cps@0.1.0` (a controller that is also a network node, the first world of two domains) | `pid`, the kit's `bad_controller`, the test device guests, `networked-pid` (RFC 012). Each is a contract of record, kept equal to its text in the RFC by the test of rule 19 (`florn-abi/tests/contract_of_record.rs`) and to the copy each SDK crate holds (`contract_copy.rs`) |
+| Later | `florn:finance` | Per its domain RFC |
 
 ## 10. Verification
 
@@ -385,8 +388,8 @@ Each property has a test in the conformance kit (AUTO-007). The guest half runs 
 | Effects | An actor sends and then traps: the trace holds the fault and no message (RFC 001). |
 | Randomness | An actor draws twice and traps; its stream stands where the activation began, so that after a restore (release 0.3) it draws the same two values. A third actor's presence changes no draw of the first two. |
 | Telemetry | A report on an undeclared channel faults as `contract`; reports above the quota fault as `quota`; channel 0 text appears in the diagnostic log. |
-| Compound activation | A device-model guest that mutates its state in `evaluate` and receives `reject-step` shows the state of the last `accept-step`; a call out of sequence faults as `contract`. |
-| Two domains | A world including interfaces of two domain packages admits, and each domain validates its own ports. |
+| Compound activation | A device-model guest that mutates its state in `evaluate` and receives `reject-step` shows the state of the last `accept-step`; a call out of sequence faults as `contract`. (Written 2026-11-29, PR-55: the kit's `compound.rs` and `compound_handle.rs` through a scripted domain, with one budget, the quotas, the fault and the discard of RFC 001 rule 24; `circuit_device.rs` through the circuit's solver, rule 19's timer and send as the contract violation of the device world.) |
+| Two domains | A world including interfaces of two domain packages admits, and each domain validates its own ports. (Written 2026-11-29, PR-55: `circuit_cps.rs`, the module admitted by a Host that holds both domains and refused by one that does not, a scenario that must declare both, each domain validating its own ports, the frame delivered by the network and the samples by the circuit.) |
 | No ambient access | The hostile guest that imports a WASI function is refused; a `std` guest that reads the clock traps inside the guest and the Host records a `trap`. |
 | SDK | The template builds a conforming guest from a clean machine with the Rust toolchain only. |
 

@@ -1,6 +1,6 @@
 # RFC 004 — Core model: graph, scenario manifest, package
 
-**Status.** Implemented (0.1.0, 2026-10-20); accepted 2026-10-13. Amended 2026-10-27 by PR-15 (RFC 008 rules 2 and 8): a connection may carry a `type` (`<domain>/<name>`), read by the core and routed to the domain, beside the fields rule 19 lists; a connection joins ports of one domain, else `connection.mixed-types`; a connection's domain is its type's or its ports'; whether a domain requires the type is the domain's rule. The canonical encoding (§5) gains a trailing list of the typed connections, absent when none is typed, so that the hashes of the scenarios written before the amendment are unchanged. Amended 2026-11-19 by the architect's review of PR-41 (RFC 012 finding F-17): rule 23, a `real` quantity may carry a minus sign.
+**Status.** Implemented (0.1.0, 2026-10-20); accepted 2026-10-13. Amended 2026-10-27 by PR-15 (RFC 008 rules 2 and 8): a connection may carry a `type` (`<domain>/<name>`), read by the core and routed to the domain, beside the fields rule 19 lists; a connection joins ports of one domain, else `connection.mixed-types`; a connection's domain is its type's or its ports'; whether a domain requires the type is the domain's rule. The canonical encoding (§5) gains a trailing list of the typed connections, absent when none is typed, so that the hashes of the scenarios written before the amendment are unchanged. Amended 2026-11-19 by the architect's review of PR-41 (RFC 012 finding F-17): rule 23, a `real` quantity may carry a minus sign. Amended 2026-11-29 by PR-55 (RFC 012 section 11): rule 19 notes that a net with one pin cannot exist, rule 22 that the circuit's table is the solver profile, and rule 27 that a unit carries its dimension and a mismatch is `quantity.dimension` (the sign of a `real` quantity, rule 23, was amended 2026-11-19).
 **Tracks.** Requirements ARCH-006, ARCH-010, BUS-001, BUS-004, BUS-005, BUS-009, DES-010, DES-013, DES-014, DATA-001, DATA-002, DATA-003, DATA-007, DATA-009, DATA-010, DATA-011, DATA-012, SEC-005, SEC-007, PKG-007. Requirement IDs refer to `docs/src/requirements.md`.
 **Touches.** The core graph types, the scenario manifest, the package format, the canonical encoding used for hashing, and the validation errors the Host reports for a scenario.
 **Depends on.** [RFC 001 — Determinism contract](./001-determinism-contract.md), for identities, time, ordering, and run inputs.
@@ -225,7 +225,7 @@ ports = ["venue.gw", "mm1.gw", "mm2.gw"]
 "mm2.gw" = { delay = "50us" }
 ```
 
-**Rule 19.** The core reads `id`, `name`, and `ports`. Every port reference must resolve. A connection with fewer than two ports is a validation error. `attrs` and `attrs.per-port` are domain fields.
+**Rule 19.** The core reads `id`, `name`, and `ports`. Every port reference must resolve. A connection with fewer than two ports is a validation error. `attrs` and `attrs.per-port` are domain fields. (Noted 2026-11-29, PR-55: so a circuit net, which is a connection of type `circuit/net`, has at least two pins; a pin joined to nothing is a port on no connection, which the circuit domain reports as `circuit.floating-node` or leaves to its element's own rule, and never a net of one pin.)
 
 ### 3.8 Scheduled changes
 
@@ -258,7 +258,7 @@ r1 = [100, 100]
 solver = { }                       # the domain's solver profile, if it has one
 ```
 
-**Rule 22.** Each declared domain may have one top-level table named after it. The core passes it to the domain unread.
+**Rule 22.** Each declared domain may have one top-level table named after it. The core passes it to the domain unread. (Noted 2026-11-29, PR-55: the circuit's `[circuit]` table is its solver profile, the integration method, the steps, the tolerances, Newton's limits and the bounds of RFC 013 rule 2, and carries the domain's `faulted-policy` (RFC 012 rule 17); a scenario that declares the circuit without the table runs with every default, and an empty table is kept by every Host that reads the scenario, so that it is part of what is written back. The table `[views]`, a learner's positions of the schematic's boxes, is read by the shell only and is not part of the scenario's hash.)
 
 ## 4. Quantities and units
 
@@ -270,7 +270,7 @@ solver = { }                       # the domain's solver profile, if it has one
 
 **Rule 26.** The core knows the dimension **bytes**, used in `[limits]`: units `B`, `KiB`, `MiB`. Decimal multiples are not accepted.
 
-**Rule 27.** Every other unit belongs to a domain. A domain registers its units with their dimension. The core parses the number and the unit text and hands both to the domain, which checks the dimension.
+**Rule 27.** Every other unit belongs to a domain. A domain registers its units with their dimension. The core parses the number and the unit text and hands both to the domain, which checks the dimension. (Noted 2026-11-29, PR-55: the circuit registers 95 units, each with its dimension (voltage, current, resistance, conductance, capacitance, inductance, power, frequency, torque, angular speed, inertia, friction, torque per current and voltage per speed; each with the prefixes RFC 012 rule 5 lists); a quantity written for a parameter or an attribute whose dimension is another is refused with `quantity.dimension`, and a field that is dimensionless takes no unit, or an empty unit text where the domain declares one (RFC 007 section 4).)
 
 **Rule 28.** Dimensionless numbers are written without a unit, in fields the schema declares as numbers (for example `loss = 0.001`). Whether such a field is a probability, a count, or a ratio is the domain's definition.
 
