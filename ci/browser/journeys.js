@@ -1101,15 +1101,11 @@ for (const name of browsers) {
     await openLab(page, "bgp-lab");
     const story = await page.textContent("#lab-story");
     check(/BGP/.test(story) && story.length > 200, `${name}: the BGP lab opens with its story`, { story: story.length });
-    // The actors list is in view without scrolling the left column, whatever the length of the story (a
-    // WebKit that cannot scroll the element into view cannot click it: PR-54's first CI run).
-    await page.waitForSelector("button.actor", { timeout: 10000 });
-    const inView = await page.evaluate(() => {
-      const r = document.querySelector("button.actor").getBoundingClientRect();
-      const column = document.querySelector(".column.left").getBoundingClientRect();
-      return { top: r.top, bottom: r.bottom, columnTop: column.top, columnBottom: column.bottom };
-    });
-    check(inView.top >= inView.columnTop && inView.bottom <= inView.columnBottom, `${name}: the actors list is in view in its column whatever the length of the lab's story`, inView);
+    // The work area keeps room at a short window (1280 by 720 here): the header, the timeline with the plots
+    // and the notices cannot take all of it (WebKit gave the columns 16 pixels in PR-54's first CI runs, and
+    // could not scroll a click's target into view).
+    const area = await page.evaluate(() => { const r = document.querySelector("main.layout").getBoundingClientRect(); return { height: r.height, window: innerHeight }; });
+    check(area.height >= 300, `${name}: the work area keeps its room at a short window`, area);
     await runTo(page, 300);
     await page.click('button.actor[data-actor="1"]');
     await sleep(600);

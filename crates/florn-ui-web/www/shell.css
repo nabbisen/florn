@@ -3,7 +3,7 @@
 :root { --ink: #1e2126; --muted: #5a6270; --line: #d7dbe2; --panel: #f7f8fa; --accent: #2a5fa8; --error: #b3261e; --focus: #ff8c00; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; font: 14px/1.4 system-ui, sans-serif; color: var(--ink); background: #fff; }
-body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+body { display: flex; flex-direction: column; height: 100vh; overflow-x: hidden; overflow-y: auto; }
 header { padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
 header .row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
 header h1 { font-size: 18px; margin: 0; }
@@ -11,7 +11,7 @@ header h1 { font-size: 18px; margin: 0; }
 .controls, .lang { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .status-line { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; color: var(--muted); font-size: 13px; }
 .status-line .about { margin-left: auto; }
-main.layout { display: grid; grid-template-columns: 300px 1fr 340px; grid-template-rows: minmax(0, 1fr); gap: 0; flex: 1 1 auto; min-height: 0; }
+main.layout { display: grid; grid-template-columns: 300px 1fr 340px; grid-template-rows: minmax(0, 1fr); gap: 0; flex: 1 1 auto; min-height: 320px; }
 .column { min-height: 0; overflow: auto; padding: 8px 12px; border-right: 1px solid var(--line); }
 .column.right { border-right: none; border-left: 1px solid var(--line); }
 section, nav, aside { margin-bottom: 12px; }
@@ -68,7 +68,7 @@ dd { margin: 0; white-space: pre-wrap; word-break: break-all; font-family: ui-mo
 
 /* The plots (RFC 014 rules 7 and 8): beside the timeline when the window allows, a tab otherwise. */
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.bottom { display: flex; flex: 0 0 34vh; height: 34vh; min-height: 0; }
+.bottom { display: flex; flex: 0 0 min(34vh, 300px); height: min(34vh, 300px); min-height: 0; }
 .bottom > .timeline { flex: 1 1 0; min-width: 0; height: 100%; }
 .plots-panel { flex: 0 0 46%; min-width: 0; height: 100%; overflow: auto; border-top: 1px solid var(--line); border-left: 1px solid var(--line); padding: 6px 12px; background: var(--panel); }
 .plots-panel[hidden] { display: none; }
