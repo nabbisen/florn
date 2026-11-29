@@ -315,19 +315,34 @@ async function offlineAfterRecords(browser, name) {
     await until(visit.page, (x) => x.offline === 1, 30000, "the application is cached");
     await visit.page.close();
     stage = "keep";
-    await storageNote(visiting, "visiting, after its visit");
-    for (const sp of [120, 150, 180]) {
-      await keepRecord(keeping, sp);
-      await storageNote(visiting, "visiting, after a record was kept elsewhere");
-      await storageNote(keeping, "keeping, after a record");
-    }
+    for (const sp of [120, 150, 180]) await keepRecord(keeping, sp);
     await keeping.close();
-    await storageNote(visiting, "visiting, after the other context closed");
     stage = "offline";
     await startOffline(visiting, "in a context that visited while another kept the records");
     await visiting.close();
   } catch (err) {
     check(false, `${name}: offline start after records, two contexts`, { stage, error: String(err).split("\n").slice(0, 8).join(" | ").slice(0, 3000) });
+  }
+  // Is it the records, or the waiting? A context that visited and then did nothing for two minutes, with no
+  // page open and with one blank page open (PR-55: WebKit lost the application's cache in a context that sat
+  // page-less while another stored records; the records' size never reached its quota).
+  for (const [label, keepOpen] of [["no page open", false], ["a blank page open", true]]) {
+    try {
+      stage = `idle, ${label}`;
+      const idle = await browser.newContext({ acceptDownloads: true });
+      const visit = await openApp(idle);
+      await openLab(visit.page, "motor-lab", 5);
+      await until(visit.page, (x) => x.offline === 1, 30000, "the application is cached");
+      await visit.page.close();
+      let blank = null;
+      if (keepOpen) blank = await idle.newPage();
+      await sleep(120000);
+      if (blank) await blank.close();
+      await startOffline(idle, `after two minutes idle with ${label}`);
+      await idle.close();
+    } catch (err) {
+      check(false, `${name}: offline start after two minutes idle with ${label}`, { stage, error: String(err).split("\n").slice(0, 8).join(" | ").slice(0, 3000) });
+    }
   }
 }
 
