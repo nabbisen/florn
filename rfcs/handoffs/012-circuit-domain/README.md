@@ -44,6 +44,17 @@ Milestone M3 is complete (PR-44 to PR-48): Phase 4's exit criterion is met. **M4
 - If it does not fail, say what differs from the journeys' order.
 - The release notes name the outcome either way.
 
+**PR-55 in progress: the architect's rulings of 2026-11-30** (on the team's interim report):
+
+1. **The fuzz crash is a defect of florn's admission, fixed in florn, not by an upgrade** (RFC 002 rule 11, amended). `wit_component::metadata::decode` recurses over an untrusted module's contract section: under a kilobyte of crafted types overflows the stack, which aborts the native Host and kills the browser's worker.
+   - Before decoding, measure the section without recursion: its size at most 64 KiB, and its types' nesting depth at most 32. Walk the embedded component's type definitions in index order, each type's depth one more than the deepest type it refers to.
+   - Refuse outside either bound with the code a section that does not decode gets today. The shipped contracts nest a few levels.
+   - Tests: the crash input (in PR-55's review-request folder) is refused cleanly, and joins the fuzz corpus as a regression seed. Every shipped module is admitted, and no digest moves.
+   - Then a dispatched run of 180 seconds per target, clean, before the tag.
+2. **WebKit's offline start: the four-variant check is the right experiment.** The persistent profile is the case of a real user. If only the ephemeral contexts lose the cache, say so in the release notes and keep the check on the persistent profile. If the persistent profile loses it too, it is a defect to fix before the tag.
+3. **The local Chromium run killed with exit 137** is a kill (SIGKILL), most likely the memory limit. Run that check alone, one browser at a time, within the CPU and heat rule, before trusting or doubting its result.
+4. **Commit the release notes with the rest**, and say in their security section that 0.1.0 to 0.3.1 have the contract-section stack overflow and that 0.4.0 fixes it.
+
 ## What Phase 4 delivers
 
 The roadmap's Phase 4, the second domain: a controller guest and a Host-side plant run in closed loop, and the results under both Hosts agree within the documented tolerance. The plant is a circuit solved by the Host (modified nodal analysis, Newton iteration, trapezoidal and Gear integration, an adaptive step on ticks); the controller is a guest that runs at sample instants and sees the plant through held signals; a device model is the second kind of guest, called by the solver inside a step; a detector turns a solver-found condition into an event. The application gains the waveform view, a schematic of the plant, inspectors for the solver, the learning lab `motor-lab` and journey J7.
