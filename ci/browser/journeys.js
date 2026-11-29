@@ -824,6 +824,178 @@ for (const name of browsers) {
     await chooser.setFiles(path);
     await until(page, (x) => x.state === "ready" && x.nodes === nodes, 30000, `${path} ready`);
   };
+
+  // RFC 011 rule 8 (checklist C29): the BGP lab opens from the list with its story, its peer
+  // and route reports decode in the inspector, a frame decodes, and the run ends with the
+  // recorded digest.
+  try {
+    const { page, errors } = await openApp(context);
+    const bgp = digests.runs["bgp-lab"];
+    await openLab(page, "bgp-lab");
+    const story = await page.textContent("#lab-story");
+    check(/BGP/.test(story) && story.length > 200, `${name}: the BGP lab opens with its story`, { story: story.length });
+    // The work area keeps room at a short window (1280 by 720 here): the header, the timeline with the plots
+    // and the notices cannot take all of it (WebKit gave the columns 16 pixels in PR-54's first CI runs, and
+    // could not scroll a click's target into view).
+    const area = await page.evaluate(() => { const r = document.querySelector("main.layout").getBoundingClientRect(); return { height: r.height, window: innerHeight }; });
+    check(area.height >= 300, `${name}: the work area keeps its room at a short window`, area);
+    await runTo(page, 300);
+    await page.click('button.actor[data-actor="1"]');
+    await sleep(600);
+    const reports = await page.textContent('dd[data-fact="reports"]');
+    check(/peer/.test(reports) && /established/.test(reports) && /route/.test(reports) && /10\.4\.0\.0\/16/.test(reports) && /local-pref=200/.test(reports), `${name}: the inspector shows r1's peer and route reports decoded`, { reports: reports.slice(0, 200) });
+    let s = await state(page);
+    check(s.routes >= 1 && s.timeline > 10, `${name}: the BGP lab's reports reach the timeline`, { routes: s.routes, timeline: s.timeline });
+    // A frame of the lab decodes in the message inspector.
+    await page.click('input.kind-filter[data-kind="activation"]');
+    for (const k of ["fault", "intervention", "change", "event", "report", "notice"]) {
+      if (await page.isChecked(`input.kind-filter[data-kind="${k}"]`)) await page.click(`input.kind-filter[data-kind="${k}"]`);
+    }
+    await page.click('input.kind-filter[data-kind="activation"]');
+    await sleep(400);
+    const rows = page.locator("#timeline li.row");
+    const count = await rows.count();
+    let decoded = "";
+    for (let i = count - 1; i >= 0 && i > count - 40; i--) {
+      await rows.nth(i).locator("button").first().click();
+      await sleep(300);
+      if (/Message|メッセージ/.test(await page.textContent("#inspector-kind"))) {
+        for (let w = 0; w < 20; w++) {
+          decoded = (await page.textContent('dd[data-fact="decoded"]')) || "";
+          if (/type=/.test(decoded)) break;
+          await sleep(100);
+        }
+        if (/type=/.test(decoded)) break;
+      }
+    }
+    check(/type=(keepalive|update|open)/.test(decoded) && /sender-as=/.test(decoded), `${name}: a BGP frame decodes in the inspector`, { decoded: decoded.slice(0, 120) });
+    await runToEnd(page);
+    s = await settledState(page);
+    check(bgp && s.chain === bgp.chain, `${name}: the BGP lab's run has the recorded digest`, { chain: s.chain, expected: bgp && bgp.chain });
+    await consoleCheck(page, errors, `${name}: BGP lab no error of the application in the console`);
+    await page.close();
+  } catch (err) {
+    check(false, `${name}: BGP lab`, { error: String(err).split("\n").slice(0, 8).join(" | ") });
+  }
+
+  // RFC 009 rule 20 (WEB-004): the web application manifest and its icons, from the origin.
+  try {
+    const { page } = await openApp(context);
+    const href = await page.getAttribute('link[rel="manifest"]', "href");
+    const manifest = await page.evaluate(async (h) => {
+      const r = await fetch(h);
+      return { ok: r.ok, type: r.headers.get("content-type"), body: await r.json() };
+    }, href);
+    const iconsOk = await page.evaluate(async (icons) => {
+      const out = [];
+      for (const i of icons) {
+        const r = await fetch(i.src);
+        out.push(r.ok && (r.headers.get("content-type") || "").startsWith("image/png"));
+      }
+      return out.every(Boolean);
+    }, manifest.body.icons);
+    const sameOrigin = new URL(manifest.body.start_url, page.url()).origin === origin && manifest.body.icons.every((i) => new URL(i.src, page.url()).origin === origin);
+    check(manifest.ok && manifest.body.name === "florn" && manifest.body.display === "standalone" && manifest.body.icons.length >= 2 && iconsOk && sameOrigin, `${name}: the application is installable from its own origin: the manifest and its icons`, { type: manifest.type, icons: manifest.body.icons.length, iconsOk, sameOrigin });
+    // Rule 41 on the new panels: every new string has its Japanese.
+    await page.click("#lang-ja");
+    await sleep(300);
+    const filesTitle = await page.textContent("#files-title");
+    const residency = await page.textContent('#residency option[value="swap"]');
+    const loadCp = await page.textContent("#load-checkpoint");
+    check(filesTitle === "このブラウザーに保持" && residency === "容量を超えた分はスワップ" && loadCp === "チェックポイントを読み込む…", `${name}: the new panels are in the chosen language`, { filesTitle, residency, loadCp });
+    await page.click("#lang-en");
+    await page.close();
+  } catch (err) {
+    check(false, `${name}: installable manifest`, { error: String(err).split("\n")[0] });
+  }
+
+  // Rule 41: the language switches mid-run without a reload and keeps the typed text; every
+  // control is reached by keyboard within a bound; the frame budget is measured.
+  try {
+    const { page, errors } = await openApp(context);
+    await openLab(page, "dv-triangle", 3);
+    await page.selectOption("#speed", "100");
+    await page.click("#run");
+    await until(page, (x) => x.state === "running", 10000, "running");
+    await page.click('button.actor[data-actor="2"]');
+    await sleep(400);
+    await page.fill("#actor-period", "250n");
+    await page.click("#lang-ja");
+    await sleep(300);
+    const typed = await page.inputValue("#actor-period");
+    const title = await page.textContent("#actors-title");
+    const htmlLang = await page.getAttribute("html", "lang");
+    check(typed === "250n" && title === "アクター" && htmlLang === "ja", `${name}: the language switches mid-run and the typed text stays`, { typed, title, htmlLang });
+    const sState = await page.textContent("#status-state");
+    check(sState === "実行中", `${name}: the status line is in the chosen language`, { state: sState });
+    await page.click("#lang-en");
+    await sleep(200);
+    check((await page.textContent("#actors-title")) === "Actors" && (await page.inputValue("#actor-period")) === "250n", `${name}: and back, with the text still there`);
+    // RFC 006 C12: the status line shows the version and the origin the application was loaded from.
+    const about = await page.textContent("#status-about");
+    const version = (about.match(/florn (\d+\.\d+\.\d+)/) || [])[1];
+    check(version !== undefined && about.includes(new URL(page.url()).host), `${name}: the status line shows the version and the origin (RFC 006 C12)`, { about, version });
+    await page.click("#pause");
+    await until(page, (x) => x.state === "paused", 10000, "paused");
+    await sleep(500);
+    // Keyboard: from the first control of the page, every landmark's first control within the
+    // bound (WebKit does not wrap the Tab order around the page, so the start is explicit).
+    await page.focus("#run");
+    const landmarks = ["#run", "#lang-en", "button.lab", "#actors button", "#authoring-title", "#topology", "#inspector-fields input, #select-world", "#timeline button"];
+    const reached = { "#run": 0 };
+    let presses = 0;
+    for (let i = 0; i < 160 && Object.keys(reached).length < landmarks.length; i++) {
+      await page.keyboard.press(tabKey);
+      presses += 1;
+      for (const l of landmarks) {
+        if (reached[l] !== undefined) continue;
+        const hit = await page.evaluate((sel) => { const a = document.activeElement; return Boolean(a && [...document.querySelectorAll(sel)].includes(a)); }, l);
+        if (hit) reached[l] = presses;
+      }
+    }
+    const max = Math.max(...Object.values(reached), 0);
+    // The bound grew by the controls 0.3 added before the timeline: the residency choice, the
+    // checkpoint loader, and the Files list (one stop, its row's two buttons).
+    check(Object.keys(reached).length === landmarks.length && max <= 48, `${name}: every landmark's control is reached by keyboard within 48 presses`, { reached, presses });
+    // Arrow keys move inside the actors list without leaving it.
+    await page.focus('button.actor[data-actor="1"]');
+    await page.keyboard.press("ArrowDown");
+    const active = await page.evaluate(() => document.activeElement && document.activeElement.getAttribute("data-actor"));
+    check(active === "2", `${name}: arrow keys move inside the list`, { active });
+    // The frame budget (rule 40): the draw time the status line measures while running.
+    await page.selectOption("#speed", "100");
+    await page.click("#run");
+    await sleep(2500);
+    const f = await state(page);
+    console.log(JSON.stringify({ figure: "frame", browser: name, median_ms: f.frame_median_ms, p95_ms: f.frame_p95_ms, frames: f.frames }));
+    check(f.frames > 60 && f.frame_p95_ms <= 16, `${name}: the frame loop runs and drawing stays within the budget`, { p95: f.frame_p95_ms, frames: f.frames });
+    await consoleCheck(page, errors, `${name}: rule 41 no error of the application in the console`);
+    await page.close();
+  } catch (err) {
+    check(false, `${name}: rule 41`, { error: String(err).split("\n")[0] });
+  }
+
+  // Rule 35: the application starts offline from the service worker's cache, isolated, and
+  // says it is available offline.
+  try {
+    await context.setOffline(true);
+    const { page } = await openApp(context);
+    await openLab(page, LAB);
+    const offline = await page.textContent("#status-offline");
+    const s = await state(page);
+    check(s.nodes === 4 && s.offline === 1 && /offline/i.test(offline), `${name}: the application starts offline and says so`, { offline, nodes: s.nodes });
+    const isolated = await page.evaluate(() => self.crossOriginIsolated === true);
+    check(isolated, `${name}: the cached application is cross-origin isolated`);
+    await page.close();
+  } catch (err) {
+    check(false, `${name}: offline start`, { error: String(err).split("\n").slice(0, 8).join(" | ") });
+  } finally {
+    await context.setOffline(false);
+  }
+
+  check(foreign.size === 0, `${name}: the network log holds the application's origin only`, { foreign: [...foreign] });
+  // The circuit's journeys run after the offline start, in contexts of their own: what they store in this
+  // browser (records of four megabytes) is no business of the service worker's cache the offline start reads.
   // A context of its own: the stored files of the journeys before are none of this one's tab order.
   const fresh = await browser.newContext({ acceptDownloads: true });
   try {
@@ -1092,175 +1264,6 @@ for (const name of browsers) {
 
   await fresh.close();
 
-  // RFC 011 rule 8 (checklist C29): the BGP lab opens from the list with its story, its peer
-  // and route reports decode in the inspector, a frame decodes, and the run ends with the
-  // recorded digest.
-  try {
-    const { page, errors } = await openApp(context);
-    const bgp = digests.runs["bgp-lab"];
-    await openLab(page, "bgp-lab");
-    const story = await page.textContent("#lab-story");
-    check(/BGP/.test(story) && story.length > 200, `${name}: the BGP lab opens with its story`, { story: story.length });
-    // The work area keeps room at a short window (1280 by 720 here): the header, the timeline with the plots
-    // and the notices cannot take all of it (WebKit gave the columns 16 pixels in PR-54's first CI runs, and
-    // could not scroll a click's target into view).
-    const area = await page.evaluate(() => { const r = document.querySelector("main.layout").getBoundingClientRect(); return { height: r.height, window: innerHeight }; });
-    check(area.height >= 300, `${name}: the work area keeps its room at a short window`, area);
-    await runTo(page, 300);
-    await page.click('button.actor[data-actor="1"]');
-    await sleep(600);
-    const reports = await page.textContent('dd[data-fact="reports"]');
-    check(/peer/.test(reports) && /established/.test(reports) && /route/.test(reports) && /10\.4\.0\.0\/16/.test(reports) && /local-pref=200/.test(reports), `${name}: the inspector shows r1's peer and route reports decoded`, { reports: reports.slice(0, 200) });
-    let s = await state(page);
-    check(s.routes >= 1 && s.timeline > 10, `${name}: the BGP lab's reports reach the timeline`, { routes: s.routes, timeline: s.timeline });
-    // A frame of the lab decodes in the message inspector.
-    await page.click('input.kind-filter[data-kind="activation"]');
-    for (const k of ["fault", "intervention", "change", "event", "report", "notice"]) {
-      if (await page.isChecked(`input.kind-filter[data-kind="${k}"]`)) await page.click(`input.kind-filter[data-kind="${k}"]`);
-    }
-    await page.click('input.kind-filter[data-kind="activation"]');
-    await sleep(400);
-    const rows = page.locator("#timeline li.row");
-    const count = await rows.count();
-    let decoded = "";
-    for (let i = count - 1; i >= 0 && i > count - 40; i--) {
-      await rows.nth(i).locator("button").first().click();
-      await sleep(300);
-      if (/Message|メッセージ/.test(await page.textContent("#inspector-kind"))) {
-        for (let w = 0; w < 20; w++) {
-          decoded = (await page.textContent('dd[data-fact="decoded"]')) || "";
-          if (/type=/.test(decoded)) break;
-          await sleep(100);
-        }
-        if (/type=/.test(decoded)) break;
-      }
-    }
-    check(/type=(keepalive|update|open)/.test(decoded) && /sender-as=/.test(decoded), `${name}: a BGP frame decodes in the inspector`, { decoded: decoded.slice(0, 120) });
-    await runToEnd(page);
-    s = await settledState(page);
-    check(bgp && s.chain === bgp.chain, `${name}: the BGP lab's run has the recorded digest`, { chain: s.chain, expected: bgp && bgp.chain });
-    await consoleCheck(page, errors, `${name}: BGP lab no error of the application in the console`);
-    await page.close();
-  } catch (err) {
-    check(false, `${name}: BGP lab`, { error: String(err).split("\n").slice(0, 8).join(" | ") });
-  }
-
-  // RFC 009 rule 20 (WEB-004): the web application manifest and its icons, from the origin.
-  try {
-    const { page } = await openApp(context);
-    const href = await page.getAttribute('link[rel="manifest"]', "href");
-    const manifest = await page.evaluate(async (h) => {
-      const r = await fetch(h);
-      return { ok: r.ok, type: r.headers.get("content-type"), body: await r.json() };
-    }, href);
-    const iconsOk = await page.evaluate(async (icons) => {
-      const out = [];
-      for (const i of icons) {
-        const r = await fetch(i.src);
-        out.push(r.ok && (r.headers.get("content-type") || "").startsWith("image/png"));
-      }
-      return out.every(Boolean);
-    }, manifest.body.icons);
-    const sameOrigin = new URL(manifest.body.start_url, page.url()).origin === origin && manifest.body.icons.every((i) => new URL(i.src, page.url()).origin === origin);
-    check(manifest.ok && manifest.body.name === "florn" && manifest.body.display === "standalone" && manifest.body.icons.length >= 2 && iconsOk && sameOrigin, `${name}: the application is installable from its own origin: the manifest and its icons`, { type: manifest.type, icons: manifest.body.icons.length, iconsOk, sameOrigin });
-    // Rule 41 on the new panels: every new string has its Japanese.
-    await page.click("#lang-ja");
-    await sleep(300);
-    const filesTitle = await page.textContent("#files-title");
-    const residency = await page.textContent('#residency option[value="swap"]');
-    const loadCp = await page.textContent("#load-checkpoint");
-    check(filesTitle === "このブラウザーに保持" && residency === "容量を超えた分はスワップ" && loadCp === "チェックポイントを読み込む…", `${name}: the new panels are in the chosen language`, { filesTitle, residency, loadCp });
-    await page.click("#lang-en");
-    await page.close();
-  } catch (err) {
-    check(false, `${name}: installable manifest`, { error: String(err).split("\n")[0] });
-  }
-
-  // Rule 41: the language switches mid-run without a reload and keeps the typed text; every
-  // control is reached by keyboard within a bound; the frame budget is measured.
-  try {
-    const { page, errors } = await openApp(context);
-    await openLab(page, "dv-triangle", 3);
-    await page.selectOption("#speed", "100");
-    await page.click("#run");
-    await until(page, (x) => x.state === "running", 10000, "running");
-    await page.click('button.actor[data-actor="2"]');
-    await sleep(400);
-    await page.fill("#actor-period", "250n");
-    await page.click("#lang-ja");
-    await sleep(300);
-    const typed = await page.inputValue("#actor-period");
-    const title = await page.textContent("#actors-title");
-    const htmlLang = await page.getAttribute("html", "lang");
-    check(typed === "250n" && title === "アクター" && htmlLang === "ja", `${name}: the language switches mid-run and the typed text stays`, { typed, title, htmlLang });
-    const sState = await page.textContent("#status-state");
-    check(sState === "実行中", `${name}: the status line is in the chosen language`, { state: sState });
-    await page.click("#lang-en");
-    await sleep(200);
-    check((await page.textContent("#actors-title")) === "Actors" && (await page.inputValue("#actor-period")) === "250n", `${name}: and back, with the text still there`);
-    // RFC 006 C12: the status line shows the version and the origin the application was loaded from.
-    const about = await page.textContent("#status-about");
-    const version = (about.match(/florn (\d+\.\d+\.\d+)/) || [])[1];
-    check(version !== undefined && about.includes(new URL(page.url()).host), `${name}: the status line shows the version and the origin (RFC 006 C12)`, { about, version });
-    await page.click("#pause");
-    await until(page, (x) => x.state === "paused", 10000, "paused");
-    await sleep(500);
-    // Keyboard: from the first control of the page, every landmark's first control within the
-    // bound (WebKit does not wrap the Tab order around the page, so the start is explicit).
-    await page.focus("#run");
-    const landmarks = ["#run", "#lang-en", "button.lab", "#actors button", "#authoring-title", "#topology", "#inspector-fields input, #select-world", "#timeline button"];
-    const reached = { "#run": 0 };
-    let presses = 0;
-    for (let i = 0; i < 160 && Object.keys(reached).length < landmarks.length; i++) {
-      await page.keyboard.press(tabKey);
-      presses += 1;
-      for (const l of landmarks) {
-        if (reached[l] !== undefined) continue;
-        const hit = await page.evaluate((sel) => { const a = document.activeElement; return Boolean(a && [...document.querySelectorAll(sel)].includes(a)); }, l);
-        if (hit) reached[l] = presses;
-      }
-    }
-    const max = Math.max(...Object.values(reached), 0);
-    // The bound grew by the controls 0.3 added before the timeline: the residency choice, the
-    // checkpoint loader, and the Files list (one stop, its row's two buttons).
-    check(Object.keys(reached).length === landmarks.length && max <= 48, `${name}: every landmark's control is reached by keyboard within 48 presses`, { reached, presses });
-    // Arrow keys move inside the actors list without leaving it.
-    await page.focus('button.actor[data-actor="1"]');
-    await page.keyboard.press("ArrowDown");
-    const active = await page.evaluate(() => document.activeElement && document.activeElement.getAttribute("data-actor"));
-    check(active === "2", `${name}: arrow keys move inside the list`, { active });
-    // The frame budget (rule 40): the draw time the status line measures while running.
-    await page.selectOption("#speed", "100");
-    await page.click("#run");
-    await sleep(2500);
-    const f = await state(page);
-    console.log(JSON.stringify({ figure: "frame", browser: name, median_ms: f.frame_median_ms, p95_ms: f.frame_p95_ms, frames: f.frames }));
-    check(f.frames > 60 && f.frame_p95_ms <= 16, `${name}: the frame loop runs and drawing stays within the budget`, { p95: f.frame_p95_ms, frames: f.frames });
-    await consoleCheck(page, errors, `${name}: rule 41 no error of the application in the console`);
-    await page.close();
-  } catch (err) {
-    check(false, `${name}: rule 41`, { error: String(err).split("\n")[0] });
-  }
-
-  // Rule 35: the application starts offline from the service worker's cache, isolated, and
-  // says it is available offline.
-  try {
-    await context.setOffline(true);
-    const { page } = await openApp(context);
-    await openLab(page, LAB);
-    const offline = await page.textContent("#status-offline");
-    const s = await state(page);
-    check(s.nodes === 4 && s.offline === 1 && /offline/i.test(offline), `${name}: the application starts offline and says so`, { offline, nodes: s.nodes });
-    const isolated = await page.evaluate(() => self.crossOriginIsolated === true);
-    check(isolated, `${name}: the cached application is cross-origin isolated`);
-    await page.close();
-  } catch (err) {
-    check(false, `${name}: offline start`, { error: String(err).split("\n").slice(0, 8).join(" | ") });
-  } finally {
-    await context.setOffline(false);
-  }
-
-  check(foreign.size === 0, `${name}: the network log holds the application's origin only`, { foreign: [...foreign] });
   // The draw budget runs last and in a context of its own: a scenario of 500 actors and a hundred guests
   // is a load for a browser, and what comes after it should not depend on how the browser took it.
   const heavy = await browser.newContext({ acceptDownloads: true });
