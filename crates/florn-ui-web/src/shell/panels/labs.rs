@@ -13,9 +13,6 @@ pub(super) fn Labs(shared: Shared) -> impl IntoView {
     let i18n = use_i18n();
     let labs = shared.labs;
     let lab = shared.lab;
-    // Whether a run record carries the payload bytes (RFC 005 rule 30): asked for, then previewed.
-    let with_payloads = RwSignal::new(false);
-    let rev = shared.rev;
     let sv = StoredValue::new_local(shared.clone());
     let focused = RwSignal::new(0usize);
     let story = move |part: &'static str| {
@@ -24,6 +21,36 @@ pub(super) fn Labs(shared: Shared) -> impl IntoView {
             .and_then(|n| catalogue::lab_text(lang, &n, part))
             .unwrap_or_default()
     };
+    view! {
+        <section class="labs" aria-labelledby="labs-title">
+            <h2 id="labs-title">{t!(i18n, labs.title)}</h2>
+            <p class="help">{t!(i18n, labs.help)}</p>
+            <ol class="list" on:keydown=roving>
+                <For each=move || labs.get().into_iter().enumerate() key=|(_, l)| l.name.clone() children=move |(i, lab)| {
+                    let name = lab.name.clone();
+                    let (attr, label, target) = (name.clone(), name.clone(), name);
+                    let title = move || catalogue::lab_text(lang_of(i18n.get_locale()), &label, "title").unwrap_or_else(|| label.clone());
+                    view! {
+                        <li><button type="button" class="lab" data-lab=attr tabindex=tabindex(focused, i) on:focus=move |_| focused.set(i) on:click=move |_| sv.with_value(|s| s.load_lab(&target))>{title}</button></li>
+                    }
+                }/>
+            </ol>
+            <div class="story" id="lab-story" tabindex="0" role="region" aria-labelledby="lab-title">
+                <h3 id="lab-title">{move || story("title")}</h3>
+                <p>{move || story("story")}</p>
+                <p class="help">{move || story("try")}</p>
+            </div>
+        </section>
+    }
+}
+
+#[component]
+pub(super) fn Files(shared: Shared) -> impl IntoView {
+    let i18n = use_i18n();
+    // Whether a run record carries the payload bytes (RFC 005 rule 30): asked for, then previewed.
+    let with_payloads = RwSignal::new(false);
+    let rev = shared.rev;
+    let sv = StoredValue::new_local(shared.clone());
     let preview = move || -> Option<ExportPreview> {
         rev.track();
         sv.with_value(|s| s.read(|vm| vm.preview.clone()).flatten())
@@ -62,25 +89,8 @@ pub(super) fn Labs(shared: Shared) -> impl IntoView {
         catalogue::render(lang_of(i18n.get_locale()), &n)
     };
     view! {
-        <section class="labs" aria-labelledby="labs-title">
-            <h2 id="labs-title">{t!(i18n, labs.title)}</h2>
-            <p class="help">{t!(i18n, labs.help)}</p>
-            <ol class="list" on:keydown=roving>
-                <For each=move || labs.get().into_iter().enumerate() key=|(_, l)| l.name.clone() children=move |(i, lab)| {
-                    let name = lab.name.clone();
-                    let (attr, label, target) = (name.clone(), name.clone(), name);
-                    let title = move || catalogue::lab_text(lang_of(i18n.get_locale()), &label, "title").unwrap_or_else(|| label.clone());
-                    view! {
-                        <li><button type="button" class="lab" data-lab=attr tabindex=tabindex(focused, i) on:focus=move |_| focused.set(i) on:click=move |_| sv.with_value(|s| s.load_lab(&target))>{title}</button></li>
-                    }
-                }/>
-            </ol>
-            <div class="story" id="lab-story">
-                <h3 id="lab-title">{move || story("title")}</h3>
-                <p>{move || story("story")}</p>
-                <p class="help">{move || story("try")}</p>
-            </div>
-            <h2>{t!(i18n, files.title)}</h2>
+        <section class="files-section" aria-labelledby="files-heading">
+            <h2 id="files-heading">{t!(i18n, files.title)}</h2>
             <p class="help">{t!(i18n, files.cache_note)}</p>
             <div class="buttons">
                 <button type="button" id="open-scenario" on:click=move |_| sv.with_value(|s| s.pick_file("scenario"))>{t!(i18n, files.open_scenario)}</button>

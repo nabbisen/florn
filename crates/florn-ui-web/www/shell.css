@@ -90,3 +90,8 @@ canvas#plots-canvas:focus-visible { outline: 3px solid var(--focus, #1a73e8); ou
   .plots-tab { display: inline-block; }
   .plots-collapsed .plots-body { display: none; }
 }
+
+/* A lab's story can be long: it scrolls in its own region (a Tab stop, labelled by its title) so that the
+   actors list below it stays in view. */
+.story { max-height: 11em; overflow-y: auto; }
+.story:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }

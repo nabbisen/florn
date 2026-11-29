@@ -16,7 +16,7 @@ use authoring::Authoring;
 use canvas::Canvas;
 use header::Header;
 use inspector::InspectorPanel;
-use labs::{Actors, Labs};
+use labs::{Actors, Files, Labs};
 use leptos::prelude::*;
 use notices::Notices;
 use plots::Plots;
@@ -78,8 +78,9 @@ pub fn App() -> impl IntoView {
         <Header shared=s.clone()/>
         <main class="layout">
             <div class="column left">
-                <Labs shared=s.clone()/>
                 <Actors shared=s.clone()/>
+                <Labs shared=s.clone()/>
+                <Files shared=s.clone()/>
                 <Authoring shared=s.clone()/>
             </div>
             <Canvas shared=s.clone()/>
