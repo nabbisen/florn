@@ -34,15 +34,15 @@ Milestone M3 is complete (PR-44 to PR-48): Phase 4's exit criterion is met. **M4
 
 **Milestone M4 is complete** with PR-51 (`8839c86`, `dc99597`, 2026-11-28). `guest-diode` agrees with the built-in diode, `cps-loop` and `cps-link` work (the composed actor's `on-message` on every engine), `comparator-latch` passes, and the hostile scenarios fault the same way on every engine. Ten circuit scenarios and the `bit_identity` table are `matched`, bit for bit, on all five engines.
 
-PR-53 is done (`ac0ea69`, `8824d68`, `93be490`, 2026-11-29): F-19, the schematic, the plots panel with its keyboard and twin, the inspectors and `limited by: solver`.
+**Milestone M5 is complete** with PR-54 (`6bc475d` to `71f332d`, 2026-11-29): `motor-lab` with its story in both languages, journey J7 in Chromium, Firefox and WebKit, and the draw budget far inside its bound. The owner's own pass over `motor-lab` follows, at the owner's pace, and does not hold the next units.
 
-**Next: PR-54, the lab and the journey**, the last unit of milestone M5. Read its row in `task-breakdown-pr-plan.md`, section 3.8 of `implementation-handoff.md` and B-54 first; it starts from RFC 014 rules 11 to 13 and 15 and the external design (revision 3). It brings `motor-lab` with its story in both languages, journey J7 in three browsers, and the draw-budget journey (500 nodes and 200 messages, with the plots running). M5 ends with the owner's own pass over `motor-lab`, at the owner's pace.
+**Next: milestone M6, PR-55, documentation and the review.** Read its row in `task-breakdown-pr-plan.md`, section C of `acceptance-qa-checklist.md` (the release reviews) and the release checklist of the roadmap first. It brings the fuzz seeds of the `checkpoint` and `module` targets and a dispatched run with their RSS, the documentation, the release notes with the evidence for each exit criterion and the five-column cross-engine table, the security review and the threat model's update.
 
-**Its first commit, from PR-53's review:**
-1. **`[views]` travels with the scenario** (F-19 extended). The scenario answer's trailing section carries the `[views]` table's text, the draft writes it back, and the schematic takes positions from it when present (RFC 014 rule 6). A learner's layout is never lost silently.
-2. **Port names never overlap.** A box's ports are spaced by the width of their labels, or the box widens. Today `measurement` and `setpoint` run together on `pid`, and `measurement` and `eth` on `cps-link`'s controller (PR-53's pictures). Add a test that no two labels of the scene overlap.
-3. **`circuit.non-convergence` names a guest device on the net first** (RFC 012 rule 28's row, amended): for a net, a guest device with a pin on it when there is one. `hostile-diverge` then names `d`, not `vs`.
-4. **The stored files are one Tab stop** (a list with roving focus, as the other lists), so that the keyboard count to the plots does not grow with the files a browser keeps.
+**Its first commit, from PR-54's review: WebKit's offline start.** In every run of PR-54, WebKit's offline start failed ("FetchEvent.respondWith received an error: TypeError: Load failed", `index.html` not in the cache) when the circuit's journeys had run before it. They store records of about 4 MB, in contexts of their own. Moving the journeys after it hides the failure; it does not explain it. A person who keeps several large records in Safari and then opens the application offline may be that case.
+- Make a check in the browser kit that stores records of the sizes J7 makes and then starts offline, in one context and across contexts, and run it in WebKit by CI.
+- If it fails, find the cause (a shared Cache Storage, a quota, an eviction of the application's cache by the records' storage) and fix it in the service worker or the storage, so that the application's own files are never the ones evicted.
+- If it does not fail, say what differs from the journeys' order.
+- The release notes name the outcome either way.
 
 ## What Phase 4 delivers
 
