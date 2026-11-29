@@ -1,7 +1,7 @@
 #!/bin/sh
 # Seeds for the fuzz targets that read the runner's files (RFC 006 rule 7): valid `run.toml` and
-# run record files, made by the runner from the shipped scenarios (no checkpoint files: see
-# ci/fuzz.sh). A fuzzer that
+# run record files, made by the runner from the shipped scenarios (the checkpoint's seeds are
+# made by the kit, `florn-conformance fuzz-seeds`; see ci/fuzz.sh). A fuzzer that
 # starts from nothing spends its time on the container's grammar; started from a valid file it
 # reaches the fields. The files are written to <out>/run_toml and <out>/record;
 # ci/fuzz.sh copies them into the targets' corpus directories (never give a directory as a

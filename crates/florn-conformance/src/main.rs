@@ -60,8 +60,42 @@ fn main() -> ExitCode {
             }
         }
         Some("results") => results(&args[1..]),
+        Some("fuzz-seeds") => fuzz_seeds(&args[1..]),
         _ => usage(),
     }
+}
+
+/// `fuzz-seeds --out <dir>`: the checkpoint seeds of the fuzz job (PR-55), one file each.
+fn fuzz_seeds(args: &[String]) -> ExitCode {
+    let Some(dir) = args
+        .iter()
+        .position(|a| a == "--out")
+        .and_then(|i| args.get(i + 1))
+        .map(PathBuf::from)
+    else {
+        return usage();
+    };
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        eprintln!("{}: {e}", dir.display());
+        return ExitCode::from(1);
+    }
+    let seeds = florn_conformance::seeds::checkpoints();
+    if seeds.is_empty() {
+        eprintln!("fuzz-seeds: no seed was made");
+        return ExitCode::from(1);
+    }
+    for (name, bytes) in &seeds {
+        if let Err(e) = std::fs::write(dir.join(name), bytes) {
+            eprintln!("{name}: {e}");
+            return ExitCode::from(1);
+        }
+    }
+    println!(
+        "fuzz-seeds: {} checkpoint seeds in {}",
+        seeds.len(),
+        dir.display()
+    );
+    ExitCode::SUCCESS
 }
 
 /// `results <record> <scenario> [--modules <dir>] [--out <file>]`: the text on standard output, or
@@ -125,7 +159,7 @@ fn results(args: &[String]) -> ExitCode {
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage:\n  florn-conformance scenarios [--out <dir>]\n  florn-conformance figures [--quick]\n  florn-conformance cross-engine\n  florn-conformance results <record> <scenario> [--modules <dir>] [--out <file>]"
+        "usage:\n  florn-conformance scenarios [--out <dir>]\n  florn-conformance figures [--quick]\n  florn-conformance cross-engine\n  florn-conformance results <record> <scenario> [--modules <dir>] [--out <file>]\n  florn-conformance fuzz-seeds --out <dir>"
     );
     ExitCode::from(1)
 }

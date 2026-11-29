@@ -13,12 +13,18 @@
 # Seeds are copied into the target's corpus directory, the one CI caches; never give a project
 # directory as a second corpus argument, for libFuzzer writes new inputs to the first directory it
 # is given. Seeds make a find likelier; they promise none. The runner is built when one of those
-# two targets is about to run, or taken from $FLORN_RUNNER. The checkpoint target has no seeds yet:
-# a checkpoint holds every actor's memory, so a real one is 1.2 to 5 MB, and from such seeds the
-# corpus the job caches grew by 350 MB in two minutes (PR-34a; RSS 752 MB, 83 runs a second).
+# two targets is about to run, or taken from $FLORN_RUNNER.
+#
+# The checkpoint target's seeds are made by the kit (`florn-conformance fuzz-seeds`, PR-55) from
+# its own small guests and from the circuit's plant with no guest: files of a few hundred KB. A
+# checkpoint of the shipped modules holds every actor's memory and is 1.2 to 5 MB, and from such
+# seeds the corpus the job caches grew by 350 MB in two minutes (PR-34a; RSS 752 MB, 83 runs a
+# second), so those are not used. The module target starts from the shipped modules of
+# scenarios/modules, which are valid and between 19 KB and 106 KB.
 #
 # Input length: 64 KiB, except for the run record, whose valid files reach 112 KiB (a seed longer
-# than -max_len is cut off, and a cut ZIP is no file): 256 KiB.
+# than -max_len is cut off, and a cut ZIP is no file): 256 KiB; the checkpoint, whose seeds reach
+# a few hundred KB: 512 KiB; and the module, whose largest valid seed is 106 KB: 128 KiB.
 #
 # RSS limit: every target runs under one (libFuzzer's default of 2048 MB lets an allocation of
 # 1.9 GB, the size PR-32's parser bug asked for, go unseen). Measured over 60 seconds each on
@@ -40,7 +46,8 @@ if [ -z "$targets" ]; then
 fi
 log=$(mktemp)
 seeds=""
-trap 'rm -rf "$log" "$seeds"' EXIT
+checkpoint_seeds=""
+trap 'rm -rf "$log" "$seeds" "$checkpoint_seeds"' EXIT
 status=0
 for target in $targets; do
   echo "== $target for ${seconds}s"
@@ -49,6 +56,8 @@ for target in $targets; do
   max_len=65536
   case "$target" in
     record) max_len=262144 ;;
+    checkpoint) max_len=524288 ;;
+    module) max_len=131072 ;;
   esac
   case "$target" in
     manifest)
@@ -70,10 +79,25 @@ for target in $targets; do
       mkdir -p "fuzz/corpus/$target"
       cp "$seeds/$target"/* "fuzz/corpus/$target/"
       ;;
+    module)
+      mkdir -p "fuzz/corpus/$target"
+      cp scenarios/modules/*.wasm "fuzz/corpus/$target/"
+      ;;
+    checkpoint)
+      if [ -z "$checkpoint_seeds" ]; then
+        cargo build --locked --release -p florn-conformance
+        checkpoint_seeds=$(mktemp -d)
+        target/release/florn-conformance fuzz-seeds --out "$checkpoint_seeds"
+      fi
+      mkdir -p "fuzz/corpus/$target"
+      cp "$checkpoint_seeds"/* "fuzz/corpus/$target/"
+      ;;
   esac
   # shellcheck disable=SC2086
-  if cargo +nightly fuzz run "$target" -- -max_total_time="$seconds" -max_len="$max_len" -rss_limit_mb="$rss_limit_mb" $dict >"$log" 2>&1; then
+  if cargo +nightly fuzz run "$target" -- -max_total_time="$seconds" -max_len="$max_len" -rss_limit_mb="$rss_limit_mb" -print_final_stats=1 $dict >"$log" 2>&1; then
     tail -3 "$log"
+    # The peak, for the release notes and for the limit above (RFC 006 rule 7).
+    grep -E "^stat::(number_of_executed_units|peak_rss_mb)" "$log" || true
   else
     rc=$?
     tail -40 "$log"
