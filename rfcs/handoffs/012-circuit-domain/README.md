@@ -53,7 +53,7 @@ Milestone M3 is complete (PR-44 to PR-48): Phase 4's exit criterion is met. **M4
    - Then a dispatched run of 180 seconds per target, clean, before the tag.
 2. **WebKit's offline start: the four-variant check is the right experiment.** The persistent profile is the case of a real user. If only the ephemeral contexts lose the cache, say so in the release notes and keep the check on the persistent profile. If the persistent profile loses it too, it is a defect to fix before the tag.
 3. **The local Chromium run killed with exit 137** is a kill (SIGKILL), most likely the memory limit. Run that check alone, one browser at a time, within the CPU and heat rule, before trusting or doubting its result.
-4. **Commit the release notes with the rest**, and say in their security section that 0.1.0 to 0.3.1 have the contract-section stack overflow and that 0.4.0 fixes it.
+4. **Commit the release notes with the rest**, and say in their security section that 0.1.0 to 0.3.1 have the contract-section stack overflow and that 0.4.0 fixes it. There is no 0.3.2 (the owner's decision). The notes describe florn's defect and its fix, not the input or the parser's internals: a report to the parser's maintainers is pending, and its details wait for their release.
 
 ## What Phase 4 delivers
 
