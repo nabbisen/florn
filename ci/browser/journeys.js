@@ -20,7 +20,7 @@
 // controls by keyboard with a bound on the presses between landmarks; start offline; and the
 // measured frame budget (rule 40) and the network log of one origin (rule 34).
 //
-// Usage: node journeys.js --browsers chromium,firefox[,webkit] [--port N] [--only J1 [--repeat N]]
+// Usage: node journeys.js --browsers chromium,firefox[,webkit] [--port N] [--only J1 [--repeat N] | --only offline]
 //
 // `--only J1 --repeat N` runs the first journey N times and nothing else, to measure what it does
 // under load; a run whose digest differs from the recorded one leaves its record in
@@ -196,6 +196,114 @@ function addressClean(url) {
   const keys = [...u.searchParams.keys()].filter((k) => k !== "lab");
   return u.origin === origin && keys.length === 0 && u.hash === "";
 }
+async function offlineAfterRecords(browser, name) {
+  // PR-55's first commit (PR-54's review, finding 11): the application starts offline after a person has
+  // kept several records of the sizes J7 makes. In PR-54's CI runs WebKit's offline start failed once the
+  // circuit's journeys had stored records of about 4 MB in other contexts; the journeys were moved and the
+  // cause was not found. These two checks store three such records and then start offline: in the context
+  // that visited and kept them, and in a context that visited while another kept them.
+  const keepRecord = async (ctx, setpoint) => {
+    const { page } = await openApp(ctx);
+    await page.click('button.lab[data-lab="motor-lab"]');
+    await until(page, (x) => x.state === "ready" && x.nodes === 5, 30000, "motor-lab ready");
+    await page.selectOption("#speed", "0");
+    await page.fill("#goto-tick", "1900000000");
+    await page.click("#goto");
+    await until(page, (x) => x.instant >= 1899000000 && x.state !== "running", 120000, "at 1.9 s");
+    await page.click('#actors button:has-text("sp")');
+    await page.waitForSelector("#source-value", { timeout: 10000 });
+    await page.fill("#source-value", `${setpoint}rad/s`);
+    await page.click("#source-set");
+    await until(page, (x) => x.interventions === 1, 10000, "intervention listed");
+    await page.click("#run");
+    await until(page, (x) => x.state === "ended", 120000, "motor-lab ended");
+    await page.check("#export-payloads");
+    const [download] = await Promise.all([
+      page.waitForEvent("download", { timeout: 20000 }),
+      (async () => {
+        await page.click("#export-record");
+        await page.waitForSelector("#export-preview", { timeout: 10000 });
+        await page.click("#export-confirm");
+      })(),
+    ]);
+    await download.path();
+    await sleep(800);
+    const files = (await state(page)).files;
+    await page.close();
+    return files.filter((f) => f.kind === "run-record").length;
+  };
+  // What the service worker's cache holds, read from a page of the origin that needs none of it.
+  const cachedUrls = async (ctx) => {
+    const page = await ctx.newPage();
+    try {
+      await page.goto(`${origin}/page.css`);
+      return await page.evaluate(async () => (await Promise.all((await caches.keys()).map(async (k) => (await (await caches.open(k)).keys()).map((r) => `${k} ${new URL(r.url).pathname}`)))).flat().sort());
+    } finally {
+      await page.close();
+    }
+  };
+  const startOffline = async (ctx, what) => {
+    await ctx.setOffline(true);
+    try {
+      const { page } = await openApp(ctx);
+      await openLab(page, "motor-lab", 5);
+      const s = await state(page);
+      const isolated = await page.evaluate(() => self.crossOriginIsolated === true);
+      check(s.offline === 1 && isolated && s.scene === "schematic", `${name}: offline start ${what}: the application starts from its cache and the circuit's lab opens`, { offline: s.offline, isolated, scene: s.scene });
+      await page.close();
+    } catch (err) {
+      await ctx.setOffline(false);
+      let held = [];
+      try {
+        held = await cachedUrls(ctx);
+      } catch (e2) {
+        held = [String(e2)];
+      }
+      err.message += ` | the cache holds ${held.length}: ${held.join(", ")}`;
+      throw err;
+    } finally {
+      await ctx.setOffline(false);
+    }
+  };
+  let stage = "";
+  try {
+    // One context: visited, three records kept in it, then offline.
+    stage = "visit";
+    const one = await browser.newContext({ acceptDownloads: true });
+    const visit = await openApp(one);
+    await openLab(visit.page, "motor-lab", 5);
+    await until(visit.page, (x) => x.offline === 1, 30000, "the application is cached");
+    await visit.page.close();
+    stage = "keep";
+    let kept = 0;
+    for (const sp of [120, 150, 180]) kept = await keepRecord(one, sp);
+    check(kept >= 3, `${name}: offline start after records: three records of the size J7 makes are kept in the context`, { kept });
+    stage = "offline";
+    await startOffline(one, "in the context that kept the records");
+    await one.close();
+  } catch (err) {
+    check(false, `${name}: offline start after records, one context`, { stage, error: String(err).split("\n").slice(0, 8).join(" | ").slice(0, 3000) });
+  }
+  try {
+    // Two contexts: the first visits, the second keeps three records, then the first starts offline.
+    stage = "visit";
+    const visiting = await browser.newContext({ acceptDownloads: true });
+    const keeping = await browser.newContext({ acceptDownloads: true });
+    const visit = await openApp(visiting);
+    await openLab(visit.page, "motor-lab", 5);
+    await until(visit.page, (x) => x.offline === 1, 30000, "the application is cached");
+    await visit.page.close();
+    stage = "keep";
+    for (const sp of [120, 150, 180]) await keepRecord(keeping, sp);
+    await keeping.close();
+    stage = "offline";
+    await startOffline(visiting, "in a context that visited while another kept the records");
+    await visiting.close();
+  } catch (err) {
+    check(false, `${name}: offline start after records, two contexts`, { stage, error: String(err).split("\n").slice(0, 8).join(" | ").slice(0, 3000) });
+  }
+}
+
 const runner = join(root, "target/release/florn");
 const run = promisify(execFile);
 const chainOf = (stdout) => (/^chain = (\S+)$/m.exec(stdout) || [])[1];
@@ -207,6 +315,12 @@ for (const name of browsers) {
     browser = await engines[name].launch();
   } catch (err) {
     check(false, `${name}: launch`, { error: String(err).split("\n")[0] });
+    continue;
+  }
+  if (only === "offline") {
+    tabKey = name === "webkit" ? "Alt+Tab" : "Tab";
+    await offlineAfterRecords(browser, name);
+    await browser.close();
     continue;
   }
   const context = await browser.newContext({ acceptDownloads: true });
@@ -1351,6 +1465,8 @@ for (const name of browsers) {
     check(false, `${name}: budget (plots)`, { error: String(err).split("\n")[0] });
   }
   await heavy.close();
+
+  await offlineAfterRecords(browser, name);
   await browser.close();
 }
 server.close();
