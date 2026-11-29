@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod config;
+mod contract;
 pub mod error;
 pub mod estimate;
 pub mod manifest;

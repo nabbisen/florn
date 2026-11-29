@@ -204,7 +204,16 @@ pub fn read_sections(
             None
         }
     };
-    let contract = if has_contract {
+    // The contract sections are measured before the library decodes them (RFC 002 rule 11): it recurses
+    // over what it finds, and a section that is no bigger than a real one can make it recurse for ever.
+    let bounded = custom_sections
+        .iter()
+        .filter(|(n, _)| n.starts_with(CONTRACT_SECTION_PREFIX))
+        .try_for_each(|(_, range)| crate::contract::check(&bytes[range.clone()]));
+    let contract = if let Err(reason) = bounded {
+        errors.push(schema(format!("contract identity: {reason}")));
+        None
+    } else if has_contract {
         match wit_component::metadata::decode(bytes) {
             Ok((_, bindgen)) => {
                 let resolve = &bindgen.resolve;

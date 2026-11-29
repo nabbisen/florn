@@ -74,6 +74,7 @@ cp scenarios/*.toml "$scratch/f/scenarios/"
 mkdir -p "$scratch/f/scenarios/modules"
 cp scenarios/modules/echo.wasm scenarios/modules/clock.wasm "$scratch/f/scenarios/modules/"
 cp -r fuzz/dictionaries "$scratch/f/fuzz/dictionaries"
+cp -r fuzz/seeds "$scratch/f/fuzz/seeds"
 fuzz() { env "$@" PATH="$scratch/bin:$PATH" "$scratch/f/ci/fuzz.sh" 1; }
 expect pass "fuzz.sh passes when every target runs clean" fuzz FAKE_RC=0
 expect fail "fuzz.sh fails when a target exits 77" fuzz FAKE_RC=77
@@ -104,7 +105,8 @@ seeds_given() {
     [ ! -e "$scratch/f/fuzz/corpus/manifest/digests.toml" ] &&
     [ "$(ls "$scratch/f/fuzz/corpus/manifest" | wc -l)" = "$(($(ls scenarios/*.toml | wc -l) - 1))" ] &&
     [ -f "$scratch/f/fuzz/corpus/module/echo.wasm" ] &&
-    [ "$(ls "$scratch/f/fuzz/corpus/module" | wc -l)" = 2 ] &&
+    [ -f "$scratch/f/fuzz/corpus/module/contract-package-cycle.wasm" ] &&
+    [ "$(ls "$scratch/f/fuzz/corpus/module" | wc -l)" = "$((2 + $(ls fuzz/seeds/module | wc -l)))" ] &&
     [ ! -e "$scratch/f/fuzz/corpus/module/echo-pair.toml" ]
 }
 expect pass "fuzz.sh copies the shipped scenarios into the manifest corpus and the shipped modules into the module corpus" seeds_given

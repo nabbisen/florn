@@ -21,7 +21,9 @@
 # checkpoint of the shipped modules holds every actor's memory and is 1.2 to 5 MB, and from such
 # seeds the corpus the job caches grew by 350 MB in two minutes (PR-34a; RSS 752 MB, 83 runs a
 # second), so those are not used. The module target starts from the shipped modules of
-# scenarios/modules, which are valid and between 19 KB and 106 KB.
+# scenarios/modules, which are valid and between 19 KB and 106 KB, and from the inputs that earlier runs
+# found, kept under fuzz/seeds/module/ (a mutation of a shipped module whose contract section has a cycle
+# of packages: PR-55).
 #
 # Input length: 64 KiB, except for the run record, whose valid files reach 112 KiB (a seed longer
 # than -max_len is cut off, and a cut ZIP is no file): 256 KiB; the checkpoint, whose seeds reach
@@ -83,6 +85,8 @@ for target in $targets; do
     module)
       mkdir -p "fuzz/corpus/$target"
       cp scenarios/modules/*.wasm "fuzz/corpus/$target/"
+      # What an earlier run found, kept as a seed for good (fuzz/seeds/<target>/).
+      cp fuzz/seeds/module/* "fuzz/corpus/$target/"
       ;;
     checkpoint)
       if [ -z "$checkpoint_seeds" ]; then
