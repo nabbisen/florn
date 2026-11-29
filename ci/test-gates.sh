@@ -71,6 +71,8 @@ chmod +x "$scratch/bin/cargo"
 mkdir -p "$scratch/f/ci" "$scratch/f/scenarios" "$scratch/f/fuzz"
 cp ci/fuzz.sh ci/fuzz-seeds.sh "$scratch/f/ci/"
 cp scenarios/*.toml "$scratch/f/scenarios/"
+mkdir -p "$scratch/f/scenarios/modules"
+cp scenarios/modules/echo.wasm scenarios/modules/clock.wasm "$scratch/f/scenarios/modules/"
 cp -r fuzz/dictionaries "$scratch/f/fuzz/dictionaries"
 fuzz() { env "$@" PATH="$scratch/bin:$PATH" "$scratch/f/ci/fuzz.sh" 1; }
 expect pass "fuzz.sh passes when every target runs clean" fuzz FAKE_RC=0
@@ -93,16 +95,19 @@ rss_given() {
   [ "$(grep -c -- '-rss_limit_mb=1024' "$scratch/args")" = 2 ]
 }
 expect pass "fuzz.sh runs every target under -rss_limit_mb=1024" rss_given
-# The manifest target starts from the shipped scenarios (not digests.toml), and no other target does.
+# The manifest target starts from the shipped scenarios (not digests.toml), the module target from the
+# shipped modules, and neither gets the other's.
 seeds_given() {
   rm -rf "$scratch/f/fuzz/corpus"
   fuzz FAKE_TARGETS="manifest module" >/dev/null 2>&1 || return 1
   [ -f "$scratch/f/fuzz/corpus/manifest/echo-pair.toml" ] &&
     [ ! -e "$scratch/f/fuzz/corpus/manifest/digests.toml" ] &&
-    [ ! -e "$scratch/f/fuzz/corpus/module" ] &&
-    [ "$(ls "$scratch/f/fuzz/corpus/manifest" | wc -l)" = "$(($(ls scenarios/*.toml | wc -l) - 1))" ]
+    [ "$(ls "$scratch/f/fuzz/corpus/manifest" | wc -l)" = "$(($(ls scenarios/*.toml | wc -l) - 1))" ] &&
+    [ -f "$scratch/f/fuzz/corpus/module/echo.wasm" ] &&
+    [ "$(ls "$scratch/f/fuzz/corpus/module" | wc -l)" = 2 ] &&
+    [ ! -e "$scratch/f/fuzz/corpus/module/echo-pair.toml" ]
 }
-expect pass "fuzz.sh copies the shipped scenarios into the manifest corpus and nowhere else" seeds_given
+expect pass "fuzz.sh copies the shipped scenarios into the manifest corpus and the shipped modules into the module corpus" seeds_given
 
 # The seeds of the runner's formats (ci/fuzz-seeds.sh), with a fake runner that writes a ZIP with a
 # run.toml in it and a few bytes of checkpoint, and exits with 3 for zero-delay as the real one does.
@@ -127,7 +132,7 @@ FAKE
 chmod +x "$scratch/bin/florn"
 runner_seeds() {
   rm -rf "$scratch/f/fuzz/corpus"
-  fuzz FLORN_RUNNER="$scratch/bin/florn" FAKE_TARGETS="run_toml record checkpoint module" >/dev/null 2>&1 || return 1
+  fuzz FLORN_RUNNER="$scratch/bin/florn" FAKE_TARGETS="run_toml record" >/dev/null 2>&1 || return 1
   c="$scratch/f/fuzz/corpus"
   [ "$(ls "$c/run_toml" | wc -l)" -gt 5 ] &&
     [ "$(ls "$c/run_toml" | wc -l)" = "$(ls "$c/record" | wc -l)" ] &&
@@ -136,17 +141,38 @@ runner_seeds() {
     [ ! -e "$c/checkpoint" ] && [ ! -e "$c/module" ] && [ ! -e "$c/manifest" ]
 }
 expect pass "fuzz.sh seeds run_toml and record from the runner's files, and no other target" runner_seeds
+# The checkpoint target's seeds are the kit's (a fake kit writes two files), the module target's the
+# shipped modules; a kit that fails, or makes nothing, is a broken gate.
+cat >"$scratch/bin/florn-conformance" <<'FAKE'
+#!/bin/sh
+[ -z "${FAKE_KIT_RC:-}" ] || exit "$FAKE_KIT_RC"
+[ "$1" = fuzz-seeds ] && [ "$2" = --out ] || exit 2
+[ -n "${FAKE_KIT_EMPTY:-}" ] || { printf 'CKPT' >"$3/a.florn-checkpoint"; printf 'STATE' >"$3/b.actor-state"; }
+FAKE
+chmod +x "$scratch/bin/florn-conformance"
+kit_seeds() {
+  rm -rf "$scratch/f/fuzz/corpus"
+  fuzz FLORN_KIT="$scratch/bin/florn-conformance" FAKE_TARGETS="checkpoint module manifest" >/dev/null 2>&1 || return 1
+  c="$scratch/f/fuzz/corpus"
+  [ -f "$c/checkpoint/a.florn-checkpoint" ] && [ -f "$c/checkpoint/b.actor-state" ] &&
+    [ "$(ls "$c/checkpoint" | wc -l)" = 2 ] &&
+    [ -f "$c/module/clock.wasm" ] && [ ! -e "$c/module/a.florn-checkpoint" ]
+}
+expect pass "fuzz.sh seeds checkpoint from the kit's command and module from the shipped modules" kit_seeds
+expect fail "fuzz.sh fails when the kit cannot make the checkpoint seeds" fuzz FLORN_KIT="$scratch/bin/florn-conformance" FAKE_KIT_RC=1 FAKE_TARGETS="checkpoint"
+expect fail "fuzz.sh fails when the kit makes no checkpoint seed" fuzz FLORN_KIT="$scratch/bin/florn-conformance" FAKE_KIT_EMPTY=1 FAKE_TARGETS="checkpoint"
 # A runner that fails is a broken gate, not a missing seed.
 expect fail "fuzz.sh fails when the runner cannot make the seeds" fuzz FLORN_RUNNER="$scratch/bin/florn" FAKE_RUNNER_RC=1 FAKE_TARGETS="record"
 # A seed longer than -max_len would be cut off: the record target, whose files are longer, gets more.
 max_len_given() {
   : >"$scratch/args"
-  fuzz FLORN_RUNNER="$scratch/bin/florn" FAKE_LOG="$scratch/args" FAKE_TARGETS="record checkpoint module" >/dev/null 2>&1 || return 1
+  fuzz FLORN_RUNNER="$scratch/bin/florn" FLORN_KIT="$scratch/bin/florn-conformance" FAKE_LOG="$scratch/args" FAKE_TARGETS="record checkpoint module manifest" >/dev/null 2>&1 || return 1
   grep 'fuzz run record' "$scratch/args" | grep -q -- '-max_len=262144 ' &&
-    grep 'fuzz run checkpoint' "$scratch/args" | grep -q -- '-max_len=65536 ' &&
-    grep 'fuzz run module' "$scratch/args" | grep -q -- '-max_len=65536 '
+    grep 'fuzz run checkpoint' "$scratch/args" | grep -q -- '-max_len=524288 ' &&
+    grep 'fuzz run module' "$scratch/args" | grep -q -- '-max_len=131072 ' &&
+    grep 'fuzz run manifest' "$scratch/args" | grep -q -- '-max_len=65536 '
 }
-expect pass "fuzz.sh gives the record target the input length its files need, and the others 64 KiB" max_len_given
+expect pass "fuzz.sh gives each target the input length its seeds need: 256 KiB for the record, 512 for the checkpoint, 128 for the module, 64 for the rest" max_len_given
 
 # --- ci/check-rfc-index.sh -------------------------------------------------------------------
 fresh

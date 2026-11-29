@@ -77,7 +77,9 @@ pub fn checkpoints() -> Vec<(String, Vec<u8>)> {
     }
     // The circuit's: a plant with no guest, so the checkpoint is its state and nothing large
     // (RFC 012 rule 29).
-    let rc = crate::circuit_scenarios::rc_step();
+    // `shipped`: no guest of the kit's own builds is needed, so that the fuzz job, which has no wasm32
+    // toolchain, can run this.
+    let rc = crate::circuit_scenarios::rc_step().shipped();
     for events in [0, 40, 400] {
         let mut run = host::start(&rc);
         for _ in 0..events {

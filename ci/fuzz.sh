@@ -15,7 +15,8 @@
 # is given. Seeds make a find likelier; they promise none. The runner is built when one of those
 # two targets is about to run, or taken from $FLORN_RUNNER.
 #
-# The checkpoint target's seeds are made by the kit (`florn-conformance fuzz-seeds`, PR-55) from
+# The checkpoint target's seeds are made by the kit (`florn-conformance fuzz-seeds`, PR-55; built when
+# the target is about to run, or taken from $FLORN_KIT) from
 # its own small guests and from the circuit's plant with no guest: files of a few hundred KB. A
 # checkpoint of the shipped modules holds every actor's memory and is 1.2 to 5 MB, and from such
 # seeds the corpus the job caches grew by 350 MB in two minutes (PR-34a; RSS 752 MB, 83 runs a
@@ -85,9 +86,17 @@ for target in $targets; do
       ;;
     checkpoint)
       if [ -z "$checkpoint_seeds" ]; then
-        cargo build --locked --release -p florn-conformance
+        kit="${FLORN_KIT:-}"
+        if [ -z "$kit" ]; then
+          cargo build --locked --release -p florn-conformance
+          kit="$PWD/target/release/florn-conformance"
+        fi
         checkpoint_seeds=$(mktemp -d)
-        target/release/florn-conformance fuzz-seeds --out "$checkpoint_seeds"
+        "$kit" fuzz-seeds --out "$checkpoint_seeds"
+        if [ -z "$(ls "$checkpoint_seeds")" ]; then
+          echo "SEED FAILURE: the kit made no checkpoint seed"
+          exit 1
+        fi
       fi
       mkdir -p "fuzz/corpus/$target"
       cp "$checkpoint_seeds"/* "fuzz/corpus/$target/"

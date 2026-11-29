@@ -102,3 +102,26 @@ fn the_circuits_state_in_a_checkpoint_cut_or_flipped_is_refused_or_read_never_a_
     longer.push(0);
     assert!(!restore(longer));
 }
+
+/// The fuzz job has the nightly toolchain and no wasm32 target (PR-55: the first dispatched run failed
+/// there, the command having built the SDK's guests). The command runs with the kit's guest directory
+/// pointing nowhere: it needs no guest of the kit's own builds.
+#[test]
+fn the_command_needs_no_guest_build() {
+    let dir = std::env::temp_dir().join(format!("florn-fuzz-seeds-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_florn-conformance"))
+        .args(["fuzz-seeds", "--out"])
+        .arg(&dir)
+        .env("FLORN_GUESTS", dir.join("nowhere"))
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let files = std::fs::read_dir(&dir).unwrap().count();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(files >= 12, "{files} files");
+}
