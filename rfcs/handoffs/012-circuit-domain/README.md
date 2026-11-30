@@ -36,18 +36,7 @@ Milestone M3 is complete (PR-44 to PR-48): Phase 4's exit criterion is met. **M4
 
 Milestone M5 is complete (PR-52 to PR-54). **PR-55 is done** (`dd01340` to `1e13cde`, 2026-11-29 to 2026-11-30): the offline start of an application visited once, the fuzz seeds, the contract-section defect of 0.1.0 to 0.3.1 fixed by three bounds, the RFC amendments, the compatibility page and the draft release notes. All eight fuzz targets ran clean on the fix.
 
-**PR-56 is done up to the tag** (`587a9eb`, `6727bbc`); **PR-56a is done** (`a8daffd`, 2026-11-30): Getting started in English and Japanese, `serve.py` in the bundle with its controls, the README and the interface chapters. Its hand check of the unpacked bundle found that the application itself, not the guide, makes three of a new user's first steps hard.
-
-**Next: PR-56b, the application meets the new user** (the owner chose to make the newcomer's way easy before the tag). Small shell changes, then the tag:
-1. **A lab opens at its own pace.** The motor lab opens at 1,000 ticks a second: about 35 days for its three seconds, with nothing visible happening. A lab's entry (where its title and story are) names its opening speed: the motor lab "as fast as possible", the network labs as today. A scenario opened without a lab keeps the page's default, which should be "as fast as possible" for a circuit scenario (its tick is a nanosecond). J7 then needs no speed choice of its own; keep a check that the lab opens at its pace.
-2. **When a run ends while the plot follows it, the plot fits the whole run**, so that the speed's rise and settling is what a person sees, not the last millisecond. Pressing **Follow** or **Fit** still works as today.
-3. **"Go to" accepts a time with its unit** (`1s`, `250ms`), read as a quantity (RFC 004 rule 23, converted to whole ticks, or refused at the field), as well as a number of ticks. The guide's `1000000000` becomes `1s`.
-4. **The bundle is built in CI the way the release builds it.**
-   - Move the bundle's steps of `release.yml` into one script (`ci/bundle.sh`) that `release.yml` calls, so that the two cannot differ.
-   - A CI job runs it on every push, unpacks the result, and runs the live `serve.py` control against it with Python 3.8 and the newest Python. That proves the guide's "3.8 or newer".
-5. **The guide and the lab chapter follow**, in both languages: steps 6 to 8 lose the workarounds; "If something goes wrong" keeps only what is still true.
-
-No fuzz run is needed (no Host or admission code changes). Then the architect reviews, and the owner approves the tag.
+**PR-56, PR-56a and PR-56b are done** (`587a9eb` to `f16bb55`, 2026-11-30): the release candidate, the new user's Getting started in both languages, and the application meeting the new user. **`f16bb55` is the commit to tag 0.4.0**, on the owner's approval. The team waits; the next phase's handoff follows the release.
 
 ## What Phase 4 delivers
 
