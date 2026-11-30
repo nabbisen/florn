@@ -36,7 +36,7 @@ Milestone M3 is complete (PR-44 to PR-48): Phase 4's exit criterion is met. **M4
 
 Milestone M5 is complete (PR-52 to PR-54). **PR-55 is done** (`dd01340` to `1e13cde`, 2026-11-29 to 2026-11-30): the offline start of an application visited once, the fuzz seeds, the contract-section defect of 0.1.0 to 0.3.1 fixed by three bounds, the RFC amendments, the compatibility page and the draft release notes. All eight fuzz targets ran clean on the fix.
 
-**PR-56, PR-56a and PR-56b are done** (`587a9eb` to `f16bb55`, 2026-11-30): the release candidate, the new user's Getting started in both languages, and the application meeting the new user. **`f16bb55` is the commit to tag 0.4.0**, on the owner's approval. The team waits; the next phase's handoff follows the release.
+**PR-56, PR-56a and PR-56b are done** (`587a9eb` to `f16bb55`, 2026-11-30): the release candidate, the new user's Getting started in both languages, and the application meeting the new user. **0.4.0 is tagged on `f16bb55`** (2026-11-30, on the owner's approval) and released on GitHub with its runners and bundle; the owner publishes the crates. The team waits; the next phase's handoff follows.
 
 ## What Phase 4 delivers
 
