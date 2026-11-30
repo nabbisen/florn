@@ -34,26 +34,15 @@ Milestone M3 is complete (PR-44 to PR-48): Phase 4's exit criterion is met. **M4
 
 **Milestone M4 is complete** with PR-51 (`8839c86`, `dc99597`, 2026-11-28). `guest-diode` agrees with the built-in diode, `cps-loop` and `cps-link` work (the composed actor's `on-message` on every engine), `comparator-latch` passes, and the hostile scenarios fault the same way on every engine. Ten circuit scenarios and the `bit_identity` table are `matched`, bit for bit, on all five engines.
 
-**Milestone M5 is complete** with PR-54 (`6bc475d` to `71f332d`, 2026-11-29): `motor-lab` with its story in both languages, journey J7 in Chromium, Firefox and WebKit, and the draw budget far inside its bound. The owner's own pass over `motor-lab` follows, at the owner's pace, and does not hold the next units.
+Milestone M5 is complete (PR-52 to PR-54). **PR-55 is done** (`dd01340` to `1e13cde`, 2026-11-29 to 2026-11-30): the offline start of an application visited once, the fuzz seeds, the contract-section defect of 0.1.0 to 0.3.1 fixed by three bounds, the RFC amendments, the compatibility page and the draft release notes. All eight fuzz targets ran clean on the fix.
 
-**Next: milestone M6, PR-55, documentation and the review.** Read its row in `task-breakdown-pr-plan.md`, section C of `acceptance-qa-checklist.md` (the release reviews) and the release checklist of the roadmap first. It brings the fuzz seeds of the `checkpoint` and `module` targets and a dispatched run with their RSS, the documentation, the release notes with the evidence for each exit criterion and the five-column cross-engine table, the security review and the threat model's update.
-
-**Its first commit, from PR-54's review: WebKit's offline start.** In every run of PR-54, WebKit's offline start failed ("FetchEvent.respondWith received an error: TypeError: Load failed", `index.html` not in the cache) when the circuit's journeys had run before it. They store records of about 4 MB, in contexts of their own. Moving the journeys after it hides the failure; it does not explain it. A person who keeps several large records in Safari and then opens the application offline may be that case.
-- Make a check in the browser kit that stores records of the sizes J7 makes and then starts offline, in one context and across contexts, and run it in WebKit by CI.
-- If it fails, find the cause (a shared Cache Storage, a quota, an eviction of the application's cache by the records' storage) and fix it in the service worker or the storage, so that the application's own files are never the ones evicted.
-- If it does not fail, say what differs from the journeys' order.
-- The release notes name the outcome either way.
-
-**PR-55 in progress: the architect's rulings of 2026-11-30** (on the team's interim report):
-
-1. **The fuzz crash is a defect of florn's admission, fixed in florn, not by an upgrade** (RFC 002 rule 11, amended). `wit_component::metadata::decode` recurses over an untrusted module's contract section: under a kilobyte of crafted types overflows the stack, which aborts the native Host and kills the browser's worker.
-   - Before decoding, measure the section without recursion: its size at most 64 KiB, and its types' nesting depth at most 32. Walk the embedded component's type definitions in index order, each type's depth one more than the deepest type it refers to.
-   - Refuse outside either bound with the code a section that does not decode gets today. The shipped contracts nest a few levels.
-   - Tests: the crash input (in PR-55's review-request folder) is refused cleanly, and joins the fuzz corpus as a regression seed. Every shipped module is admitted, and no digest moves.
-   - Then a dispatched run of 180 seconds per target, clean, before the tag.
-2. **WebKit's offline start: the four-variant check is the right experiment.** The persistent profile is the case of a real user. If only the ephemeral contexts lose the cache, say so in the release notes and keep the check on the persistent profile. If the persistent profile loses it too, it is a defect to fix before the tag.
-3. **The local Chromium run killed with exit 137** is a kill (SIGKILL), most likely the memory limit. Run that check alone, one browser at a time, within the CPU and heat rule, before trusting or doubting its result.
-4. **Commit the release notes with the rest**, and say in their security section that 0.1.0 to 0.3.1 have the contract-section stack overflow and that 0.4.0 fixes it. There is no 0.3.2 (the owner's decision). The notes describe florn's defect and its fix, not the input or the parser's internals: a report to the parser's maintainers is pending, and its details wait for their release.
+**Next: PR-56, release 0.4.0** (the last unit of Phase 4). Read its row in `task-breakdown-pr-plan.md`, the release checklist of `ROADMAP.md` and section C of `acceptance-qa-checklist.md` first. On the release commit:
+1. **The versions** are `0.4.0` in every crate and in `docs/src/module-authors.md`. The CHANGELOG's `[Unreleased]` becomes `[0.4.0]`.
+2. **RFC 012, 013 and 014 move to `rfcs/done/`**, with the release in their status line and the index updated (`ci/check-rfc-index.sh`, `ci/check-rfc-invariants.sh`).
+3. **The release notes are final:** the date, the five-column table from the release commit's run, the assets and their hashes, and the open steps of the security review answered (`cargo deny` and `cargo audit` on the release commit, `SHA256SUMS`).
+   - **Word the contract-section fix neutrally** until the library's maintainers have fixed it: "admission bounds a contract section's size, depth and structure before decoding it". Leave out what its structure is.
+4. **A dispatched run on the release commit**, with the fuzz job, green.
+5. **Stop before the tag.** The owner approves the tag and publishes the nineteen crates (RFC 006 rule 5; the architect reviews the release first).
 
 ## What Phase 4 delivers
 
