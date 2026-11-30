@@ -69,6 +69,12 @@ function check(ok, what, detail) {
   if (!ok) failures += 1;
   console.log(JSON.stringify({ check: what, ok: Boolean(ok), ...(detail || {}) }));
 }
+// What a run observed and is recorded, and no failure: the behaviour of a browser's test contexts that is
+// not a person's (PR-55: WebKit's ephemeral contexts lose their storage when idle; its persistent profile,
+// which is what a person's browser is, does not).
+function observe(ok, what, detail) {
+  console.log(JSON.stringify({ observation: what, ok: Boolean(ok), ...(detail || {}) }));
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const state = (page) => page.evaluate(() => window.florn && window.florn.state());
 async function until(page, pred, timeout = 60000, what = "condition") {
@@ -263,14 +269,14 @@ async function offlineAfterRecords(browser, name) {
       console.log(JSON.stringify({ storage: `${name}: ${when}`, error: String(err).split("\n")[0] }));
     }
   };
-  const startOffline = async (ctx, what) => {
+  const startOffline = async (ctx, what, report = check) => {
     await ctx.setOffline(true);
     try {
       const { page } = await openApp(ctx);
       await openLab(page, "motor-lab", 5);
       const s = await state(page);
       const isolated = await page.evaluate(() => self.crossOriginIsolated === true);
-      check(s.offline === 1 && isolated && s.scene === "schematic", `${name}: offline start ${what}: the application starts from its cache and the circuit's lab opens`, { offline: s.offline, isolated, scene: s.scene });
+      report(s.offline === 1 && isolated && s.scene === "schematic", `${name}: offline start ${what}: the application starts from its cache and the circuit's lab opens`, { offline: s.offline, isolated, scene: s.scene });
       await page.close();
     } catch (err) {
       await ctx.setOffline(false);
@@ -306,7 +312,8 @@ async function offlineAfterRecords(browser, name) {
     check(false, `${name}: offline start after records, one context`, { stage, error: String(err).split("\n").slice(0, 8).join(" | ").slice(0, 3000) });
   }
   try {
-    // Two contexts: the first visits, the second keeps three records, then the first starts offline.
+    // Two ephemeral contexts: the first visits, the second keeps three records, then the first starts offline.
+    // Observed, not checked: see `observe`, and the persistent profile below, which is checked.
     stage = "visit";
     const visiting = await browser.newContext({ acceptDownloads: true });
     const keeping = await browser.newContext({ acceptDownloads: true });
@@ -318,10 +325,25 @@ async function offlineAfterRecords(browser, name) {
     for (const sp of [120, 150, 180]) await keepRecord(keeping, sp);
     await keeping.close();
     stage = "offline";
-    await startOffline(visiting, "in a context that visited while another kept the records");
+    await startOffline(visiting, "in an ephemeral context that visited while another kept the records", observe);
     await visiting.close();
   } catch (err) {
-    check(false, `${name}: offline start after records, two contexts`, { stage, error: String(err).split("\n").slice(0, 8).join(" | ").slice(0, 3000) });
+    observe(false, `${name}: offline start after records, two ephemeral contexts`, { stage, error: String(err).split("\n").slice(0, 8).join(" | ").slice(0, 3000) });
+  }
+  // A person's browser, one profile: a visit, then records kept in other tabs of the profile, then offline.
+  try {
+    stage = "persistent profile";
+    const profile = await mkdtemp(join(tmpdir(), "florn-profile-"));
+    const persistent = await engines[name].launchPersistentContext(profile, { acceptDownloads: true });
+    const visit = await openApp(persistent);
+    await openLab(visit.page, "motor-lab", 5);
+    await until(visit.page, (x) => x.offline === 1, 30000, "the application is cached");
+    await visit.page.close();
+    for (const sp of [120, 150, 180]) await keepRecord(persistent, sp);
+    await startOffline(persistent, "in a persistent profile after records were kept in its other tabs");
+    await persistent.close();
+  } catch (err) {
+    check(false, `${name}: offline start after records, a persistent profile`, { stage, error: String(err).split("\n").slice(0, 8).join(" | ").slice(0, 3000) });
   }
   // Is it the records, or the waiting? A context that visited and then did nothing for 75 seconds (PR-55:
   // WebKit lost the application's cache in a context that sat idle while another stored records; the records'
@@ -356,9 +378,9 @@ async function offlineAfterRecords(browser, name) {
       }
       await sleep(75000);
       if (open) await open.close();
-      await startOffline(idle, `after 75 seconds idle in ${label}`);
+      await startOffline(idle, `after 75 seconds idle in ${label}`, kind === "persistent" ? check : observe);
     } catch (err) {
-      check(false, `${name}: offline start after 75 seconds idle in ${label}`, { stage, error: String(err).split("\n").slice(0, 8).join(" | ").slice(0, 3000) });
+      (kind === "persistent" ? check : observe)(false, `${name}: offline start after 75 seconds idle in ${label}`, { stage, error: String(err).split("\n").slice(0, 8).join(" | ").slice(0, 3000) });
     } finally {
       if (idle) await idle.close().catch(() => {});
     }
