@@ -10,3 +10,5 @@
 /crates/florn-ui-web/www/checkpoints
 /ci/browser/*.florn-run
 /ci/browser/j1-records
+/bundle
+/florn-app-*

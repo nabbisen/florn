@@ -47,3 +47,15 @@ fn the_circuits_built_in_series_are_its_sensors_and_its_detector() {
     );
     assert_eq!(Drawn::CIRCUIT.channels, ["control"]);
 }
+
+#[test]
+fn a_circuit_opens_as_fast_as_possible_and_a_network_at_the_pages_pace() {
+    assert_eq!(Workspace::of(&domains(&["core", "circuit"])).pace, 0);
+    assert_eq!(
+        Workspace::of(&domains(&["core", "network", "circuit"])).pace,
+        0,
+        "a composed scenario has the circuit's tick"
+    );
+    assert_eq!(Workspace::of(&domains(&["core", "network"])).pace, 1_000);
+    assert_eq!(Workspace::default().pace, 1_000);
+}

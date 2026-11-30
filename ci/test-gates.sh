@@ -577,6 +577,52 @@ else
   echo "skip  the bundle server's controls: node or python3 is not installed"
 fi
 
+# --- the bundle's check (PR-56b) -------------------------------------------------------------------------------
+# ci/check-bundle.py unpacks a bundle and asks its own server for what the application needs; CI runs it on the
+# bundle ci/bundle.sh builds, with the oldest Python the guide names and the newest. A small bundle stands in for
+# the real one here (the real one needs the shell built); each control plants one thing a bundle must not lack.
+if command -v python3 >/dev/null 2>&1; then
+  mini_bundle() { # mini_bundle DIR: a bundle's folder with everything the check asks for
+    d="$1/florn-app-t"
+    rm -rf "$1"
+    mkdir -p "$d/scenarios/modules"
+    printf '<!doctype html>x' >"$d/index.html"
+    printf 'const FILES = ["./", "./index.html", "./labs.txt"];\n' >"$d/sw.js"
+    printf 'motor-lab\n' >"$d/labs.txt"
+    printf 'x' >"$d/florn_shell.js"
+    printf 'x' >"$d/shell.css"
+    printf '\0asm' >"$d/florn_host.wasm"
+    printf '\0asm' >"$d/florn_shell_bg.wasm"
+    printf '[modules.pid]\n' >"$d/scenarios/motor-lab.toml"
+    printf 'x' >"$d/scenarios/digests.toml"
+    printf '\0asm' >"$d/scenarios/modules/pid.wasm"
+    cp ci/serve.py "$d/serve.py"
+  }
+  check_mini() { # check_mini DIR: pack DIR/florn-app-t and run the check on it
+    tar -C "$1" -czf "$1/t.tar.gz" florn-app-t && python3 -B -I ci/check-bundle.py "$1/t.tar.gz" >"$1/out" 2>&1
+  }
+  mini_bundle "$scratch/bundle"
+  expect pass "a bundle with what the application needs passes the bundle check" check_mini "$scratch/bundle"
+  mini_bundle "$scratch/bundle"; rm "$scratch/bundle/florn-app-t/serve.py"
+  expect fail "a bundle without its server fails" check_mini "$scratch/bundle"
+  mini_bundle "$scratch/bundle"; printf 'const FILES = ["./", "./index.html", "./labs.txt", "./gone.js"];\n' >"$scratch/bundle/florn-app-t/sw.js"
+  expect fail "a bundle whose service worker caches a file it lacks fails" check_mini "$scratch/bundle"
+  mini_bundle "$scratch/bundle"; rm "$scratch/bundle/florn-app-t/scenarios/motor-lab.toml"
+  expect fail "a bundle whose lab has no scenario fails" check_mini "$scratch/bundle"
+  mini_bundle "$scratch/bundle"; rm "$scratch/bundle/florn-app-t/scenarios/modules/pid.wasm"
+  expect fail "a bundle whose lab names a module it lacks fails" check_mini "$scratch/bundle"
+  mini_bundle "$scratch/bundle"; sed 's/same-origin"/cross-origin"/' ci/serve.py >"$scratch/bundle/florn-app-t/serve.py"
+  expect fail "a bundle whose server drops the isolation header fails" check_mini "$scratch/bundle"
+  mini_bundle "$scratch/bundle"; sed 's/"\.wasm": "application\/wasm"/".wasm": "application\/octet-stream"/' ci/serve.py >"$scratch/bundle/florn-app-t/serve.py"
+  expect fail "a bundle whose server gives WebAssembly the wrong type fails" check_mini "$scratch/bundle"
+  expect pass "the bundle check and the server parse as Python 3.8" python3 -B -I -c "
+import ast, sys
+for f in ('ci/check-bundle.py', 'ci/serve.py'):
+    ast.parse(open(f).read(), feature_version=(3, 8))"
+else
+  echo "skip  the bundle check's controls: python3 is not installed"
+fi
+
 echo
 echo "$tested controls tested, $failed wrong"
 [ "$failed" -eq 0 ]

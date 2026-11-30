@@ -120,7 +120,16 @@ pub struct Workspace {
     pub reads: &'static [&'static str],
     /// The built-ins whose value a `source` intervention sets.
     pub settable: &'static [Settable],
+    /// The pace a scenario of these domains opens at, in logical ticks per wall-clock second; 0 is
+    /// "as fast as possible". A network tick is a unit of the lesson, a circuit's is as short as a
+    /// nanosecond: at the network's pace a circuit's three seconds would take weeks.
+    pub pace: u64,
 }
+
+/// The pace a network scenario opens at, and the page's default.
+pub const NETWORK_PACE: u64 = 1_000;
+/// The pace a circuit scenario opens at: as fast as possible.
+pub const CIRCUIT_PACE: u64 = 0;
 
 /// What the network's views read (RFC 008 rule 17; RFC 011 rule 8).
 pub const NETWORK_READS: &[&str] = &["neighbour", "route", "peer"];
@@ -149,6 +158,7 @@ impl Workspace {
                 // A controller's reports are its series (rule 3); the timeline lists the activations.
                 reads: &[],
                 settable: CIRCUIT_SETTABLE,
+                pace: CIRCUIT_PACE,
             };
         }
         Self {
@@ -157,6 +167,7 @@ impl Workspace {
             drawn: Drawn::NONE,
             reads: NETWORK_READS,
             settable: &[],
+            pace: NETWORK_PACE,
         }
     }
 

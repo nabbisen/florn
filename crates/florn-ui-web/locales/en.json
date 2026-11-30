@@ -20,8 +20,12 @@
   "speed": "Speed",
   "speed_fastest": "as fast as possible",
   "reset": "Reset",
-  "goto": "Go to tick",
+  "goto": "Go to a tick or a time",
   "goto_button": "Go to…",
+  "goto_not_time": "Write a number of ticks, or a time with a unit: 1s, 250ms, 5us, 20ns.",
+  "goto_needs_unit": "A time needs a unit: write 1s, not 1.5.",
+  "goto_not_whole": "That is not a whole number of this scenario's ticks. Use a unit it can reach, or a number of ticks.",
+  "goto_range": "That is further than a run can go.",
   "residency": "Actors",
   "resident": "all resident",
   "swap": "swapping beyond the capacity"

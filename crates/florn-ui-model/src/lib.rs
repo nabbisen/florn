@@ -12,6 +12,7 @@
 
 pub mod draft;
 pub mod fields;
+pub mod goto;
 /// The control interface, for a scene or a shell to name its types through the view model.
 pub use florn_control;
 pub mod inspector;
@@ -226,6 +227,13 @@ pub struct ViewModel {
     message_pending: Option<(usize, usize)>,
     /// A `load-scenario` on its way: its refusals go to the draft's fields.
     loading_draft: bool,
+    /// A scenario a person opened (a lab or a file) is on its way: its answer sets the pace. It holds
+    /// the hash of the scenario that was loaded before (empty for none): an answer that still
+    /// describes that one, as the Host may send while it loads the next, is not the one awaited.
+    opening: Option<String>,
+    /// The pace the scenario just opened asks for (its domains', `Workspace::pace`), once, for the
+    /// shell to apply; a lab may name its own.
+    opened_pace: Option<u64>,
     /// Trace records of the run the Host holds, from the last progress or state.
     records_available: u64,
     /// What the domains say of the elements the view shows, the latest answer of each `inspect`
@@ -286,6 +294,11 @@ impl ViewModel {
     /// Open a manifest or a package.
     pub fn open_scenario(&mut self, bytes: Vec<u8>) {
         self.loading_draft = false;
+        self.opening = Some(
+            self.scenario
+                .as_ref()
+                .map_or(String::new(), |s| s.sha256.clone()),
+        );
         self.command(Command::LoadScenario { bytes });
         self.query(Query::Scenario);
         self.query(Query::RunState);
@@ -297,6 +310,7 @@ impl ViewModel {
         if !self.draft.can_apply() {
             return;
         }
+        self.opening = None;
         self.draft.commit_all();
         self.draft.apply_errors(&[]);
         let text = self.draft.to_toml();
@@ -548,6 +562,10 @@ impl ViewModel {
         self.status.swapping = None;
         self.command(Command::Replay { record });
         self.query(Query::RunState);
+    }
+    /// The pace the scenario just opened asks for, once (see `opened_pace`).
+    pub fn take_opened_pace(&mut self) -> Option<u64> {
+        self.opened_pace.take()
     }
     /// The exported file, once; the shell writes it out, or keeps it in origin storage only.
     pub fn take_exported(&mut self) -> Option<Exported> {
@@ -885,6 +903,16 @@ impl ViewModel {
                         };
                         self.timeline.push_changes(&s.changes);
                         self.workspace = Workspace::of(&s.domains);
+                        // The Host also answers `None` or the scenario it still holds while it loads:
+                        // only another scenario ends the opening.
+                        if self
+                            .opening
+                            .as_deref()
+                            .is_some_and(|before| before != s.sha256)
+                        {
+                            self.opening = None;
+                            self.opened_pace = Some(self.workspace.pace);
+                        }
                         self.series = SeriesSet::of(s, &self.workspace.drawn);
                         self.plots.reset(&s.tick);
                         if !self.loading_draft {
@@ -1022,6 +1050,8 @@ impl ViewModel {
         {
             self.forget_run();
         }
+        let ends = r.state == RunState::Ended
+            && (self.run.state != RunState::Ended || self.run.answer_pending);
         self.run = RunView {
             state: r.state,
             now: r.now,
@@ -1041,6 +1071,9 @@ impl ViewModel {
             },
         };
         self.records_available = r.records;
+        if ends {
+            self.fit_plots_at_end();
+        }
         self.fetch_trace();
         self.refresh_inspections();
     }
@@ -1120,6 +1153,28 @@ impl ViewModel {
         });
     }
 
+    /// "Fit": the plots' window is the whole of what the run has produced, following it again.
+    pub fn fit_plots(&mut self) {
+        let first = self
+            .series
+            .list()
+            .iter()
+            .filter(|x| self.plots.shown(x))
+            .filter_map(|x| x.oldest())
+            .min()
+            .unwrap_or(0);
+        let now = self.run.now.map_or(0, |a| a.tick);
+        self.plots.viewport.fit(first, now);
+    }
+
+    /// A run that ends while the plots follow it shows the whole run, not the last window of it
+    /// (RFC 014 rule 7: the window follows the run until a person releases it).
+    fn fit_plots_at_end(&mut self) {
+        if self.plots.viewport.follow {
+            self.fit_plots();
+        }
+    }
+
     fn progress(&mut self, p: &Progress) {
         if p.records < self.run.records || p.handled < self.run.handled {
             if self.rewound_to.is_some() {
@@ -1137,11 +1192,15 @@ impl ViewModel {
         } else if p.state != RunState::Ended {
             self.run.answer_pending = false;
         }
+        let ends = p.state == RunState::Ended && self.run.state != RunState::Ended;
         self.run.state = p.state;
         self.run.now = Some(p.now);
         self.run.handled = p.handled;
         self.run.records = p.records;
         self.records_available = p.records;
+        if ends {
+            self.fit_plots_at_end();
+        }
         self.fetch_trace();
         self.refresh_inspections();
     }

@@ -6,6 +6,7 @@ use crate::shell::i18n_gen::i18n::*;
 use crate::shell::{SPEEDS, Shared, StepUnit, catalogue, lang_of};
 use florn_ui_model::ViewModel;
 use florn_ui_model::florn_control::{Residency, RunState, Unit};
+use florn_ui_model::goto;
 use leptos::prelude::*;
 
 #[component]
@@ -144,18 +145,39 @@ pub(super) fn Header(shared: Shared) -> impl IntoView {
     let s = shared.clone();
     let on_reset = move |_| s.update(|vm| vm.reset());
     let goto_ref = NodeRef::<leptos::html::Input>::new();
+    // What the field refuses, beside it: a count of ticks or a time with its unit is read here,
+    // against the scenario's tick, and a time that is not whole ticks goes no further.
+    let goto_problem = RwSignal::new(None::<goto::Problem>);
     let s = shared.clone();
     let on_goto = move |_| {
         let Some(input) = goto_ref.get() else { return };
-        if let Ok(t) = input.value().trim().parse::<u64>() {
-            s.update(|vm| {
-                if vm.run.state == RunState::Ready {
-                    vm.new_run(None);
-                }
-                // Backward asks first when interventions would be undone (RFC 009 rule 19).
-                vm.goto(t);
-            });
+        let tick = s
+            .read(|vm| vm.scenario.as_ref().map(|x| x.tick.clone()))
+            .flatten()
+            .unwrap_or_default();
+        match goto::target_ticks(&input.value(), &tick) {
+            Ok(t) => {
+                goto_problem.set(None);
+                s.update(|vm| {
+                    if vm.run.state == RunState::Ready {
+                        vm.new_run(None);
+                    }
+                    // Backward asks first when interventions would be undone (RFC 009 rule 19).
+                    vm.goto(t);
+                });
+            }
+            // Nothing written: nothing to say.
+            Err(goto::Problem::Empty) => goto_problem.set(None),
+            Err(p) => goto_problem.set(Some(p)),
         }
+    };
+    let goto_text = move || match goto_problem.get() {
+        None => String::new(),
+        Some(goto::Problem::Empty) => String::new(),
+        Some(goto::Problem::NotATime) => t_string!(i18n, run.goto_not_time).to_string(),
+        Some(goto::Problem::NeedsUnit) => t_string!(i18n, run.goto_needs_unit).to_string(),
+        Some(goto::Problem::NotWholeTicks) => t_string!(i18n, run.goto_not_whole).to_string(),
+        Some(goto::Problem::OutOfRange) => t_string!(i18n, run.goto_range).to_string(),
     };
     let s = shared.clone();
     let on_residency = move |ev: web_sys::Event| {
@@ -205,8 +227,9 @@ pub(super) fn Header(shared: Shared) -> impl IntoView {
                     </label>
                     <button type="button" id="reset" on:click=on_reset disabled=move || matches!(can_run().as_str(), "no-scenario" | "invalid")>{t!(i18n, run.reset)}</button>
                     <label>{t!(i18n, run.goto)}
-                        <input type="number" id="goto-tick" node_ref=goto_ref min="0" step="1"/>
+                        <input type="text" id="goto-tick" node_ref=goto_ref placeholder="1s" autocomplete="off" spellcheck="false" aria-describedby="goto-problem" aria-invalid=move || goto_problem.get().is_some().to_string() on:input=move |_| goto_problem.set(None)/>
                     </label>
+                    <span id="goto-problem" class="problems" role="alert">{goto_text}</span>
                     <button type="button" id="goto" on:click=on_goto disabled=move || matches!(can_run().as_str(), "no-scenario" | "invalid" | "running")>{t!(i18n, run.goto_button)}</button>
                     <label>{t!(i18n, run.residency)}
                         <select id="residency" on:change=on_residency>

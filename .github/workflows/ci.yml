@@ -138,6 +138,42 @@ jobs:
           path: ci/browser/j1-records
           if-no-files-found: ignore
 
+  # The bundle a person downloads (PR-56b): built by the script the release runs, unpacked, and served by
+  # the `serve.py` that is in it, with the oldest Python the guide names and the newest. Ubuntu 22.04 has
+  # Python 3.8 among the versions setup-python installs.
+  bundle:
+    name: bundle (built as the release builds it, served by Python 3.8 and the newest)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup target add wasm32-unknown-unknown
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-bundle-${{ hashFiles('**/Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml') }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-cli-0.2.126-ubuntu-22.04
+      - name: wasm-bindgen (the shell's bindings; the version the crate pins)
+        run: command -v wasm-bindgen && wasm-bindgen --version | grep -q "0.2.126" || cargo install --locked wasm-bindgen-cli --version 0.2.126
+      - name: The bundle, as the release builds it
+        run: ci/bundle.sh ci
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.8"
+      - name: The bundle served by Python 3.8
+        run: python -I ci/check-bundle.py florn-app-ci.tar.gz
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: The bundle served by the newest Python
+        run: python -I ci/check-bundle.py florn-app-ci.tar.gz
+
   fuzz:
     name: fuzz (RFC 006 rule 7; weekly, on dispatch, and on a tag)
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/')

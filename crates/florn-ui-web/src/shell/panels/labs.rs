@@ -161,7 +161,7 @@ pub(super) fn Actors(shared: Shared) -> impl IntoView {
             <h2 id="actors-title">{t!(i18n, actors.title)}</h2>
             <p class="help">{t!(i18n, actors.help)}</p>
             <ol class="list" id="actors" on:keydown=roving>
-                <For each=move || nodes().into_iter().enumerate() key=|(_, n)| (n.0, n.2, n.3, n.4) children=move |(i, (id, name, faulted, down, selected))| {
+                <For each=move || nodes().into_iter().enumerate() key=|(_, n)| (n.0, n.1.clone(), n.2, n.3, n.4) children=move |(i, (id, name, faulted, down, selected))| {
                     let status = if faulted { t_string!(i18n, actors.faulted).to_string() } else if down { t_string!(i18n, actors.down).to_string() } else { String::new() };
                     view! {
                         <li><button type="button" class="actor" data-actor=id.to_string() tabindex=tabindex(focused, i) aria-pressed=selected.to_string() on:focus=move |_| focused.set(i) on:click=move |_| sv.with_value(|s| s.select(Selection::Actor(id)))>

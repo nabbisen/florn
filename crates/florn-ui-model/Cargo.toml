@@ -11,3 +11,7 @@ publish.workspace = true
 
 [dependencies]
 florn-control = { workspace = true }
+
+[dev-dependencies]
+# The test of `goto` compares its conversion with the core's.
+florn-model = { workspace = true }

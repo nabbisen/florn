@@ -37,9 +37,9 @@ All downloads are on the release page: <https://github.com/nabbisen/florn/releas
    The server answers only on your own computer. If the port is taken, add `--port 8766` (or another number) and use that number in the next step.
 4. Open <http://127.0.0.1:8765/> in Chrome, Edge, Firefox or Safari. The page shows the florn header and, under **Learning labs** at the left, a list of scenarios. The status line at the top right ends with "cross-origin isolated: yes".
 5. In the list, choose **Motor control: a PID loop holds a speed**. (The list scrolls; the motor lab is the third.) A picture of a circuit appears: a voltage source, a motor, two constants and a controller called `pid`. Read the story shown for the lab: it says what to watch.
-6. Open the **Speed** menu in the bar at the top and choose **as fast as possible**. (The page starts at a slow pace made for the network labs; at that pace the motor lab would take weeks.) Then press **Run**. The status line says "ended" a moment later.
-7. Press **Fit**, above the plot at the lower right. The plot shows the motor's speed: it rises, overshoots a little above 100, and settles at 100 rad/s, the speed the controller was asked for. At one second a load is added, and the speed dips a little and recovers.
-8. Change the speed the controller is asked for. Press **Reset**; type `1000000000` in the **Go to tick** box and press **Go to…**: the run stops at one second. Choose `sp` (the set point) in the **Actors** list at the left, type `150rad/s` in the box of the panel at the right (scroll the panel if you need to), press **Set**, press **Run**, and then **Fit**. The speed climbs from 100 to 150. Use **日本語** at the top to switch the language at any time.
+6. Press **Run**. The lab opens as fast as possible, so the status line says "ended" a moment later.
+7. The plot at the lower right shows the whole run: the motor's speed rises, overshoots a little above 100, and settles at 100 rad/s, the speed the controller was asked for. At one second a load is added, and the speed dips a little and recovers.
+8. Change the speed the controller is asked for. Press **Reset**; type `1s` in the **Go to a tick or a time** box and press **Go to…**: the run stops at one second. (A number alone is a count of ticks; a time takes its unit: `250ms`, `1.9s`.) Choose `sp` (the set point) in the **Actors** list at the left, type `150rad/s` in the box of the panel at the right (scroll the panel if you need to), press **Set**, and press **Run**. The speed climbs from 100 to 150. Use **日本語** at the top to switch the language at any time.
 9. When you are done, press Ctrl+C in the terminal.
 
 The other labs work the same way: **OSPF: a ring with a chord** and **BGP: a path chosen by policy** show routers learning routes and what happens when a link goes down. After your first visit the application also starts without a network connection and says "Available offline". The [learning lab](./lab.md) chapter walks through a lab in order, and [The browser interface](./interface.md) describes every part of the screen.
@@ -101,8 +101,8 @@ To build the browser application from a checkout of the repository, and to run t
 
 - **The page does not load, or says it cannot start.** Check that the terminal running `serve.py` is still open, and that the address has the port the server printed.
 - **"Address already in use".** Another program has port 8765: start with `python3 serve.py --port 8766` and open that port.
-- **Nothing seems to happen after Run.** The Speed menu is on a slow pace: choose **as fast as possible**.
-- **The plot is empty, or shows only a sliver, after a run.** Press **Fit** above it.
+- **Nothing seems to happen after Run.** Look at the **Speed** menu: a slow pace is for watching, and **as fast as possible** is for getting to the end.
+- **The plot shows only part of the run.** You moved or zoomed it. Press **Fit** above it for the whole run.
 - **A file on the release page does not open.** The release notes list the SHA-256 of every asset; compare with `sha256sum <file>` (Linux), `shasum -a 256 <file>` (Mac) or `certutil -hashfile <file> SHA256` (Windows).
 
 ## See also

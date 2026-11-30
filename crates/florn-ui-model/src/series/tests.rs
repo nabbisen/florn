@@ -718,3 +718,80 @@ fn a_source_intervention_names_the_actor_and_the_field_the_workspace_lists() {
     assert_eq!(vm.settable_field(1), None);
     assert!(!vm.set_source(1, "1V"));
 }
+
+#[test]
+fn a_scenario_a_person_opens_carries_its_domains_pace_once() {
+    // A circuit's tick is a nanosecond: it opens as fast as possible. A network's keeps the page's.
+    let mut circuit = scenario();
+    circuit.sha256 = "c".into();
+    let mut net = scenario();
+    net.domains = vec!["core".into(), "network".into()];
+    net.sha256 = "n".into();
+    let mut vm = crate::ViewModel::new();
+    vm.open_scenario(Vec::new());
+    // The Host answers with no scenario while it loads one: that does not end the opening.
+    vm.apply(&Message::Answer(Answer::Scenario(None)));
+    assert_eq!(vm.take_opened_pace(), None);
+    vm.apply(&Message::Answer(Answer::Scenario(Some(circuit.clone()))));
+    assert_eq!(vm.take_opened_pace(), Some(0));
+    assert_eq!(vm.take_opened_pace(), None, "once");
+    // With a scenario loaded, an answer that still describes it is not the one awaited.
+    vm.open_scenario(Vec::new());
+    vm.apply(&Message::Answer(Answer::Scenario(Some(circuit.clone()))));
+    assert_eq!(vm.take_opened_pace(), None);
+    vm.apply(&Message::Answer(Answer::Scenario(Some(net.clone()))));
+    assert_eq!(vm.take_opened_pace(), Some(1_000));
+    // A scenario that arrives without a person opening it (the draft loaded, the Host's own
+    // answer to a query) asks for nothing: the pace stays what the person chose.
+    vm.apply(&Message::Answer(Answer::Scenario(Some(circuit))));
+    assert_eq!(vm.take_opened_pace(), None);
+}
+
+#[test]
+fn a_run_that_ends_while_the_plots_follow_it_shows_the_whole_run() {
+    use florn_control::message::{Progress, RunState};
+    let mut vm = crate::ViewModel::new();
+    vm.apply(&Message::Answer(Answer::Scenario(Some(scenario()))));
+    vm.display(&[
+        florn_control::display::Record::Sample {
+            index: 0,
+            actor: 1,
+            value: 1.0,
+            tick: 0,
+        },
+        florn_control::display::Record::Sample {
+            index: 0,
+            actor: 1,
+            value: 2.0,
+            tick: 3_000_000_000,
+        },
+        florn_control::display::Record::Instant {
+            tick: 3_000_000_000,
+        },
+    ]);
+    let at = |tick| At { tick, microstep: 0 };
+    let progress = |state, tick| {
+        Message::Progress(Progress {
+            state,
+            now: at(tick),
+            handled: 10,
+            records: 10,
+        })
+    };
+    vm.apply(&progress(RunState::Running, 3_000_000_000));
+    let window = vm.plots.viewport;
+    assert!(window.follow && window.from > 0 && window.to() == 3_000_000_000);
+    assert!(window.span < 3_000_000_000, "a window of the last part");
+    vm.apply(&progress(RunState::Ended, 3_000_000_000));
+    let v = vm.plots.viewport;
+    assert!(v.follow, "still following");
+    assert_eq!((v.from, v.to()), (0, 3_000_000_000), "the whole run");
+    // A person who released the window keeps theirs.
+    let mut vm = crate::ViewModel::new();
+    vm.apply(&Message::Answer(Answer::Scenario(Some(scenario()))));
+    vm.plots.viewport.pan_by(10.0);
+    let kept = vm.plots.viewport;
+    vm.apply(&progress(RunState::Running, 3_000_000_000));
+    vm.apply(&progress(RunState::Ended, 3_000_000_000));
+    assert_eq!(vm.plots.viewport, kept);
+}

@@ -208,20 +208,7 @@ pub(super) fn Plots(shared: Shared) -> impl IntoView {
         })
     };
     let fit = move |_| {
-        sv.with_value(|s| {
-            s.update(|vm| {
-                let first = vm
-                    .series
-                    .list()
-                    .iter()
-                    .filter(|x| vm.plots.shown(x))
-                    .filter_map(|x| x.oldest())
-                    .min()
-                    .unwrap_or(0);
-                let now = vm.run.now.map_or(0, |a| a.tick);
-                vm.plots.viewport.fit(first, now);
-            })
-        });
+        sv.with_value(|s| s.update(|vm| vm.fit_plots()));
     };
     let follow = move |_| {
         sv.with_value(|s| {

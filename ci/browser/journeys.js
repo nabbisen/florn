@@ -1340,20 +1340,36 @@ for (const name of browsers) {
   try {
     const { page, errors } = await openApp(fresh);
     let s;
+    // A lab opens at its own pace (PR-56b): a network lab at the page's 1,000 ticks a second, the
+    // motor lab, whose tick is a nanosecond, as fast as possible, with no choice made by a person.
+    await openLab(page, "ospf-lab");
+    check((await page.inputValue("#speed")) === "1000", `${name}: J7 a network lab opens at 1,000 ticks a second`, { speed: await page.inputValue("#speed") });
     await page.click('button.lab[data-lab="motor-lab"]');
     await until(page, (x) => x.state === "ready" && x.nodes === 5, 30000, "motor-lab ready");
+    check((await page.inputValue("#speed")) === "0", `${name}: J7 the motor lab opens as fast as possible`, { speed: await page.inputValue("#speed") });
+    // The actors list is the new lab's, not the one opened before it (a list that kept the old names
+    // under the same identities would leave the learner unable to find the set point).
+    const actorNames = await page.$$eval("#actors .actor .name", (els) => els.map((e) => e.textContent));
+    check(actorNames.includes("sp") && actorNames.includes("pid") && actorNames.length === 5, `${name}: J7 the actors list is the motor lab's after a network lab`, { actorNames });
     await page.waitForSelector("#plots", { state: "visible", timeout: 10000 });
     const title = (await page.textContent("#lab-title")) || "";
     check(/Motor control/.test(title) && /PID/.test((await page.textContent("#lab-story")) || ""), `${name}: J7 the lab opens with its story`, { title });
-    // "Go to" runs to the tick at the speed chosen: as fast as possible, so that it is quick.
-    await page.selectOption("#speed", "0");
-    const goTo = async (tick) => {
-      await page.fill("#goto-tick", String(tick));
+    // "Go to" runs to the tick at the pace the lab opened with. It takes a number of ticks or a time
+    // with its unit; a time that is not whole ticks is refused at the field and nothing moves.
+    const goTo = async (text, tick) => {
+      await page.fill("#goto-tick", String(text));
       await page.click("#goto");
-      return until(page, (x) => x.instant >= tick - 1000000 && x.state !== "running", 120000, `at ${tick}`);
+      return until(page, (x) => x.instant >= tick - 1000000 && x.state !== "running", 120000, `at ${text}`);
     };
+    await page.fill("#goto-tick", "1.5ns");
+    await page.click("#goto");
+    const refused = ((await page.textContent("#goto-problem")) || "").trim();
+    check(refused.length > 0 && (await state(page)).state === "ready", `${name}: J7 a time that is not whole ticks is refused at the field`, { refused });
+    await page.fill("#goto-tick", "1.5");
+    await page.click("#goto");
+    check(/unit|単位/.test(((await page.textContent("#goto-problem")) || "")), `${name}: J7 a time without a unit is refused and says so`, {});
     const speedNow = async () => (await state(page)).plots.rows.find((r) => r.label === "m1.speed").value;
-    await goTo(900000000);
+    await goTo(900000000, 900000000);
     const settled = await speedNow();
     check(Math.abs(settled - 100) < 3, `${name}: J7 the speed has settled on the set point before the load step`, { settled });
     // The controller's series is off until asked for; its samples are steps held to the next.
@@ -1361,7 +1377,7 @@ for (const name of browsers) {
     await sleep(300);
     const before = (await state(page)).plots.rows.find((r) => r.label === "pid.output");
     check(before && before.value > 0.3 && before.value < 0.6, `${name}: J7 the controller's output is plotted beside the speed`, { before });
-    await goTo(1900000000);
+    await goTo("1.9s", 1900000000);
     const recovered = await speedNow();
     const after = (await state(page)).plots.rows.find((r) => r.label === "pid.output");
     check(Math.abs(recovered - 100) < 3 && after.value > before.value + 0.005, `${name}: J7 after the load step at 1 s the controller drives harder and the speed is back`, { recovered, before: before.value, after: after.value });
@@ -1371,11 +1387,12 @@ for (const name of browsers) {
     await page.fill("#source-value", "150rad/s");
     await page.click("#source-set");
     s = await until(page, (x) => x.interventions === 1, 10000, "the intervention is listed");
-    await page.selectOption("#speed", "0");
     await page.click("#run");
     s = await until(page, (x) => x.state === "ended", 120000, "motor-lab ended");
     await sleep(500);
     s = await settledState(page);
+    // The run ended while the plots followed it: the window is the whole run, not its last instant.
+    check(s.plots.follow && s.plots.from <= 1000000 && s.plots.from + s.plots.span >= 3000000000 && s.plots.span >= 2990000000, `${name}: J7 a run that ends shows the whole run in the plots (from its first sample, as Fit does)`, { follow: s.plots.follow, from: s.plots.from, span: s.plots.span });
     const final = await speedNow();
     check(s.applied === 1 && Math.abs(final - 150) < 4.5, `${name}: J7 the intervention is applied at an instant and the speed follows the new set point`, { applied: s.applied, final });
     // Export with the payloads, previewed first: the preview says the payload bytes are in.

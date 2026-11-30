@@ -235,10 +235,19 @@ pub fn shell_reply(bytes: &[u8]) {
                 }
             });
         }
+        // A scenario a person opened comes with a pace: its domains', or the one its lab names.
+        let mut opened = None;
         if let Ok(mut vm) = s.vm.try_borrow_mut() {
             vm.apply(&env.message);
+            if let Some(pace) = vm.take_opened_pace() {
+                let name = vm.scenario.as_ref().map(|x| x.name.clone());
+                opened = Some(lab_pace(&s.labs.get_untracked(), name.as_deref()).unwrap_or(pace));
+            }
         }
         s.flush();
+        if let Some(pace) = opened {
+            s.set_speed(pace);
+        }
         // A file the Host built goes to the person now, and to origin storage (RFC 009 rule
         // 16); a branch's parent record goes to storage only (rule 11).
         let exported =
@@ -297,6 +306,17 @@ pub fn shell_file(kind: &str, bytes: &[u8]) {
         }),
         _ => {}
     });
+}
+
+/// The pace a lab names for itself (`lab.<name>.speed` of the catalogue: ticks per second, 0 for
+/// as fast as possible), when the scenario opened is one of the bundled labs and its entry has one.
+fn lab_pace(labs: &[Lab], scenario: Option<&str>) -> Option<u64> {
+    let name = scenario?;
+    labs.iter().find(|l| l.name == name)?;
+    catalogue::lab_text(Lang::En, name, "speed")?
+        .trim()
+        .parse()
+        .ok()
 }
 
 /// The bundled labs, by name, one per line.

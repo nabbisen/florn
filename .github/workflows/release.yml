@@ -47,18 +47,8 @@ jobs:
         run: rustup target add wasm32-unknown-unknown
       - name: wasm-bindgen (the shell's bindings; the version the crate pins)
         run: cargo install --locked wasm-bindgen-cli --version 0.2.126
-      - name: Build the worker module and the shell, and bundle the application with the scenarios
-        run: |
-          ci/build-shell.sh
-          mkdir -p bundle/florn-app-${GITHUB_REF_NAME}
-          cp -r crates/florn-ui-web/www/. bundle/florn-app-${GITHUB_REF_NAME}/
-          cp ci/serve.py bundle/florn-app-${GITHUB_REF_NAME}/serve.py
-          mkdir -p bundle/florn-app-${GITHUB_REF_NAME}/scenarios
-          cp scenarios/*.toml bundle/florn-app-${GITHUB_REF_NAME}/scenarios/
-          cp -r scenarios/modules bundle/florn-app-${GITHUB_REF_NAME}/scenarios/
-          (cd bundle/florn-app-${GITHUB_REF_NAME} && find . -type f | sort | xargs sha256sum) > bundle/florn-app-${GITHUB_REF_NAME}.files.sha256
-          tar -C bundle -czf florn-app-${GITHUB_REF_NAME}.tar.gz florn-app-${GITHUB_REF_NAME}
-          cp bundle/florn-app-${GITHUB_REF_NAME}.files.sha256 .
+      - name: Build the worker module and the shell, and bundle the application with the scenarios (ci/bundle.sh, which the CI job that checks the bundle runs as well)
+        run: ci/bundle.sh "${GITHUB_REF_NAME}"
       - uses: actions/upload-artifact@v4
         with:
           name: app

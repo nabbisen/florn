@@ -88,8 +88,22 @@ fn both_catalogues_cover_every_code_and_enumeration_exactly() {
     assert!(labs.iter().any(|k| k == "lab.ospf-lab.story"));
     for k in &labs {
         assert!(
-            k.ends_with(".title") || k.ends_with(".story") || k.ends_with(".try"),
-            "{k}: a lab key is a title, a story or a try"
+            k.ends_with(".title")
+                || k.ends_with(".story")
+                || k.ends_with(".try")
+                || k.ends_with(".speed"),
+            "{k}: a lab key is a title, a story, a try or the speed it opens at"
+        );
+    }
+    // A lab's opening speed is a number, not a sentence: the same in both, one the Speed menu offers
+    // (`shell::SPEEDS`; 0 is as fast as possible).
+    for k in labs.iter().filter(|k| k.ends_with(".speed")) {
+        let value = |c: &[(String, String)]| c.iter().find(|(x, _)| x == k).map(|(_, v)| v.clone());
+        assert_eq!(value(&en), value(&ja), "{k}: the same speed in both");
+        let n: u64 = value(&en).unwrap().trim().parse().expect("a number");
+        assert!(
+            [100, 1_000, 10_000, 100_000, 0].contains(&n),
+            "{k}: a speed of the menu"
         );
     }
     let mut all = expected.clone();

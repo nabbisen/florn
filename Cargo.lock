@@ -1014,6 +1014,7 @@ name = "florn-ui-model"
 version = "0.4.0"
 dependencies = [
  "florn-control",
+ "florn-model",
 ]
 
 [[package]]
