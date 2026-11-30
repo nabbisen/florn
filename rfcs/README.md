@@ -41,11 +41,7 @@ _None at present._
 
 ### Accepted
 
-| ID | Title | Accepted | Implemented by |
-|----|-------|----------|----------------|
-| 012 | [Circuit domain: nets, signals, the plant in the Host, device models and sampled controllers, the `florn:circuit` contract, the time coupling](./accepted/012-circuit-domain.md) | 2026-10-31 | Phase 4, release 0.4.0; handoff package to be written |
-| 013 | [The circuit solver: modified nodal analysis, Newton iteration, transient integration, step control, and the tolerance of Tier 2](./accepted/013-circuit-solver.md) | 2026-10-31 | Phase 4, release 0.4.0 |
-| 014 | [Waveforms and the circuit workspace: the display path for sampled values, the plots panel, the schematic scene, the solver in the inspectors, the motor lab](./accepted/014-waveforms-and-circuit-workspace.md) | 2026-10-31 | Phase 4, release 0.4.0 |
+_None at present._
 
 ### Implemented
 
@@ -63,6 +59,9 @@ _None at present._
 | 009 | [Checkpoints, backward navigation, branching, actor swapping, and the application's depth](./done/009-checkpoints-navigation-branching.md) | 0.3.0 (accepted 2026-10-29) |
 | 010 | [Cost model version 2: florn's own metering pass](./done/010-cost-model-version-2.md) | 0.3.0 (accepted 2026-10-29) |
 | 011 | [The BGP subset and its learning lab](./done/011-bgp-subset.md) | 0.3.0 (accepted 2026-10-29) |
+| 012 | [Circuit domain: nets, signals, the plant in the Host, device models and sampled controllers, the `florn:circuit` contract, the time coupling](./done/012-circuit-domain.md) | 0.4.0 (accepted 2026-10-31) |
+| 013 | [The circuit solver: modified nodal analysis, Newton iteration, transient integration, step control, and the tolerance of Tier 2](./done/013-circuit-solver.md) | 0.4.0 (accepted 2026-10-31) |
+| 014 | [Waveforms and the circuit workspace: the display path for sampled values, the plots panel, the schematic scene, the solver in the inspectors, the motor lab](./done/014-waveforms-and-circuit-workspace.md) | 0.4.0 (accepted 2026-10-31) |
 
 ### Archive
 

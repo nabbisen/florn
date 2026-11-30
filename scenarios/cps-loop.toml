@@ -19,7 +19,7 @@ root = 1
 memory = "2MiB"
 
 [modules.networked_pid]
-sha256 = "bd83fc4c5316bffde459d26967eaee07f134249f136ea46df4ba8b1dc9546caf"
+sha256 = "4dcd84cef7c33df41a2a6628f861e783860bab74a35dc1160187060ab8ba1e4a"
 contract = "florn:cps/networked-controller@0.1.0"
 
 [[actors]]

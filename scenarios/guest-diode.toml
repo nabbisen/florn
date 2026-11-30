@@ -19,7 +19,7 @@ root = 1
 memory = "2MiB"
 
 [modules.guest_diode]
-sha256 = "98b87021d645f34f91fde5d87a7c8ac4c8bb4de53605b164ed1c4a8016c01744"
+sha256 = "2ba5b1c290cd703f75a012a7f8443d04170191010589949ae5742be432403011"
 contract = "florn:circuit/device@0.1.0"
 
 [[actors]]

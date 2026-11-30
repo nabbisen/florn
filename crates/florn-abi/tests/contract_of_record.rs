@@ -202,7 +202,7 @@ fn the_blocks_of_the_text_in_the_repository_are_found_by_the_same_reading() {
 /// `florn:cps` package of rule 22.
 #[test]
 fn circuit_wit_equals_rfc_012_blocks_one_and_two() {
-    let rfc = std::fs::read_to_string(root().join("rfcs/accepted/012-circuit-domain.md")).unwrap();
+    let rfc = std::fs::read_to_string(root().join("rfcs/done/012-circuit-domain.md")).unwrap();
     let file =
         std::fs::read_to_string(root().join("contracts/florn-circuit/wit/circuit.wit")).unwrap();
     assert_eq!(
@@ -263,7 +263,7 @@ fn circuit_wit_parses_as_package_florn_circuit_with_both_worlds() {
 /// file that kept the old name would not parse.
 #[test]
 fn the_device_block_names_its_interface_device_model_and_the_old_form_does_not_parse() {
-    let rfc = std::fs::read_to_string(root().join("rfcs/accepted/012-circuit-domain.md")).unwrap();
+    let rfc = std::fs::read_to_string(root().join("rfcs/done/012-circuit-domain.md")).unwrap();
     let both = record_of(&rfc, &[0, 1]);
     assert!(both.contains("interface device-model {"));
     assert!(both.contains("export device-model;"));
@@ -292,7 +292,7 @@ fn the_device_block_names_its_interface_device_model_and_the_old_form_does_not_p
 /// `florn:cps@0.1.0` (RFC 002 rule 19).
 #[test]
 fn cps_wit_equals_rfc_012_block_three() {
-    let rfc = std::fs::read_to_string(root().join("rfcs/accepted/012-circuit-domain.md")).unwrap();
+    let rfc = std::fs::read_to_string(root().join("rfcs/done/012-circuit-domain.md")).unwrap();
     let file = std::fs::read_to_string(root().join("contracts/florn-cps/wit/cps.wit")).unwrap();
     assert_eq!(
         same_as_record(&rfc, &[2], &file),

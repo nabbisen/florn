@@ -19,7 +19,7 @@ root = 1
 memory = "2MiB"
 
 [modules.pid]
-sha256 = "a745242a1b4984fe5d1908ffee474764a55214b940e1cf8fa085f5eb77c5643a"
+sha256 = "40f8dedf329d2bf42986f151185e4ce13781da8164b16877d45b13cd6869cd42"
 contract = "florn:circuit/controller@0.1.0"
 
 [[actors]]

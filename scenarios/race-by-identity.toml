@@ -19,11 +19,11 @@ root = 99
 memory = "2MiB"
 
 [modules.pinger]
-sha256 = "43621c3d71b8a83077b83dc0d15fd2f003f23e51080eb4b19df3a113122cde5e"
+sha256 = "d358c5781a35598551cc424553e62adc6af00e4413e4ff70cef3f847836cf448"
 contract = "florn:core/guest@0.1.0"
 
 [modules.echo]
-sha256 = "2e67a71dac293e96f0553f175e0c195ff1dc55bc394bff04f9b0943070d5e4ab"
+sha256 = "bd8c9ac1fd02ca203a836fbafd3e4b5da7c750fbf81a3eaf76ab7f3dcbbd6ce9"
 contract = "florn:core/guest@0.1.0"
 
 [[actors]]

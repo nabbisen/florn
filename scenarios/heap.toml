@@ -19,7 +19,7 @@ root = 1
 memory = "4MiB"
 
 [modules.heap]
-sha256 = "8db7b36d9da1023f7a866ebe2a0326998f38e9dbe75633ebedafd3d55134d40b"
+sha256 = "dc9a68877647a7baebd752b9c134f4b2d9223a14e74183bea8810aa0a0f92609"
 contract = "florn:core/guest@0.1.0"
 
 [[actors]]

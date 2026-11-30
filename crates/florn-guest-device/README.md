@@ -6,6 +6,6 @@ The guest SDK for the device world of RFC 012 rule 19 (`florn:circuit@0.1.0`, wo
 
 ```toml
 [dependencies]
-florn-guest = "0.3.1"
-florn-guest-device = "0.3.1"
+florn-guest = "0.4.0"
+florn-guest-device = "0.4.0"
 ```

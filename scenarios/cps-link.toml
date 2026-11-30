@@ -19,11 +19,11 @@ root = 1
 memory = "2MiB"
 
 [modules.networked_pid]
-sha256 = "bd83fc4c5316bffde459d26967eaee07f134249f136ea46df4ba8b1dc9546caf"
+sha256 = "4dcd84cef7c33df41a2a6628f861e783860bab74a35dc1160187060ab8ba1e4a"
 contract = "florn:cps/networked-controller@0.1.0"
 
 [modules.set_point_source]
-sha256 = "821b432b5fe485cd0fadb1ac7819ca47f68ba1006446b525c03f98f97e18cea6"
+sha256 = "e4c6a1bdb93c16169af0a7a53db5723f3f049bb211287da7c08dd1be2b984bd2"
 contract = "florn:network/router@0.1.0"
 
 [[actors]]

@@ -19,11 +19,11 @@ root = 1
 memory = "2MiB"
 
 [modules.hostile_loop]
-sha256 = "2907cda908c8fd9df8833d6360d8bc77acbc55ba47b0ee3c06518e14bdb1dda2"
+sha256 = "fa3a9cbcbfb43cc46dd88f2fbca1049a557de4d233db4f5b4155c77d1610f856"
 contract = "florn:core/guest@0.1.0"
 
 [modules.echo]
-sha256 = "2e67a71dac293e96f0553f175e0c195ff1dc55bc394bff04f9b0943070d5e4ab"
+sha256 = "bd8c9ac1fd02ca203a836fbafd3e4b5da7c750fbf81a3eaf76ab7f3dcbbd6ce9"
 contract = "florn:core/guest@0.1.0"
 
 [[actors]]

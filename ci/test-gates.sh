@@ -196,7 +196,11 @@ fresh
 sed -i '0,/^\*\*Status\.\*\* Implemented/s//**Status.** Proposed/' "$scratch"/t/rfcs/done/001-*.md
 expect fail "a done RFC whose status says Proposed fails" "$scratch/t/ci/check-rfc-invariants.sh"
 fresh
-f=$(ls "$scratch"/t/rfcs/accepted/*.md | head -1)
+# accepted/ is empty between phases: the controls make an accepted RFC of a done one.
+mkdir -p "$scratch/t/rfcs/accepted"
+f="$scratch/t/rfcs/accepted/011-bgp-subset.md"
+sed '0,/^\*\*Status\.\*\* Implemented/s//**Status.** Accepted/' "$scratch/t/rfcs/done/011-bgp-subset.md" >"$f"
+expect pass "an accepted RFC whose status says Accepted passes" "$scratch/t/ci/check-rfc-invariants.sh"
 sed -i '0,/^\*\*Status\.\*\* Accepted/s//**Status.** Implemented/' "$f"
 expect fail "an accepted RFC whose status says Implemented fails" "$scratch/t/ci/check-rfc-invariants.sh"
 fresh
