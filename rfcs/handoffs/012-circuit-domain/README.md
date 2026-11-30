@@ -36,13 +36,20 @@ Milestone M3 is complete (PR-44 to PR-48): Phase 4's exit criterion is met. **M4
 
 Milestone M5 is complete (PR-52 to PR-54). **PR-55 is done** (`dd01340` to `1e13cde`, 2026-11-29 to 2026-11-30): the offline start of an application visited once, the fuzz seeds, the contract-section defect of 0.1.0 to 0.3.1 fixed by three bounds, the RFC amendments, the compatibility page and the draft release notes. All eight fuzz targets ran clean on the fix.
 
-**Next: PR-56, release 0.4.0** (the last unit of Phase 4). Read its row in `task-breakdown-pr-plan.md`, the release checklist of `ROADMAP.md` and section C of `acceptance-qa-checklist.md` first. On the release commit:
-1. **The versions** are `0.4.0` in every crate and in `docs/src/module-authors.md`. The CHANGELOG's `[Unreleased]` becomes `[0.4.0]`.
-2. **RFC 012, 013 and 014 move to `rfcs/done/`**, with the release in their status line and the index updated (`ci/check-rfc-index.sh`, `ci/check-rfc-invariants.sh`).
-3. **The release notes are final:** the date, the five-column table from the release commit's run, the assets and their hashes, and the open steps of the security review answered (`cargo deny` and `cargo audit` on the release commit, `SHA256SUMS`).
-   - **Word the contract-section fix neutrally** until the library's maintainers have fixed it: "admission bounds a contract section's size, depth and structure before decoding it". Leave out what its structure is.
-4. **A dispatched run on the release commit**, with the fuzz job, green.
-5. **Stop before the tag.** The owner approves the tag and publishes the nineteen crates (RFC 006 rule 5; the architect reviews the release first).
+**PR-56 is done up to the tag** (`587a9eb`, `6727bbc`, 2026-11-30): the release candidate, green on a push run and a dispatched run with the fuzz job. The architect's release review found it ready, but the new user's guides are not kind enough yet, and **the owner decided to fix them before the tag**.
+
+**Next: PR-56a, the new user's way in.** One documentation and packaging unit, then the tag. Write for a person who has never seen florn, uses no Rust, and may read only Japanese. Plain words; no RFC rule numbers in the steps (a "see also" line at the end may name them).
+1. **A "Getting started" chapter** (`docs/src/getting-started.md`, and `docs/src/ja/getting-started.md`), first in the book's "Using florn" and linked first from `introduction.md` and the README. It gives three paths, each a short numbered list with the exact commands and what the reader should see:
+   - **Try the learning lab in your browser** (no Rust, no Node): download `florn-app-0.4.0.tar.gz` from the release page, unpack it, run `python3 serve.py` inside it, open `http://127.0.0.1:8765/`, choose "Motor control: a PID loop holds a speed" (or the OSPF lab). On Windows the command is `py serve.py`.
+   - **Run a scenario from the command line** (no Rust): download the runner for your system from the release page (name each file and its system), make it executable where needed, and run a scenario from the unpacked app bundle's `scenarios/`: `./florn-0.4.0-<target> run scenarios/motor-loop.toml --modules scenarios/modules`. Say what the `chain` line means.
+   - **Build from source / write your own guest**: the existing commands (`cargo install florn`, `rustup target add wasm32-unknown-unknown` only for writing guests, the module author's chapter).
+2. **`serve.py` in the app bundle** (the release workflow copies it in), Python 3's standard library only. It serves the bundle's folder on `127.0.0.1` only (never every interface), port 8765, or `--port`. It sends exactly the headers of `ci/browser/serve.js` (`HEADERS`: COOP, COEP and the content security policy) and the same media types, and prints the address to open. Add a test or control that the two servers' headers are the same, so that they cannot drift. Ctrl+C stops it.
+3. **The README's quick start** leads with the two download paths and keeps `cargo install` for Rust users. It no longer runs a scenario file that only a checkout has.
+4. **`interface.md` and `ja/interface.md` refreshed for 0.4.0**: the opening says 0.4, the labs include `motor-lab`, the schematic, plots and inspectors are in the table, and "Running it" points to Getting started for users and keeps the build commands for contributors. RFC references move out of the sentences, into a closing line.
+5. **The release notes** link Getting started under "Getting it".
+6. Check the bundle by hand once: build it as the release workflow does, unpack it in a scratch folder, run `python3 serve.py`, and open the lab in a browser. The journeys stay as they are.
+
+Then the architect reviews PR-56a and the owner approves the tag. The release candidate's runs are repeated on the new commit, without a new fuzz run unless code changed.
 
 ## What Phase 4 delivers
 
