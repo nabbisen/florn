@@ -21,15 +21,28 @@ Release 0.4.0: circuits and control, the second domain. A controller written as 
 
 ## Quick start
 
+From the release page (<https://github.com/nabbisen/florn/releases/latest>), with no Rust and no build. Both ways start with `florn-app-0.4.0.tar.gz`, which holds the browser application and every shipped scenario.
+
+**In your browser**, with Python 3:
+
 ```sh
-rustup target add wasm32-unknown-unknown
-cargo install florn
-florn run scenarios/echo-pair.toml --modules scenarios/modules --seed 42
+tar -xzf florn-app-0.4.0.tar.gz
+cd florn-app-0.4.0
+python3 serve.py          # on Windows: py serve.py
 ```
 
-The `chain` line is the digest of the run; `scenarios/digests.toml` records what it must be. `cargo test -p florn-conformance` runs the whole kit. To write a guest of your own, start with the [module author's chapter](./docs/src/module-authors.md) and the SDK's template in [`crates/florn-guest`](./crates/florn-guest/README.md); to script runs, the [automation chapter](./docs/src/automation.md).
+Then open <http://127.0.0.1:8765/> and choose a learning lab: "Motor control: a PID loop holds a speed" is the circuit's, "OSPF: a ring with a chord" the network's. Choose "as fast as possible" in the Speed menu before you press Run.
 
-The browser application is the release's `florn-app-0.4.0.tar.gz`, served under the headers the [interface chapter](./docs/src/interface.md) names, or built from a checkout with `ci/build-shell.sh`; the [learning lab](./docs/src/lab.md) is the place to start. 日本語の手引きは[こちら](./docs/src/ja/interface.md)。
+**From a terminal**, with the runner for your system from the same page (`florn-0.4.0-x86_64-unknown-linux-gnu`, `florn-0.4.0-aarch64-unknown-linux-gnu` or `florn-0.4.0-aarch64-apple-darwin`; make it executable with `chmod +x`):
+
+```sh
+./florn-0.4.0-x86_64-unknown-linux-gnu run florn-app-0.4.0/scenarios/motor-loop.toml \
+    --modules florn-app-0.4.0/scenarios/modules --seed 1
+```
+
+The `chain` line it prints is the digest of the run: the same on every computer and in every browser, and `florn-app-0.4.0/scenarios/digests.toml` records what it must be. [Getting started](./docs/src/getting-started.md) (in English and [Japanese](./docs/src/ja/getting-started.md)) goes through both, step by step.
+
+**With Rust**, to install the runner (`cargo install florn`), to write a guest of your own (add `rustup target add wasm32-unknown-unknown`, then start with the [module author's chapter](./docs/src/module-authors.md) and the SDK's template in [`crates/florn-guest`](./crates/florn-guest)), or to build everything from a checkout: `cargo test -p florn-conformance` runs the whole kit, and `ci/build-shell.sh` builds the browser application (see the [interface chapter](./docs/src/interface.md)).
 
 ## Design notes
 
@@ -40,7 +53,7 @@ The browser application is the release's `florn-app-0.4.0.tar.gz`, served under 
 
 ## More
 
-- [The book](./docs/src/SUMMARY.md): module authors, automation, the browser interface and the learning lab (in English and Japanese), compatibility, the release notes, architecture, contributing
+- [The book](./docs/src/SUMMARY.md): getting started, module authors, automation, the browser interface and the learning lab (in English and Japanese), compatibility, the release notes, architecture, contributing
 - [Requirements specification](./docs/src/requirements.md) and [external design](./docs/src/external-design.md)
 - [RFCs](./rfcs/README.md) — start with [RFC 001, the determinism contract](./rfcs/done/001-determinism-contract.md)
 - [The conformance kit](./crates/florn-conformance/README.md) and the [shipped scenarios](./scenarios/README.md)

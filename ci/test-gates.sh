@@ -506,6 +506,77 @@ else
   echo "skip  the opener's test: node is not installed"
 fi
 
+# --- the application bundle's server and the test server (PR-56a) --------------------------------
+# ci/serve.py, which the release puts in the application bundle for a person to run, sends the headers and
+# the media types of ci/browser/serve.js, which the browser checks run against: a header that drifts in one
+# of them would pass the checks and break the application for a person.
+if command -v node >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+  servers_agree() {
+    py="$1"
+    js=$(node --input-type=module -e "const m = await import('$PWD/ci/browser/serve.js'); console.log(JSON.stringify({h: m.HEADERS, t: m.TYPES}))" |
+      python3 -I -c 'import json,sys; print(json.dumps(json.load(sys.stdin), sort_keys=True))') || return 1
+    pyv=$(python3 -B -I -c "
+import importlib.util, json, sys
+s = importlib.util.spec_from_file_location('serve', sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+print(json.dumps({'h': m.HEADERS, 't': m.TYPES}, sort_keys=True))" "$py") || return 1
+    [ "$js" = "$pyv" ]
+  }
+  expect pass "the bundle's server sends the headers and media types of the test server" servers_agree "$PWD/ci/serve.py"
+  mkdir -p "$scratch/serve"
+  sed 's/same-origin"/cross-origin"/' ci/serve.py >"$scratch/serve/serve.py"
+  expect fail "a bundle server whose isolation header differs fails" servers_agree "$scratch/serve/serve.py"
+  sed 's/"\.wasm": "application\/wasm"/".wasm": "application\/octet-stream"/' ci/serve.py >"$scratch/serve/serve.py"
+  expect fail "a bundle server whose media type for WebAssembly differs fails" servers_agree "$scratch/serve/serve.py"
+  # The running server: on this computer only, the headers on a page and on a missing file, a script and a
+  # WebAssembly file with their types, the folder it sits in and nothing above it.
+  live_server() {
+    dir="$1"
+    mkdir -p "$dir/site"
+    cp "$2" "$dir/site/serve.py"
+    printf '<!doctype html>x' >"$dir/site/index.html"
+    printf 'x' >"$dir/site/a.js"
+    printf '\0asm' >"$dir/site/a.wasm"
+    printf 'secret' >"$dir/secret.txt"
+    python3 -I "$dir/site/serve.py" --port 0 >"$dir/out" 2>&1 &
+    pid=$!
+    for _ in $(seq 1 50); do grep -q "http://" "$dir/out" 2>/dev/null && break; sleep 0.1; done
+    python3 -I - "$dir/out" <<'PY'
+import re, sys, urllib.request, urllib.error
+out = open(sys.argv[1]).read()
+m = re.search(r"http://127\.0\.0\.1:(\d+)/", out)
+assert m, out
+base = m.group(0)
+def get(path):
+    try:
+        r = urllib.request.urlopen(base + path)
+        return r.status, r.headers
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers
+st, h = get("")
+assert st == 200 and h["Content-Type"].startswith("text/html"), (st, h)
+assert h["Cross-Origin-Opener-Policy"] == "same-origin" and h["Cross-Origin-Embedder-Policy"] == "require-corp", h
+assert "wasm-unsafe-eval" in h["Content-Security-Policy"], h
+assert get("a.js")[1]["Content-Type"] == "text/javascript; charset=utf-8"
+assert get("a.wasm")[1]["Content-Type"] == "application/wasm"
+st, h = get("missing")
+assert st == 404 and h["Cross-Origin-Opener-Policy"] == "same-origin", (st, h)
+assert get("../secret.txt")[0] == 404 and get("%2e%2e/secret.txt")[0] == 404
+PY
+    rc=$?
+    kill "$pid" 2>/dev/null
+    wait "$pid" 2>/dev/null
+    return $rc
+  }
+  expect pass "the bundle's server serves its folder on 127.0.0.1 with the headers, the types and no way out" live_server "$scratch/live" "$PWD/ci/serve.py"
+  sed 's/"127\.0\.0\.1", args\.port/"0.0.0.0", args.port/' ci/serve.py >"$scratch/serve/serve.py"
+  # Listening on every interface still answers on 127.0.0.1, so the control reads the address the file binds.
+  bound_to_loopback() { grep -q '("127.0.0.1", args.port)' "$1" && ! grep -q '0\.0\.0\.0' "$1"; }
+  expect pass "the bundle's server binds the loopback address" bound_to_loopback "$PWD/ci/serve.py"
+  expect fail "a bundle server that binds every interface fails" bound_to_loopback "$scratch/serve/serve.py"
+else
+  echo "skip  the bundle server's controls: node or python3 is not installed"
+fi
+
 echo
 echo "$tested controls tested, $failed wrong"
 [ "$failed" -eq 0 ]

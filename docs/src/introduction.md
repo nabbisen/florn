@@ -8,6 +8,7 @@ This book is organised by reader.
 
 | Reader | Start with |
 |---|---|
+| Everyone new to florn | [Getting started](./getting-started.md): the learning labs in your browser, or a scenario from a terminal, with a download and nothing to build; 日本語は[はじめに](./ja/getting-started.md) |
 | Module authors | [For module authors](./module-authors.md): write a guest in Rust, admit it, run it |
 | Automation users | [For automation users](./automation.md): the runner, run records, digests, replay |
 | People at the application | [The browser interface](./interface.md) and [the learning lab](./lab.md); 日本語では[ブラウザーインターフェース](./ja/interface.md)と[学習ラボ](./ja/lab.md) |

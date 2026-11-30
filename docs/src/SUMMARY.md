@@ -4,6 +4,7 @@
 
 # Using florn
 
+- [Getting started](./getting-started.md)
 - [For module authors](./module-authors.md)
 - [For automation users](./automation.md)
 - [The browser interface](./interface.md)
@@ -17,6 +18,7 @@
 
 # 日本語
 
+- [はじめに](./ja/getting-started.md)
 - [ブラウザーインターフェース](./ja/interface.md)
 - [学習ラボ](./ja/lab.md)
 

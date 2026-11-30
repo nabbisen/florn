@@ -1,8 +1,12 @@
 # The browser interface
 
-The application of release 0.3 (RFC 005 section 8; the external design, section 3): one window, one scenario, one run at a time, in English or Japanese. The Host runs in a worker; the shell on the main thread shows what the view model holds and draws the scene on a canvas.
+The application of release 0.4: one window, one scenario, one run at a time, in English or Japanese. The Host runs in a worker; the shell on the main thread shows what the view model holds and draws the scene on a canvas. A scenario of the network shows its topology; a scenario of the circuit domain shows its schematic and the plots of its signals.
 
 ## Running it
+
+If you only want to use florn, read [Getting started](./getting-started.md): it needs a download, Python 3 and a browser, and nothing else. The application is a folder of files; `serve.py`, inside the folder, serves it on your own computer (127.0.0.1) and nowhere else. After one visit the application starts offline and says "Available offline".
+
+If you work on florn, build it from a checkout:
 
 ```sh
 cargo install --locked wasm-bindgen-cli --version 0.2.126   # once; the version the crate pins
@@ -10,20 +14,22 @@ ci/build-shell.sh
 cd ci/browser && npm ci && node serve.js
 ```
 
-Then open `http://127.0.0.1:8765/`. The server sets the isolation headers and the policy of RFC 005 rule 33; a host that cannot set them still serves the application, which then says in its status line that telemetry uses messages. After one visit the application starts offline and says "Available offline".
+and open `http://127.0.0.1:8765/`. The test server sets the same headers as `serve.py`. The headers make the page "cross-origin isolated", which lets the display share memory with the Host; a server that cannot set them still serves the application, which then says in its status line that telemetry uses messages, with the same content.
 
-Each release ships the built application as `florn-app-<version>.tar.gz`. Serve its contents, with the headers above, at a path that does not change between versions (for example `…/0.3.1/`); the application never updates itself in place, and the person chooses the version they open. The SHA-256 of every file of the bundle is in the release notes.
+Each release ships the built application as `florn-app-<version>.tar.gz`. To put it on a web server, serve its contents with the headers of `serve.py` at a path that does not change between versions (for example `…/0.4.0/`); the application never updates itself in place, and the person chooses the version they open. The SHA-256 of every file of the bundle is in the release notes.
 
 ## What is on the screen
 
 | Area | What it holds |
 |---|---|
 | Header | The scenario's name; Run, Pause, Step with its unit, Speed, Reset, Go to, Actors (all resident, or swapping beyond the capacity); the language; the status line: the run's state, the instant, the interventions, the transport notice, dropped records, the limiting factor (memory and swapping among them), the swapping counts, the measured draw time, the offline state, the version and origin |
-| Learning labs and files | The bundled scenarios, the OSPF lab first, each with a story of what to watch and the interventions to try; open and save a scenario, import a module, export a run record after a preview, replay a run record, load a checkpoint; what you opened, saved or imported, kept in this browser as a cache and listed with its size, each to reopen or export |
+| Learning labs and files | The bundled scenarios, the OSPF lab first and the motor lab (a PID loop holds a speed) among them, each with a story of what to watch and the interventions to try; open and save a scenario, import a module, export a run record after a preview, replay a run record, load a checkpoint; what you opened, saved or imported, kept in this browser as a cache and listed with its size, each to reopen or export |
 | Actors | Every actor by name, one Tab stop, arrow keys inside, Enter selects: the canvas's twin |
 | Scenario | Authoring: place actors from the palette, connect ports, set attributes and parameters, schedule changes, apply; every problem at its field, the Host's refusals included. A scenario with built-in actors (the `net-blackhole` example, a circuit's plant) is taken whole into the editor, each built-in with its configuration, and written back to the scenario it was made from; only a Host that does not report a built-in's name leaves the panel naming the actors it could not take, and then the editor neither applies nor saves such a draft; the scenario that is loaded still runs as it was |
+| Schematic | The circuit's scene: each actor a box with its pins on the top edge and its signal ports on the bottom, each net a bus with the ground marked, each signal an arrow from its producer to its consumers; a click selects, the wheel zooms, the arrow keys pan |
+| Plots | The circuit's waveforms, one lane for each unit with its own axis and a shared time axis; the legend above each lane; "Fit" shows the whole run and "Follow the run" its newest part; a table beside the canvas holds the same numbers, and the arrow keys move a cursor along them |
 | Topology | The actors and connections; messages in flight; a link down is dashed and a faulted actor is a cross; drag, wheel and keys pan and zoom; a click selects |
-| Inspector | The selected actor, connection, message or world; an actor's configuration as fields; the latest telemetry decoded by the module's layouts; the link and actor interventions, each saying when it applies; for the world, the kept checkpoints with their instants and memory, "Take a checkpoint now", "Export", "Branch from here", and the parent of a branch |
+| Inspector | The selected actor, connection, message or world (for a circuit: a pin's voltages and current, a net, a signal's held value, and for the world the solver's step, iterations and rejections; a source's value can be set while the plant runs, as an intervention); an actor's configuration as fields; the latest telemetry decoded by the module's layouts; the link and actor interventions, each saying when it applies; for the world, the kept checkpoints with their instants and memory, "Take a checkpoint now", "Export", "Branch from here", and the parent of a branch |
 | Timeline | The run's record from the trace and the Host's events, filtered by actor and kind; a row with a send opens the message inspector; "Step to here", backward too |
 | Interventions | What was asked and when it applied; those undone by going back, to re-apply at their instants or discard; the ended run's, to keep as scheduled changes |
 | States | Every notification as a sentence in the chosen language, with its code |
@@ -57,3 +63,5 @@ The language is switched in the header, without a reload and without losing what
 `ci/browser/journeys.js` drives the journeys J1 to J5 and J7 (the motor lab: the speed settles, the load step and its recovery, a set-point change by an intervention, the record exported with its payload bytes and replayed in the application and under the native Host) and the procedures P1 to P4 of the acceptance criteria in Chromium, Firefox and WebKit (J5: a module imported from a file with both hashes shown, placed, run and replayed, the kept file exporting byte for byte; P1: going back with the discard notice and the undone list, re-applied; P2: a branch with its parent named and both records replaying natively; P3: a checkpoint exported, the application opened again, the checkpoint loaded and run to the lab's digest, another scenario's refused; P4: a scenario beyond the capacity refused resident and run swapping to the runner's digest), and the checks of release 0.2: the lab runs and its routes converge in the views; a link taken down is listed with its instant and the run reconverges; a frame decodes in the inspector; the exported run record replays to a match; the saved scenario reloads and replays the saved run to the same digest; the triangle authored from an empty scenario runs to the digest the runner recorded. It also switches the language mid-run and checks the typed text stays, reaches every landmark by keyboard within a bound, starts the application offline, measures the draw time, and asserts the network log holds one origin.
 
 The [learning lab](./lab.md) chapter walks through the OSPF lab in order.
+
+See also, for what the rules are: RFC 005 (the application and its control interface, section 8), the external design (section 3) and, for the circuit's screens, RFC 014.

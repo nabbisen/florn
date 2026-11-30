@@ -10,7 +10,7 @@ cargo install --git https://github.com/nabbisen/florn --tag 0.4.0 florn      # p
 cargo install --path crates/florn                                            # from a checkout
 ```
 
-Each release also carries prebuilt binaries for x86-64 Linux, AArch64 Linux and Apple Silicon, and the browser application as a bundle to serve, with their SHA-256 in the release notes.
+Each release also carries prebuilt binaries for x86-64 Linux, AArch64 Linux and Apple Silicon, and the browser application as a bundle to serve, with their SHA-256 in the release notes; [Getting started](./getting-started.md) shows the download path, with no Rust.
 
 ## Commands
 

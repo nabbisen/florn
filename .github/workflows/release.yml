@@ -52,6 +52,7 @@ jobs:
           ci/build-shell.sh
           mkdir -p bundle/florn-app-${GITHUB_REF_NAME}
           cp -r crates/florn-ui-web/www/. bundle/florn-app-${GITHUB_REF_NAME}/
+          cp ci/serve.py bundle/florn-app-${GITHUB_REF_NAME}/serve.py
           mkdir -p bundle/florn-app-${GITHUB_REF_NAME}/scenarios
           cp scenarios/*.toml bundle/florn-app-${GITHUB_REF_NAME}/scenarios/
           cp -r scenarios/modules bundle/florn-app-${GITHUB_REF_NAME}/scenarios/

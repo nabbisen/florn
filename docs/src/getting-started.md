@@ -1,0 +1,110 @@
+# Getting started
+
+florn runs small programs (called actors) in a simulated world, one event after another, in an order that never changes: a network of routers, or a circuit with a controller. Run the same thing twice and you get the same result, on any computer and in any browser. You can watch it, step through it, go back, and change something while it runs.
+
+Pick one of three ways in. You do not need to install Rust for the first two.
+
+| I want to… | Path | You need |
+|---|---|---|
+| Try it, with pictures | [1. The learning labs in your browser](#1-the-learning-labs-in-your-browser) | A download, Python 3, a web browser |
+| Run a scenario from a terminal | [2. A scenario from the command line](#2-a-scenario-from-the-command-line) | A download (Linux or a Mac with an Apple chip) |
+| Build it, or write my own program for it | [3. From source, and your own guests](#3-from-source-and-your-own-guests) | Rust |
+
+All downloads are on the release page: <https://github.com/nabbisen/florn/releases/tag/0.4.0>.
+
+## 1. The learning labs in your browser
+
+1. On the release page, download **`florn-app-0.4.0.tar.gz`**.
+2. Unpack it. On Linux, macOS and Windows 10 or later, in a terminal:
+
+   ```sh
+   tar -xzf florn-app-0.4.0.tar.gz
+   cd florn-app-0.4.0
+   ```
+
+3. Start the small server that is in the folder. It needs Python 3 (3.8 or newer):
+
+   ```sh
+   python3 serve.py
+   ```
+
+   On Windows the command is `py serve.py`. You should see:
+
+   ```text
+   florn is at http://127.0.0.1:8765/  (Ctrl+C stops it)
+   ```
+
+   The server answers only on your own computer. If the port is taken, add `--port 8766` (or another number) and use that number in the next step.
+4. Open <http://127.0.0.1:8765/> in Chrome, Edge, Firefox or Safari. The page shows the florn header and, under **Learning labs** at the left, a list of scenarios. The status line at the top right ends with "cross-origin isolated: yes".
+5. In the list, choose **Motor control: a PID loop holds a speed**. (The list scrolls; the motor lab is the third.) A picture of a circuit appears: a voltage source, a motor, two constants and a controller called `pid`. Read the story shown for the lab: it says what to watch.
+6. Open the **Speed** menu in the bar at the top and choose **as fast as possible**. (The page starts at a slow pace made for the network labs; at that pace the motor lab would take weeks.) Then press **Run**. The status line says "ended" a moment later.
+7. Press **Fit**, above the plot at the lower right. The plot shows the motor's speed: it rises, overshoots a little above 100, and settles at 100 rad/s, the speed the controller was asked for. At one second a load is added, and the speed dips a little and recovers.
+8. Change the speed the controller is asked for. Press **Reset**; type `1000000000` in the **Go to tick** box and press **Go to…**: the run stops at one second. Choose `sp` (the set point) in the **Actors** list at the left, type `150rad/s` in the box of the panel at the right (scroll the panel if you need to), press **Set**, press **Run**, and then **Fit**. The speed climbs from 100 to 150. Use **日本語** at the top to switch the language at any time.
+9. When you are done, press Ctrl+C in the terminal.
+
+The other labs work the same way: **OSPF: a ring with a chord** and **BGP: a path chosen by policy** show routers learning routes and what happens when a link goes down. After your first visit the application also starts without a network connection and says "Available offline". The [learning lab](./lab.md) chapter walks through a lab in order, and [The browser interface](./interface.md) describes every part of the screen.
+
+## 2. A scenario from the command line
+
+The runner is a single program with no installer. You run a scenario file and it prints a fingerprint of the run.
+
+1. On the release page, download the runner for your computer:
+
+   | Your computer | File |
+   |---|---|
+   | Linux, Intel or AMD 64-bit | `florn-0.4.0-x86_64-unknown-linux-gnu` |
+   | Linux, ARM 64-bit | `florn-0.4.0-aarch64-unknown-linux-gnu` |
+   | Mac with an Apple chip | `florn-0.4.0-aarch64-apple-darwin` |
+
+   There is no Windows file in this release. On Windows use path 1, or run the Linux file inside WSL.
+2. Download `florn-app-0.4.0.tar.gz` too and unpack it (step 2 of path 1): its `scenarios` folder holds the shipped scenarios and the programs they use.
+3. Make the runner executable, in the folder where you saved it (for the Linux x86-64 file; use your file's name):
+
+   ```sh
+   chmod +x florn-0.4.0-x86_64-unknown-linux-gnu
+   ```
+
+   On a Mac, if the system will not open the file because it does not know it, open System Settings, Privacy & Security, and choose "Open Anyway" for it, or run `xattr -d com.apple.quarantine florn-0.4.0-aarch64-apple-darwin`.
+4. Run a scenario:
+
+   ```sh
+   ./florn-0.4.0-x86_64-unknown-linux-gnu run florn-app-0.4.0/scenarios/motor-loop.toml \
+       --modules florn-app-0.4.0/scenarios/modules --seed 1
+   ```
+
+   It prints notes about what happened and then a summary. The line to look at is:
+
+   ```text
+   chain = 2def5bd5cc9bfd76d797f71e16fd53e21cc18adb5dd884a132f566beb6b8c462
+   ```
+
+   The **chain** is a fingerprint of everything that happened in the run, in order. The same scenario with the same seed gives the same chain on every computer and in every browser: that is what florn promises. The file `florn-app-0.4.0/scenarios/digests.toml` lists the chain each shipped scenario must give; for `motor-loop` it is the line above. The run also writes `motor-loop.florn-run`, a record you can replay with `florn replay`, or open in the browser (path 1: the **Files** panel).
+5. Try another scenario from the folder: `echo-pair.toml`, `net-link-down.toml`, `rc-step.toml`. `florn help` lists the commands.
+
+## 3. From source, and your own guests
+
+You need Rust (<https://rustup.rs>). To install the runner:
+
+```sh
+cargo install florn
+```
+
+To write a program of your own (a **guest**: a router, a controller, a model of a device), add the WebAssembly target once, and read the [module author's chapter](./module-authors.md), which starts from a template:
+
+```sh
+rustup target add wasm32-unknown-unknown
+```
+
+To build the browser application from a checkout of the repository, and to run the project's own checks, see [Contributing](./contributing.md) and the end of [The browser interface](./interface.md).
+
+## If something goes wrong
+
+- **The page does not load, or says it cannot start.** Check that the terminal running `serve.py` is still open, and that the address has the port the server printed.
+- **"Address already in use".** Another program has port 8765: start with `python3 serve.py --port 8766` and open that port.
+- **Nothing seems to happen after Run.** The Speed menu is on a slow pace: choose **as fast as possible**.
+- **The plot is empty, or shows only a sliver, after a run.** Press **Fit** above it.
+- **A file on the release page does not open.** The release notes list the SHA-256 of every asset; compare with `sha256sum <file>` (Linux), `shasum -a 256 <file>` (Mac) or `certutil -hashfile <file> SHA256` (Windows).
+
+## See also
+
+[The browser interface](./interface.md), [The learning lab](./lab.md), [For automation users](./automation.md) (the runner, run records, digests, replay), [Compatibility and versions](./compatibility.md), and the release notes of [0.4.0](./releases/0.4.0.md). The rules behind it are the RFCs in the repository's `rfcs/` folder.
