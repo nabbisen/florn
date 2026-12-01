@@ -10,16 +10,16 @@ Pick one of three ways in. You do not need to install Rust for the first two.
 | Run a scenario from a terminal | [2. A scenario from the command line](#2-a-scenario-from-the-command-line) | A download (Linux or a Mac with an Apple chip) |
 | Build it, or write my own program for it | [3. From source, and your own guests](#3-from-source-and-your-own-guests) | Rust |
 
-All downloads are on the release page: <https://github.com/nabbisen/florn/releases/tag/0.4.0>.
+All downloads are on the release page: <https://github.com/nabbisen/florn/releases/tag/0.4.1>.
 
 ## 1. The learning labs in your browser
 
-1. On the release page, download **`florn-app-0.4.0.tar.gz`**.
+1. On the release page, download **`florn-app-0.4.1.tar.gz`**.
 2. Unpack it. On Linux, macOS and Windows 10 or later, in a terminal:
 
    ```sh
-   tar -xzf florn-app-0.4.0.tar.gz
-   cd florn-app-0.4.0
+   tar -xzf florn-app-0.4.1.tar.gz
+   cd florn-app-0.4.1
    ```
 
 3. Start the small server that is in the folder. It needs Python 3 (3.8 or newer):
@@ -52,24 +52,24 @@ The runner is a single program with no installer. You run a scenario file and it
 
    | Your computer | File |
    |---|---|
-   | Linux, Intel or AMD 64-bit | `florn-0.4.0-x86_64-unknown-linux-gnu` |
-   | Linux, ARM 64-bit | `florn-0.4.0-aarch64-unknown-linux-gnu` |
-   | Mac with an Apple chip | `florn-0.4.0-aarch64-apple-darwin` |
+   | Linux, Intel or AMD 64-bit | `florn-0.4.1-x86_64-unknown-linux-gnu` |
+   | Linux, ARM 64-bit | `florn-0.4.1-aarch64-unknown-linux-gnu` |
+   | Mac with an Apple chip | `florn-0.4.1-aarch64-apple-darwin` |
 
    There is no Windows file in this release. On Windows use path 1, or run the Linux file inside WSL.
-2. Download `florn-app-0.4.0.tar.gz` too and unpack it (step 2 of path 1): its `scenarios` folder holds the shipped scenarios and the programs they use.
+2. Download `florn-app-0.4.1.tar.gz` too and unpack it (step 2 of path 1): its `scenarios` folder holds the shipped scenarios and the programs they use.
 3. Make the runner executable, in the folder where you saved it (for the Linux x86-64 file; use your file's name):
 
    ```sh
-   chmod +x florn-0.4.0-x86_64-unknown-linux-gnu
+   chmod +x florn-0.4.1-x86_64-unknown-linux-gnu
    ```
 
-   On a Mac, if the system will not open the file because it does not know it, open System Settings, Privacy & Security, and choose "Open Anyway" for it, or run `xattr -d com.apple.quarantine florn-0.4.0-aarch64-apple-darwin`.
+   On a Mac, if the system will not open the file because it does not know it, open System Settings, Privacy & Security, and choose "Open Anyway" for it, or run `xattr -d com.apple.quarantine florn-0.4.1-aarch64-apple-darwin`.
 4. Run a scenario:
 
    ```sh
-   ./florn-0.4.0-x86_64-unknown-linux-gnu run florn-app-0.4.0/scenarios/motor-loop.toml \
-       --modules florn-app-0.4.0/scenarios/modules --seed 1
+   ./florn-0.4.1-x86_64-unknown-linux-gnu run florn-app-0.4.1/scenarios/motor-loop.toml \
+       --modules florn-app-0.4.1/scenarios/modules --seed 1
    ```
 
    It prints notes about what happened and then a summary. The line to look at is:
@@ -78,7 +78,7 @@ The runner is a single program with no installer. You run a scenario file and it
    chain = 2def5bd5cc9bfd76d797f71e16fd53e21cc18adb5dd884a132f566beb6b8c462
    ```
 
-   The **chain** is a fingerprint of everything that happened in the run, in order. The same scenario with the same seed gives the same chain on every computer and in every browser: that is what florn promises. The file `florn-app-0.4.0/scenarios/digests.toml` lists the chain each shipped scenario must give; for `motor-loop` it is the line above. The run also writes `motor-loop.florn-run`, a record you can replay with `florn replay`, or open in the browser (path 1: the **Files** panel).
+   The **chain** is a fingerprint of everything that happened in the run, in order. The same scenario with the same seed gives the same chain on every computer and in every browser: that is what florn promises. The file `florn-app-0.4.1/scenarios/digests.toml` lists the chain each shipped scenario must give; for `motor-loop` it is the line above. The run also writes `motor-loop.florn-run`, a record you can replay with `florn replay`, or open in the browser (path 1: the **Files** panel).
 5. Try another scenario from the folder: `echo-pair.toml`, `net-link-down.toml`, `rc-step.toml`. `florn help` lists the commands.
 
 ## 3. From source, and your own guests
@@ -107,4 +107,4 @@ To build the browser application from a checkout of the repository, and to run t
 
 ## See also
 
-[The browser interface](./interface.md), [The learning lab](./lab.md), [For automation users](./automation.md) (the runner, run records, digests, replay), [Compatibility and versions](./compatibility.md), and the release notes of [0.4.0](./releases/0.4.0.md). The rules behind it are the RFCs in the repository's `rfcs/` folder.
+[The browser interface](./interface.md), [The learning lab](./lab.md), [For automation users](./automation.md) (the runner, run records, digests, replay), [Compatibility and versions](./compatibility.md), and the release notes of [0.4.1](./releases/0.4.1.md). The rules behind it are the RFCs in the repository's `rfcs/` folder.

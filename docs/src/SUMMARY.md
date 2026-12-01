@@ -10,6 +10,7 @@
 - [The browser interface](./interface.md)
 - [The learning lab](./lab.md)
 - [Compatibility and versions](./compatibility.md)
+- [Release notes: 0.4.1](./releases/0.4.1.md)
 - [Release notes: 0.4.0](./releases/0.4.0.md)
 - [Release notes: 0.3.1](./releases/0.3.1.md)
 - [Release notes: 0.3.0](./releases/0.3.0.md)

@@ -4,6 +4,6 @@ The guest SDK for the controller world of RFC 012 (`florn:circuit@0.1.0`): the c
 
 ```toml
 [dependencies]
-florn-guest = "0.4.0"
-florn-guest-circuit = "0.4.0"
+florn-guest = "0.4.1"
+florn-guest-circuit = "0.4.1"
 ```

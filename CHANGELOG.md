@@ -4,6 +4,20 @@ All notable changes to florn are recorded here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-01
+
+A patch release (the roadmap's rule: it corrects a defect that gives a wrong result). A scheduled change that would do nothing was accepted and ignored, so the run was not the scenario its author wrote; it is now refused at load with `change.unsupported`. It adds no feature; the release notes with who is affected and what to do are `docs/src/releases/0.4.1.md`. The shipped modules and scenarios are 0.4.0's, byte for byte, and no recorded digest changed (PR-57).
+
+### Added
+- `change.unsupported` (RFC 007 section 4.1; RFC 004 rule 20, amended 2026-12-01): the scheduled change at `field` would do nothing to `target`; `field: text`, `target: name`, error, field scope, ends the command. Its text is in both languages in the shell's catalogue and in English in the runner's.
+- `florn_host::domain::change_unsupported`: the notification, for a domain that checks the changes addressed to it.
+- The conformance tests `changes` (one test per refused case) and `changes_keep` (the round trip of every kind of intervention through "keep", save and reload).
+
+### Changed
+- A scheduled change is applied or refused, never ignored. The core refuses, naming `changes[i].target`, a change addressed to an actor or to a connection that no registered domain owns. The network refuses a change to one of its links with a key rule 9 does not name (`changes[i].payload.<key>`; a bad value keeps `network.attr-type`), a link change with no key, and any change to `world:network`. The circuit refuses a change to one of its connections; a change to `world:circuit` keeps RFC 012 rule 15's codes (`circuit.param-unknown`, `circuit.param-type`, the quantity codes). The conformance kit's test domain follows the network's rule.
+- "Keep as scheduled changes" in the timeline keeps only the interventions a change expresses: a `link` intervention (a change of the connection) and a `source` intervention (a change of the circuit's world), each at the instant it was applied. A `node`, a `message` or a `signal` intervention, one a replay listed without its content, and one without a target in the draft stay in the list with the reason, in both languages; before, the draft got a change that the reloaded scenario ignored.
+- The workspace and the fifteen public crates are at 0.4.1; the shipped modules and scenarios are 0.4.0's, unchanged.
+
 ## [0.4.0] - 2026-11-30
 
 The circuit and control domain (Phase 4). The release notes, with the evidence for each exit criterion, are `docs/src/releases/0.4.0.md`. **The shipped modules were regenerated with the version bump** (the SDK's version in each manifest is `florn-guest 0.4.0`), so every module hash and every admitted hash of `scenarios/digests.toml` is new; the chain, the record count and the end of each of the 37 runs, and every results file, are unchanged.

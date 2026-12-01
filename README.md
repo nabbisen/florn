@@ -21,26 +21,26 @@ Release 0.4.0: circuits and control, the second domain. A controller written as 
 
 ## Quick start
 
-From the release page (<https://github.com/nabbisen/florn/releases/latest>), with no Rust and no build. Both ways start with `florn-app-0.4.0.tar.gz`, which holds the browser application and every shipped scenario.
+From the release page (<https://github.com/nabbisen/florn/releases/latest>), with no Rust and no build. Both ways start with `florn-app-0.4.1.tar.gz`, which holds the browser application and every shipped scenario.
 
 **In your browser**, with Python 3:
 
 ```sh
-tar -xzf florn-app-0.4.0.tar.gz
-cd florn-app-0.4.0
+tar -xzf florn-app-0.4.1.tar.gz
+cd florn-app-0.4.1
 python3 serve.py          # on Windows: py serve.py
 ```
 
 Then open <http://127.0.0.1:8765/> and choose a learning lab: "Motor control: a PID loop holds a speed" is the circuit's, "OSPF: a ring with a chord" the network's. Choose "as fast as possible" in the Speed menu before you press Run.
 
-**From a terminal**, with the runner for your system from the same page (`florn-0.4.0-x86_64-unknown-linux-gnu`, `florn-0.4.0-aarch64-unknown-linux-gnu` or `florn-0.4.0-aarch64-apple-darwin`; make it executable with `chmod +x`):
+**From a terminal**, with the runner for your system from the same page (`florn-0.4.1-x86_64-unknown-linux-gnu`, `florn-0.4.1-aarch64-unknown-linux-gnu` or `florn-0.4.1-aarch64-apple-darwin`; make it executable with `chmod +x`):
 
 ```sh
-./florn-0.4.0-x86_64-unknown-linux-gnu run florn-app-0.4.0/scenarios/motor-loop.toml \
-    --modules florn-app-0.4.0/scenarios/modules --seed 1
+./florn-0.4.1-x86_64-unknown-linux-gnu run florn-app-0.4.1/scenarios/motor-loop.toml \
+    --modules florn-app-0.4.1/scenarios/modules --seed 1
 ```
 
-The `chain` line it prints is the digest of the run: the same on every computer and in every browser, and `florn-app-0.4.0/scenarios/digests.toml` records what it must be. [Getting started](./docs/src/getting-started.md) (in English and [Japanese](./docs/src/ja/getting-started.md)) goes through both, step by step.
+The `chain` line it prints is the digest of the run: the same on every computer and in every browser, and `florn-app-0.4.1/scenarios/digests.toml` records what it must be. [Getting started](./docs/src/getting-started.md) (in English and [Japanese](./docs/src/ja/getting-started.md)) goes through both, step by step.
 
 **With Rust**, to install the runner (`cargo install florn`), to write a guest of your own (add `rustup target add wasm32-unknown-unknown`, then start with the [module author's chapter](./docs/src/module-authors.md) and the SDK's template in [`crates/florn-guest`](./crates/florn-guest)), or to build everything from a checkout: `cargo test -p florn-conformance` runs the whole kit, and `ci/build-shell.sh` builds the browser application (see the [interface chapter](./docs/src/interface.md)).
 

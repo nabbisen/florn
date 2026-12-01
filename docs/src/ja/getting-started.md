@@ -10,16 +10,16 @@ florn は、小さなプログラム（アクターと呼びます）を、決�
 | ターミナルからシナリオを動かす | [2. コマンドラインでシナリオ](#2-コマンドラインでシナリオ) | ダウンロード（Linux、または Apple のチップの Mac） |
 | 自分でビルドする、自分のプログラムを書く | [3. ソースから、自分のゲスト](#3-ソースから自分のゲスト) | Rust |
 
-ダウンロードはすべてリリースのページにあります：<https://github.com/nabbisen/florn/releases/tag/0.4.0>
+ダウンロードはすべてリリースのページにあります：<https://github.com/nabbisen/florn/releases/tag/0.4.1>
 
 ## 1. ブラウザーで学習ラボ
 
-1. リリースのページから **`florn-app-0.4.0.tar.gz`** をダウンロードします。
+1. リリースのページから **`florn-app-0.4.1.tar.gz`** をダウンロードします。
 2. 展開します。Linux、macOS、Windows 10 以降のターミナルで：
 
    ```sh
-   tar -xzf florn-app-0.4.0.tar.gz
-   cd florn-app-0.4.0
+   tar -xzf florn-app-0.4.1.tar.gz
+   cd florn-app-0.4.1
    ```
 
 3. フォルダーの中の小さなサーバーを起動します。Python 3（3.8 以降）が必要です：
@@ -52,24 +52,24 @@ florn は、小さなプログラム（アクターと呼びます）を、決�
 
    | コンピューター | ファイル |
    |---|---|
-   | Linux、Intel または AMD の 64 ビット | `florn-0.4.0-x86_64-unknown-linux-gnu` |
-   | Linux、ARM の 64 ビット | `florn-0.4.0-aarch64-unknown-linux-gnu` |
-   | Apple のチップの Mac | `florn-0.4.0-aarch64-apple-darwin` |
+   | Linux、Intel または AMD の 64 ビット | `florn-0.4.1-x86_64-unknown-linux-gnu` |
+   | Linux、ARM の 64 ビット | `florn-0.4.1-aarch64-unknown-linux-gnu` |
+   | Apple のチップの Mac | `florn-0.4.1-aarch64-apple-darwin` |
 
    このリリースに Windows 用のファイルはありません。Windows では 1 の方法を使うか、WSL の中で Linux 用のファイルを動かしてください。
-2. `florn-app-0.4.0.tar.gz` もダウンロードして展開します（1 の手順 2）。その `scenarios` フォルダーに、同梱のシナリオとそれが使うプログラムがあります。
+2. `florn-app-0.4.1.tar.gz` もダウンロードして展開します（1 の手順 2）。その `scenarios` フォルダーに、同梱のシナリオとそれが使うプログラムがあります。
 3. ランナーを保存したフォルダーで、実行できるようにします（Linux x86-64 の例。お使いのファイル名にしてください）：
 
    ```sh
-   chmod +x florn-0.4.0-x86_64-unknown-linux-gnu
+   chmod +x florn-0.4.1-x86_64-unknown-linux-gnu
    ```
 
-   Mac で、システムがファイルを知らないために開けないと言うときは、システム設定の「プライバシーとセキュリティ」で「このまま開く」を選ぶか、`xattr -d com.apple.quarantine florn-0.4.0-aarch64-apple-darwin` を実行します。
+   Mac で、システムがファイルを知らないために開けないと言うときは、システム設定の「プライバシーとセキュリティ」で「このまま開く」を選ぶか、`xattr -d com.apple.quarantine florn-0.4.1-aarch64-apple-darwin` を実行します。
 4. シナリオを動かします：
 
    ```sh
-   ./florn-0.4.0-x86_64-unknown-linux-gnu run florn-app-0.4.0/scenarios/motor-loop.toml \
-       --modules florn-app-0.4.0/scenarios/modules --seed 1
+   ./florn-0.4.1-x86_64-unknown-linux-gnu run florn-app-0.4.1/scenarios/motor-loop.toml \
+       --modules florn-app-0.4.1/scenarios/modules --seed 1
    ```
 
    何が起きたかの注記のあと、まとめが表示されます。見るのは次の行です：
@@ -78,7 +78,7 @@ florn は、小さなプログラム（アクターと呼びます）を、決�
    chain = 2def5bd5cc9bfd76d797f71e16fd53e21cc18adb5dd884a132f566beb6b8c462
    ```
 
-   **chain** は、実行で起きたすべてのことを順番に並べた指紋です。同じシナリオと同じシード（`--seed`）なら、どのコンピューターでも、どのブラウザーでも同じ chain になります。florn はそれを約束しています。`florn-app-0.4.0/scenarios/digests.toml` には、同梱の各シナリオが出すべき chain が書かれていて、`motor-loop` は上の行です。実行は `motor-loop.florn-run` という記録も書き出します。`florn replay` で再実行することも、ブラウザーで開くこともできます（1 の方法の **ファイル** パネル）。
+   **chain** は、実行で起きたすべてのことを順番に並べた指紋です。同じシナリオと同じシード（`--seed`）なら、どのコンピューターでも、どのブラウザーでも同じ chain になります。florn はそれを約束しています。`florn-app-0.4.1/scenarios/digests.toml` には、同梱の各シナリオが出すべき chain が書かれていて、`motor-loop` は上の行です。実行は `motor-loop.florn-run` という記録も書き出します。`florn replay` で再実行することも、ブラウザーで開くこともできます（1 の方法の **ファイル** パネル）。
 5. フォルダーにある別のシナリオも試せます：`echo-pair.toml`、`net-link-down.toml`、`rc-step.toml`。`florn help` でコマンドの一覧が出ます。
 
 ## 3. ソースから、自分のゲスト
@@ -107,4 +107,4 @@ rustup target add wasm32-unknown-unknown
 
 ## 関連
 
-[ブラウザーインターフェース](./interface.md)、[学習ラボ](./lab.md)、[ランナーを使う人向け](../automation.md)（英語）、[互換性とバージョン](../compatibility.md)（英語）、[0.4.0 のリリースノート](../releases/0.4.0.md)（英語）。背後にある規則は、リポジトリの `rfcs/` フォルダーの RFC です。
+[ブラウザーインターフェース](./interface.md)、[学習ラボ](./lab.md)、[ランナーを使う人向け](../automation.md)（英語）、[互換性とバージョン](../compatibility.md)（英語）、[0.4.1 のリリースノート](../releases/0.4.1.md)（英語）。背後にある規則は、リポジトリの `rfcs/` フォルダーの RFC です。

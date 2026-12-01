@@ -16,7 +16,7 @@ cd ci/browser && npm ci && node serve.js
 
 and open `http://127.0.0.1:8765/`. The test server sets the same headers as `serve.py`. The headers make the page "cross-origin isolated", which lets the display share memory with the Host; a server that cannot set them still serves the application, which then says in its status line that telemetry uses messages, with the same content.
 
-Each release ships the built application as `florn-app-<version>.tar.gz`. To put it on a web server, serve its contents with the headers of `serve.py` at a path that does not change between versions (for example `…/0.4.0/`); the application never updates itself in place, and the person chooses the version they open. The SHA-256 of every file of the bundle is in the release notes.
+Each release ships the built application as `florn-app-<version>.tar.gz`. To put it on a web server, serve its contents with the headers of `serve.py` at a path that does not change between versions (for example `…/0.4.1/`); the application never updates itself in place, and the person chooses the version they open. The SHA-256 of every file of the bundle is in the release notes.
 
 ## What is on the screen
 

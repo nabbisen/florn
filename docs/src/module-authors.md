@@ -9,7 +9,7 @@ The Rust toolchain with the guest target, and the `florn` runner:
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install florn                    # from crates.io, or
-cargo install --git https://github.com/nabbisen/florn --tag 0.4.0 florn
+cargo install --git https://github.com/nabbisen/florn --tag 0.4.1 florn
 cargo install --path crates/florn      # from a checkout of florn
 ```
 
@@ -20,8 +20,8 @@ cargo install --path crates/florn      # from a checkout of florn
 The SDK's readme (`crates/florn-guest/README.md`) carries a complete template: a `Cargo.toml` of a `cdylib` crate depending on `florn-guest`, and a `src/lib.rs` with one declaration and one `impl Actor`. The dependency is written in one of two forms:
 
 ```toml
-florn-guest = "0.4.0"                                                         # from crates.io
-florn-guest = { git = "https://github.com/nabbisen/florn", tag = "0.4.0" }   # pinned to the tag
+florn-guest = "0.4.1"                                                         # from crates.io
+florn-guest = { git = "https://github.com/nabbisen/florn", tag = "0.4.1" }   # pinned to the tag
 florn-guest = { path = "../florn/crates/florn-guest" }                        # from a checkout
 ```
 
@@ -152,8 +152,8 @@ A guest of the network domain (RFC 008) speaks the router world, `florn:network/
 
 ```toml
 [dependencies]
-florn-guest = "0.4.0"
-florn-guest-network = "0.4.0"
+florn-guest = "0.4.1"
+florn-guest-network = "0.4.1"
 ```
 
 ```rust
@@ -185,8 +185,8 @@ A guest of the circuit domain (RFC 012) is a **sampled controller**: it speaks t
 
 ```toml
 [dependencies]
-florn-guest = "0.4.0"
-florn-guest-circuit = "0.4.0"
+florn-guest = "0.4.1"
+florn-guest-circuit = "0.4.1"
 ```
 
 ```rust
@@ -224,8 +224,8 @@ The second kind of guest of the circuit domain (RFC 012 rule 19) is a **device m
 
 ```toml
 [dependencies]
-florn-guest = "0.4.0"
-florn-guest-device = "0.4.0"
+florn-guest = "0.4.1"
+florn-guest-device = "0.4.1"
 ```
 
 ```rust
@@ -264,8 +264,8 @@ A guest may be of **two domains at once** (RFC 002 rule 48; RFC 012 rule 22): a 
 
 ```toml
 [dependencies]
-florn-guest = "0.4.0"
-florn-guest-cps = "0.4.0"
+florn-guest = "0.4.1"
+florn-guest-cps = "0.4.1"
 ```
 
 ```rust

@@ -12,7 +12,7 @@ This book is organised by reader.
 | Module authors | [For module authors](./module-authors.md): write a guest in Rust, admit it, run it |
 | Automation users | [For automation users](./automation.md): the runner, run records, digests, replay |
 | People at the application | [The browser interface](./interface.md) and [the learning lab](./lab.md); 日本語では[ブラウザーインターフェース](./ja/interface.md)と[学習ラボ](./ja/lab.md) |
-| Everyone | [Compatibility and versions](./compatibility.md), the [release notes](./releases/0.4.0.md) |
+| Everyone | [Compatibility and versions](./compatibility.md), the [release notes](./releases/0.4.1.md) |
 | Maintainers and contributors | [Architecture](./architecture.md), [Contributing](./contributing.md), the [requirements specification](./requirements.md), the [external design](./external-design.md), then the RFCs in `rfcs/` |
 
 ## Status

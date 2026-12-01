@@ -4,6 +4,6 @@ The guest SDK for the composed world of RFC 012 rule 22 (`florn:cps@0.1.0`, worl
 
 ```toml
 [dependencies]
-florn-guest = "0.4.0"
-florn-guest-cps = "0.4.0"
+florn-guest = "0.4.1"
+florn-guest-cps = "0.4.1"
 ```
