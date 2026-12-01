@@ -194,6 +194,20 @@ impl Domain for CircuitDomain {
     fn validate(&self, scenario: &Manifest) -> Vec<Notification> {
         let analysis = analyse::analyse(scenario, self.limits);
         let mut notes = analysis.notes;
+        // A circuit connection takes no scheduled change: only the world does (RFC 012 rule 15;
+        // RFC 004 rule 20).
+        for (i, c) in scenario.changes.iter().enumerate() {
+            if let florn_model::manifest::ChangeTarget::Connection(id) = &c.target
+                && let Some(k) = scenario
+                    .connection(*id)
+                    .filter(|k| scenario.connection_domain(k) == NAME)
+            {
+                notes.push(florn_host::domain::change_unsupported(
+                    format!("changes[{i}].target"),
+                    &k.name,
+                ));
+            }
+        }
         // The scheduled changes addressed to this world (RFC 012 rule 15), read against the plant.
         if let Some(plant) = &analysis.plant {
             for (i, c) in scenario.changes.iter().enumerate() {

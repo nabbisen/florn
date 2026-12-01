@@ -91,6 +91,10 @@ pub const TABLE: &[(&str, &str)] = &[
         "The change {change} is scheduled at {at}, after the end {end}.",
     ),
     (
+        "change.unsupported",
+        "The scheduled change at {field} would do nothing to {target}. A change applies to a connection or to a domain's world, with keys that domain applies.",
+    ),
+    (
         "config.missing-parameter",
         "Actor {actor} needs the parameter {parameter}.",
     ),

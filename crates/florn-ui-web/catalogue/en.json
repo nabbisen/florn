@@ -22,6 +22,7 @@
  "code.quantity.dimension": "The field {field} is {value}, which is not a quantity of {expected}.",
  "code.limit.above-maximum": "The limit {limit} is {value}; this Host allows at most {maximum}.",
  "code.time.end-before-change": "The change {change} is scheduled at {at}, after the end {end}.",
+ "code.change.unsupported": "The scheduled change at {field} would do nothing to {target}. A change applies to a connection or to a domain's world, with keys that domain applies.",
  "code.config.missing-parameter": "Actor {actor} needs the parameter {parameter}.",
  "code.config.unknown-parameter": "Actor {actor} sets the parameter {parameter}, which its module does not declare.",
  "code.config.type": "Actor {actor} sets the parameter {parameter}, which must be {expected}.",

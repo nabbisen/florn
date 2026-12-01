@@ -18,10 +18,12 @@ use florn_abi::core_world::Signature;
 use florn_admission::manifest::{ModuleManifest, ParamType};
 use florn_control::{Ends, Notification, Scope, Severity, Value};
 use florn_host::UnitDef;
-use florn_host::domain::{Action, BuiltinEvent, Domain, DomainEvent, DomainWorld, refusal};
+use florn_host::domain::{
+    Action, BuiltinEvent, Domain, DomainEvent, DomainWorld, change_unsupported, refusal,
+};
 use florn_kernel::{Delivery, EventKind, Identity, Instant, Sink, Stream, StreamKey};
 use florn_model::canonical::{Decoder, Encoder};
-use florn_model::manifest::{ActorKind, DomainMap, DomainValue};
+use florn_model::manifest::{ActorKind, ChangeTarget, DomainMap, DomainValue};
 use florn_model::{Decimal, Manifest, Param, Quantity, TickLength};
 
 pub mod decode;
@@ -395,6 +397,54 @@ impl NetworkDomain {
         actions
     }
 
+    /// The scheduled changes addressed to a link of this domain or to its world (RFC 004 rule
+    /// 20): a link takes the keys of rule 9 and nothing else, and the world takes no change.
+    fn validate_changes(&self, scenario: &Manifest, out: &mut Vec<Notification>) {
+        let tick = scenario.time.tick;
+        for (i, ch) in scenario.changes.iter().enumerate() {
+            match &ch.target {
+                ChangeTarget::World(n) => {
+                    if scenario.domains.get(*n as usize).map(String::as_str) == Some(NAME) {
+                        out.push(change_unsupported(
+                            format!("changes[{i}].target"),
+                            &format!("world:{NAME}"),
+                        ));
+                    }
+                }
+                ChangeTarget::Connection(id) => {
+                    let Some(c) = scenario
+                        .connection(*id)
+                        .filter(|c| scenario.connection_domain(c) == NAME)
+                    else {
+                        continue;
+                    };
+                    if ch.payload.is_empty() {
+                        out.push(change_unsupported(format!("changes[{i}].payload"), &c.name));
+                    }
+                    for (k, v) in &ch.payload {
+                        let field = format!("changes[{i}].payload.{k}");
+                        match attr(k, v, tick) {
+                            Ok(_) => {}
+                            Err("an attribute of rule 9") => {
+                                out.push(change_unsupported(field, &c.name));
+                            }
+                            Err(expected) => out.push(code(
+                                "network.attr-type",
+                                field,
+                                vec![
+                                    ("connection", Param::Name(c.name.clone())),
+                                    ("key", Param::Name(k.clone())),
+                                    ("expected", Param::Text(expected.into())),
+                                ],
+                            )),
+                        }
+                    }
+                }
+                ChangeTarget::Actor(_) => {}
+            }
+        }
+    }
+
     fn check_link_payload(&self, payload: &DomainMap) -> Result<(), Box<Notification>> {
         for (k, v) in payload {
             if attr(k, v, self.tick).is_err() {
@@ -570,6 +620,7 @@ impl Domain for NetworkDomain {
                 }
             }
         }
+        self.validate_changes(scenario, &mut out);
         if let Some(table) = scenario.domain_tables.get(NAME) {
             for k in table.keys() {
                 out.push(code(

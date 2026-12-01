@@ -22,6 +22,7 @@
  "code.quantity.dimension": "フィールド{field}は{value}ですが、{expected}の量でなければなりません。",
  "code.limit.above-maximum": "制限{limit}は{value}です。このホストが許すのは最大{maximum}です。",
  "code.time.end-before-change": "変更{change}は{at}に予定されていますが、終了{end}より後です。",
+ "code.change.unsupported": "{field}の予定された変更は{target}に何の効果もありません。変更の対象は接続またはドメインのワールドで、そのドメインが適用するキーに限られます。",
  "code.config.missing-parameter": "アクター{actor}にはパラメーター{parameter}が必要です。",
  "code.config.unknown-parameter": "アクター{actor}はパラメーター{parameter}を設定していますが、そのモジュールは宣言していません。",
  "code.config.type": "アクター{actor}が設定するパラメーター{parameter}は{expected}でなければなりません。",

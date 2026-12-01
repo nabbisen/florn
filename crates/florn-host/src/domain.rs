@@ -25,7 +25,7 @@ use florn_control::display::Record as DisplayRecord;
 use florn_control::message::InspectField;
 use florn_control::{Ends, Notification};
 use florn_kernel::{Delivery, EventKey, Identity, Instant, Sink, Tick, World};
-use florn_model::manifest::{ActorKind, DomainMap, Port, domain_of};
+use florn_model::manifest::{ActorKind, ChangeTarget, DomainMap, Port, domain_of};
 use florn_model::{Manifest, Param};
 
 use crate::compound::{CallIn, Compound};
@@ -40,6 +40,21 @@ pub fn refusal(
     params: Vec<(&'static str, Param)>,
 ) -> Notification {
     Notification::from_error(code, params, Some(field.into()), None, Ends::Command)
+}
+
+/// `change.unsupported` (RFC 004 rule 20): the scheduled change at `field` would do nothing to
+/// `target`. A domain that checks the changes addressed to it uses this for a key it does not
+/// apply; the core uses it for a target no domain owns.
+pub fn change_unsupported(field: impl Into<String>, target: &str) -> Notification {
+    let field = field.into();
+    refusal(
+        "change.unsupported",
+        field.clone(),
+        vec![
+            ("field", Param::Text(field)),
+            ("target", Param::Name(target.to_string())),
+        ],
+    )
 }
 
 /// The world a domain adds to the core's (RFC 008 rule 6), in the type subset of RFC 002 rule
@@ -811,6 +826,25 @@ pub fn validate(domains: &[Box<dyn Domain>], scenario: &Manifest) -> Vec<Notific
                     ("kind", Param::Enum("actor")),
                 ],
             ));
+        }
+    }
+    // A scheduled change reaches a domain through a connection it owns or through its world
+    // (RFC 004 rule 20): the core gives a change no meaning for an actor, and none for a
+    // connection that no registered domain owns. Each domain checks the rest in its `validate`.
+    for (i, c) in scenario.changes.iter().enumerate() {
+        let target = match &c.target {
+            ChangeTarget::Actor(id) => scenario.actor(*id).map(|a| a.name.as_str()),
+            ChangeTarget::Connection(id) => scenario
+                .connection(*id)
+                .filter(|k| {
+                    let domain = scenario.connection_domain(k);
+                    !domains.iter().any(|d| d.name() == domain)
+                })
+                .map(|k| k.name.as_str()),
+            ChangeTarget::World(_) => None,
+        };
+        if let Some(name) = target {
+            out.push(change_unsupported(format!("changes[{i}].target"), name));
         }
     }
     for d in domains {

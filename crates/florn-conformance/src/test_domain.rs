@@ -19,7 +19,8 @@ use florn_control::{Ends, Notification, Scope, Severity, Value};
 use florn_engine_wasmtime::WasmtimeEngine;
 use florn_host::compound::CallIn;
 use florn_host::domain::{
-    Action, BuiltinEvent, Domain, DomainEvent, DomainWorld, EndRequest, Guest, quantity_si, refusal,
+    Action, BuiltinEvent, Domain, DomainEvent, DomainWorld, EndRequest, Guest, change_unsupported,
+    quantity_si, refusal,
 };
 use florn_host::{
     Domains, FaultPolicy, HostError, Numeric, NumericField, Options, Run, Seed, Site, Tolerance,
@@ -27,7 +28,7 @@ use florn_host::{
 };
 use florn_kernel::{Delivery, EventKind, Identity, Instant, Sink, Stream, StreamKey};
 use florn_model::canonical::{Decoder, Encoder};
-use florn_model::manifest::{ActorKind, DomainMap, DomainValue};
+use florn_model::manifest::{ActorKind, ChangeTarget, DomainMap, DomainValue};
 use florn_model::{Decimal, HostMaxima, Manifest, Param, Quantity};
 use florn_platform::FixedPlatform;
 use wasm_encoder::{CustomSection, Section};
@@ -187,6 +188,43 @@ fn observed(event: &str, target: Identity, detail: String) -> Action {
 }
 
 impl TestDomain {
+    /// The scheduled changes addressed to a wire of this domain or to its world (RFC 004 rule
+    /// 20): a wire takes `enabled`, `loss` and `delay`, and the world takes no change.
+    fn validate_changes(&self, scenario: &Manifest, out: &mut Vec<Notification>) {
+        for (i, ch) in scenario.changes.iter().enumerate() {
+            match &ch.target {
+                ChangeTarget::World(n) => {
+                    if scenario.domains.get(*n as usize).map(String::as_str) == Some(NAME) {
+                        out.push(change_unsupported(
+                            format!("changes[{i}].target"),
+                            &format!("world:{NAME}"),
+                        ));
+                    }
+                }
+                ChangeTarget::Connection(id) => {
+                    let Some(c) = scenario
+                        .connection(*id)
+                        .filter(|c| scenario.connection_domain(c) == NAME)
+                    else {
+                        continue;
+                    };
+                    for k in ch.payload.keys() {
+                        if !matches!(k.as_str(), "enabled" | "loss" | "delay") {
+                            out.push(change_unsupported(
+                                format!("changes[{i}].payload.{k}"),
+                                &c.name,
+                            ));
+                        }
+                    }
+                    if ch.payload.is_empty() {
+                        out.push(change_unsupported(format!("changes[{i}].payload"), &c.name));
+                    }
+                }
+                ChangeTarget::Actor(_) => {}
+            }
+        }
+    }
+
     /// Set a wire's attributes from a change or an intervention (one shape for both, RFC 008
     /// rule 4), scheduling `wire-state` events when `enabled` changes.
     fn set(&mut self, target: Identity, payload: &DomainMap) -> Vec<Action> {
@@ -329,6 +367,7 @@ impl Domain for TestDomain {
     fn validate(&self, scenario: &Manifest) -> Vec<Notification> {
         let mut out = Vec::new();
         let tick = scenario.time.tick;
+        self.validate_changes(scenario, &mut out);
         for (i, c) in scenario.connections.iter().enumerate() {
             if scenario.connection_domain(c) != NAME {
                 continue;
