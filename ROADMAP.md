@@ -152,7 +152,7 @@ Phases 1 to 3 were implemented by the architect on the owner's instruction of 20
 |---|---|
 | Versioning | Semantic versioning. Before 1.0.0, a minor version may change a contract. |
 | Tags | No prefix: `0.1.0`. |
-| Cadence | A release is made when the exit criteria of its phase are met. There are no time-boxed releases. Patch releases correct defects: only one that accepts hostile input unsafely, gives a wrong result or digest, or loses data, found by the owner's checks, the usability test or the team; the architect reports it with a recommendation and the owner authorises. Release 0.3.1 (authorised 2026-10-31) corrects the parser that a hostile scenario can make allocate without bound and makes the gates able to fail. |
+| Cadence | A release is made when the exit criteria of its phase are met. There are no time-boxed releases. Patch releases correct defects: only one that accepts hostile input unsafely, gives a wrong result or digest, or loses data, found by the owner's checks, the usability test or the team; the architect reports it with a recommendation and the owner authorises. Release 0.3.1 (authorised 2026-10-31) corrects the parser that a hostile scenario can make allocate without bound and makes the gates able to fail. Release 0.4.1 (authorised 2026-12-01) refuses a scheduled change that would do nothing: one addressed to an actor, or with a payload its domain does not apply. |
 | Change record | `CHANGELOG.md`. Implemented RFCs move to `rfcs/done/` with the release in their status. |
 
 ### Release checklist

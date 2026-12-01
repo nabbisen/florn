@@ -136,7 +136,7 @@ An intervention is any change the user makes to the running world: breaking or r
 2. The Host applies it at the next instant boundary and reports the instant; the interface shows it ("applied at 30.000 012 s") and adds it to the run's intervention list.
 3. The timeline shows it as an event of its own class, distinguishable from the scenario's scheduled changes.
 4. Replay applies the recorded interventions at their instants (RFC 001 rule 36); the interface says so before replay starts.
-5. The user can turn a run's interventions into scheduled changes of a new scenario ("Save as scenario with these changes").
+5. The user can turn a run's interventions into scheduled changes of a new scenario ("Save as scenario with these changes"). An intervention that a scheduled change cannot express (one addressed to an actor, such as a message or a node taken down, or a frozen signal, as of 0.4.1) stays in the list and says why; it is never saved as a change that would do nothing (RFC 004 rule 20).
 
 ### 3.6 Inspectors
 

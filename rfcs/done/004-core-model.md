@@ -1,6 +1,6 @@
 # RFC 004 — Core model: graph, scenario manifest, package
 
-**Status.** Implemented (0.1.0, 2026-10-20); accepted 2026-10-13. Amended 2026-10-27 by PR-15 (RFC 008 rules 2 and 8): a connection may carry a `type` (`<domain>/<name>`), read by the core and routed to the domain, beside the fields rule 19 lists; a connection joins ports of one domain, else `connection.mixed-types`; a connection's domain is its type's or its ports'; whether a domain requires the type is the domain's rule. The canonical encoding (§5) gains a trailing list of the typed connections, absent when none is typed, so that the hashes of the scenarios written before the amendment are unchanged. Amended 2026-11-19 by the architect's review of PR-41 (RFC 012 finding F-17): rule 23, a `real` quantity may carry a minus sign. Amended 2026-11-29 by PR-55 (RFC 012 section 11): rule 19 notes that a net with one pin cannot exist, rule 22 that the circuit's table is the solver profile, and rule 27 that a unit carries its dimension and a mismatch is `quantity.dimension` (the sign of a `real` quantity, rule 23, was amended 2026-11-19).
+**Status.** Implemented (0.1.0, 2026-10-20); accepted 2026-10-13. Amended 2026-10-27 by PR-15 (RFC 008 rules 2 and 8): a connection may carry a `type` (`<domain>/<name>`), read by the core and routed to the domain, beside the fields rule 19 lists; a connection joins ports of one domain, else `connection.mixed-types`; a connection's domain is its type's or its ports'; whether a domain requires the type is the domain's rule. The canonical encoding (§5) gains a trailing list of the typed connections, absent when none is typed, so that the hashes of the scenarios written before the amendment are unchanged. Amended 2026-11-19 by the architect's review of PR-41 (RFC 012 finding F-17): rule 23, a `real` quantity may carry a minus sign. Amended 2026-11-29 by PR-55 (RFC 012 section 11): rule 19 notes that a net with one pin cannot exist, rule 22 that the circuit's table is the solver profile, and rule 27 that a unit carries its dimension and a mismatch is `quantity.dimension` (the sign of a `real` quantity, rule 23, was amended 2026-11-19). Amended 2026-12-01 for release 0.4.1 (rule 20): a scheduled change that would do nothing (addressed to an actor or to a connection no domain owns, or with a payload its domain does not apply) was accepted and ignored; it is now refused at validation with `change.unsupported`, so a scenario never runs without a change it declares.
 **Tracks.** Requirements ARCH-006, ARCH-010, BUS-001, BUS-004, BUS-005, BUS-009, DES-010, DES-013, DES-014, DATA-001, DATA-002, DATA-003, DATA-007, DATA-009, DATA-010, DATA-011, DATA-012, SEC-005, SEC-007, PKG-007. Requirement IDs refer to `docs/src/requirements.md`.
 **Touches.** The core graph types, the scenario manifest, the package format, the canonical encoding used for hashing, and the validation errors the Host reports for a scenario.
 **Depends on.** [RFC 001 — Determinism contract](./001-determinism-contract.md), for identities, time, ordering, and run inputs.
@@ -232,13 +232,13 @@ ports = ["venue.gw", "mm1.gw", "mm2.gw"]
 ```toml
 [[changes]]
 at = "30s"
-target = "l31"                     # an actor name, a connection name, or "world:<domain>"
+target = "l31"                     # a connection name, or "world:<domain>"
 
 [changes.payload]                  # domain field
 enabled = false
 ```
 
-**Rule 20.** The core reads `at` and `target`. `at` must be a whole number of ticks. The target must resolve. The payload is a domain field. The change becomes an event of class 0 at the named tick, microstep zero, with the origin of rule 8.
+**Rule 20.** The core reads `at` and `target`. `at` must be a whole number of ticks. The target must resolve to a connection of a domain or to a declared domain's world (`world:<domain>`). The payload is a domain field: the domain that owns the target checks it at validation. A change that would do nothing is refused with `change.unsupported`, naming the field: one addressed to an actor or to a connection no domain owns, or one with a payload key its domain does not apply as written. A change that passes is applied at its instant; none is ignored. (Amended 2026-12-01, release 0.4.1: such changes were accepted and did nothing.) The change becomes an event of class 0 at the named tick, microstep zero, with the origin of rule 8.
 
 ### 3.9 Views
 

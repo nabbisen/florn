@@ -5,8 +5,8 @@ Entry point for the implementation of RFC 012, 013 and 014 (as amended on 2026-1
 | Document | What it is |
 |---|---|
 | [`implementation-handoff.md`](./implementation-handoff.md) | What each area must do and when it is done; the answers to the questions the team put; the rules that hold in every unit |
-| [`task-breakdown-pr-plan.md`](./task-breakdown-pr-plan.md) | Twenty-six units, PR-31 to PR-56, in the order they are done and grouped in milestones; the progress table |
-| [`acceptance-qa-checklist.md`](./acceptance-qa-checklist.md) | The checks per unit, each beginning with the contract rules the unit touches; journey J7; the release reviews of 0.3.1 and 0.4.0 |
+| [`task-breakdown-pr-plan.md`](./task-breakdown-pr-plan.md) | Twenty-six units, PR-31 to PR-56, and the patch unit PR-57, in the order they are done and grouped in milestones; the progress table |
+| [`acceptance-qa-checklist.md`](./acceptance-qa-checklist.md) | The checks per unit, each beginning with the contract rules the unit touches; journey J7; the release reviews of 0.3.1, 0.4.0 and 0.4.1 |
 | [`verifier-brief.md`](./verifier-brief.md) | The brief for a verifier session, ready to paste, for the four units that have one |
 
 ## Start here: milestone M2, the core prepared (from PR-35)
@@ -36,7 +36,23 @@ Milestone M3 is complete (PR-44 to PR-48): Phase 4's exit criterion is met. **M4
 
 Milestone M5 is complete (PR-52 to PR-54). **PR-55 is done** (`dd01340` to `1e13cde`, 2026-11-29 to 2026-11-30): the offline start of an application visited once, the fuzz seeds, the contract-section defect of 0.1.0 to 0.3.1 fixed by three bounds, the RFC amendments, the compatibility page and the draft release notes. All eight fuzz targets ran clean on the fix.
 
-**PR-56, PR-56a and PR-56b are done** (`587a9eb` to `f16bb55`, 2026-11-30): the release candidate, the new user's Getting started in both languages, and the application meeting the new user. **0.4.0 is tagged on `f16bb55`** (2026-11-30, on the owner's approval) and released on GitHub with its runners and bundle; the owner publishes the crates. The team waits; the next phase's handoff follows.
+**PR-56, PR-56a and PR-56b are done** (`587a9eb` to `f16bb55`, 2026-11-30): the release candidate, the new user's Getting started in both languages, and the application meeting the new user. **0.4.0 is tagged on `f16bb55`** (2026-11-30, on the owner's approval) and released on GitHub with its runners and bundle; the owner publishes the crates.
+
+## Now: PR-57, the patch release 0.4.1 (authorised 2026-12-01)
+
+Scoping Phase 5 found a defect present since 0.1.0. **A scheduled change that does nothing is accepted without a word.** That is a change addressed to an actor, a change to a connection no domain owns, or a change whose payload its domain does not apply (the network's `change` and the circuit's ignore what they do not handle). The timeline's "keep" can write such a change: it turns a `message`, a `node` or a `signal` intervention into a change that the reloaded scenario ignores. RFC 004 rule 20 is amended (2026-12-01): a change is applied or refused, never ignored. The unit is PR-57 in [`task-breakdown-pr-plan.md`](./task-breakdown-pr-plan.md), checked by B-57.
+
+**The first commit carries the RFC 007 row and the code together**, because `crates/florn-control/tests/rfc_005_6.rs` (`the_catalogue_is_the_rfc`) reads RFC 007. Add this row after `time.end-before-change` in section 4.1, and append to the status line: "Amended 2026-12-01 for release 0.4.1 (RFC 004 rule 20): the code `change.unsupported`."
+
+```
+| `change.unsupported` | `field: text`, `target: name` | error | field | command |
+```
+
+| Key | English | Japanese |
+|---|---|---|
+| `code.change.unsupported` (the shell's `catalogue/en.json` and `ja.json`; the English also in `florn-cli/src/english.rs`) | The scheduled change at {field} would do nothing to {target}. A change applies to a connection or to a domain's world, with keys that domain applies. | {field}の予定された変更は{target}に何の効果もありません。変更の対象は接続またはドメインのワールドで、そのドメインが適用するキーに限られます。 |
+
+The reason "keep" shows for an intervention it cannot turn into a change is a catalogue key of your choosing, in both languages, saying which kinds can be kept. Questions and any finding go to the architect as before; the Phase 5 handoff follows separately.
 
 ## What Phase 4 delivers
 
