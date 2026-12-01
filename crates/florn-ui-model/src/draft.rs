@@ -440,6 +440,22 @@ impl Draft {
 
     /// The name a manifest gives a domain's world (`world:circuit`), for the identity a change of it
     /// carries.
+    /// What a scheduled change names for a target identity: a connection, an actor, or
+    /// `world:<domain>`; `None` when the draft holds nothing of that identity.
+    pub fn target_name(&self, id: u32) -> Option<String> {
+        self.connections
+            .iter()
+            .find(|x| x.id == id)
+            .map(|x| x.name.committed.clone())
+            .or_else(|| {
+                self.actors
+                    .iter()
+                    .find(|a| a.id == id)
+                    .map(|a| a.name.committed.clone())
+            })
+            .or_else(|| self.world_name(id))
+    }
+
     fn world_name(&self, id: u32) -> Option<String> {
         let n = id.checked_sub(WORLD_IDENTITY_BASE)?;
         self.domains().get(n as usize).map(|d| format!("world:{d}"))
@@ -574,19 +590,7 @@ impl Draft {
             }
         }
         for c in &self.changes {
-            let target = self
-                .connections
-                .iter()
-                .find(|x| x.id == c.target)
-                .map(|x| x.name.committed.clone())
-                .or_else(|| {
-                    self.actors
-                        .iter()
-                        .find(|a| a.id == c.target)
-                        .map(|a| a.name.committed.clone())
-                })
-                .or_else(|| self.world_name(c.target))
-                .unwrap_or_default();
+            let target = self.target_name(c.target).unwrap_or_default();
             t.push_str(&format!(
                 "\n[[changes]]\nat = {}\ntarget = {}\n[changes.payload]\n",
                 quote(&c.at.committed),

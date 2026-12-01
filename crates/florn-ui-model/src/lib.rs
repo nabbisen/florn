@@ -155,6 +155,46 @@ pub struct InterventionView {
     pub applied_at: Option<At>,
 }
 
+/// Why an intervention cannot become a scheduled change of the scenario (§3.5 item 5; RFC 004
+/// rule 20: a change is applied or refused, never ignored).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotKept {
+    /// A scheduled change is addressed to a connection or to a domain's world, so only the kinds
+    /// that the domains read the same way as a change are kept (`KEPT_KINDS`): a message, a node
+    /// taken down and a frozen signal are addressed to an actor.
+    Kind,
+    /// It was never applied, so it has no instant.
+    Pending,
+    /// This view does not know what it changed: a replay applied it, and its record names the
+    /// kind and the instant but not the content.
+    Content,
+    /// Its target is not in the scenario's draft.
+    Target,
+}
+
+/// The kinds of intervention that a scheduled change expresses with the same content: a link's
+/// attributes (a connection of the network) and a circuit source's value (the circuit's world).
+pub const KEPT_KINDS: [&str; 2] = ["link", "source"];
+
+impl InterventionView {
+    /// Whether it can be kept as a scheduled change of `draft`, or why not.
+    pub fn keep(&self, draft: &draft::Draft) -> Result<(), NotKept> {
+        if !KEPT_KINDS.contains(&self.kind.as_str()) {
+            return Err(NotKept::Kind);
+        }
+        if self.applied_at.is_none() {
+            return Err(NotKept::Pending);
+        }
+        if self.content.is_empty() {
+            return Err(NotKept::Content);
+        }
+        if draft.target_name(self.target).is_none() {
+            return Err(NotKept::Target);
+        }
+        Ok(())
+    }
+}
+
 /// The state of a plant that stopped converging (RFC 013 rule 17; RFC 014 rule 9): the cause, with
 /// the device named; the next steps are the catalogue's words for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -513,6 +553,33 @@ impl ViewModel {
             content,
             at,
         });
+    }
+    /// Turn the ended run's interventions into scheduled changes of the draft (§3.5 item 5): those
+    /// a change expresses (`InterventionView::keep`) become changes at their instants and leave the
+    /// list; the others stay in it, and the shell says why. Nothing is saved as a change that
+    /// would do nothing (RFC 004 rule 20).
+    pub fn keep_as_changes(&mut self) {
+        let unit = self
+            .scenario
+            .as_ref()
+            .map(|x| draft::unit_of(&x.tick).to_string())
+            .unwrap_or_default();
+        let mut stay = Vec::new();
+        for k in std::mem::take(&mut self.kept) {
+            match (k.keep(&self.draft), k.applied_at) {
+                (Ok(()), Some(at)) => {
+                    let at = format!("{}{unit}", at.tick);
+                    let payload: Vec<(&str, &str)> = k
+                        .content
+                        .iter()
+                        .map(|(a, b)| (a.as_str(), b.as_str()))
+                        .collect();
+                    self.draft.schedule(&at, k.target, &payload);
+                }
+                _ => stay.push(k),
+            }
+        }
+        self.kept = stay;
     }
     /// Take a link down or bring it up (RFC 008 rule 13, the `link` kind).
     pub fn set_link(&mut self, connection: u32, up: bool) {

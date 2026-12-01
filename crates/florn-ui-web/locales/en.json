@@ -146,7 +146,12 @@
   "reapply": "Re-apply at its instant",
   "discard": "Discard",
   "kept": "From the ended run",
-  "keep_as_changes": "Keep as scheduled changes of the scenario"
+  "keep_as_changes": "Keep as scheduled changes of the scenario",
+  "keep_help": "Only a link or a source intervention can become a scheduled change; each other one stays here with its reason.",
+  "not_kept_kind": "Not kept: a scheduled change can hold only a link or a source intervention. A message, a node taken down or a frozen signal is addressed to an actor and stays here.",
+  "not_kept_pending": "Not kept: it was never applied, so it has no instant.",
+  "not_kept_content": "Not kept: a replay applied it, and its record does not say what it changed.",
+  "not_kept_target": "Not kept: its target is not in this scenario."
  },
  "authoring": {
   "title": "Scenario",
