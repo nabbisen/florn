@@ -36,11 +36,11 @@ Milestone M3 is complete (PR-44 to PR-48): Phase 4's exit criterion is met. **M4
 
 Milestone M5 is complete (PR-52 to PR-54). **PR-55 is done** (`dd01340` to `1e13cde`, 2026-11-29 to 2026-11-30): the offline start of an application visited once, the fuzz seeds, the contract-section defect of 0.1.0 to 0.3.1 fixed by three bounds, the RFC amendments, the compatibility page and the draft release notes. All eight fuzz targets ran clean on the fix.
 
-**PR-56, PR-56a and PR-56b are done** (`587a9eb` to `f16bb55`, 2026-11-30): the release candidate, the new user's Getting started in both languages, and the application meeting the new user. **0.4.0 is tagged on `f16bb55`** (2026-11-30, on the owner's approval) and released on GitHub with its runners and bundle; the owner publishes the crates.
+**PR-56, PR-56a and PR-56b are done** (`587a9eb` to `f16bb55`, 2026-11-30): the release candidate, the new user's Getting started in both languages, and the application meeting the new user. **0.4.0 is tagged on `f16bb55`** (2026-11-30, on the owner's approval) and released on GitHub with its runners and bundle; its 19 crates are on crates.io (2026-12-02).
 
 ## Now: PR-57, the patch release 0.4.1 (authorised 2026-12-01)
 
-**PR-57 is done and accepted** (`5296510` to `979a033`, 2026-12-01). The tag 0.4.1 waits for 0.4.0's crates to be published and for the owner's approval. The team waits; the Phase 5 handoff follows.
+**PR-57 is done and accepted** (`5296510` to `979a033`, 2026-12-01). **0.4.1 is tagged on `7fbf85d`** (2026-12-02, on the owner's approval) and released on GitHub. The team waits; the Phase 5 handoff follows.
 
 Scoping Phase 5 found a defect present since 0.1.0. **A scheduled change that does nothing is accepted without a word.** That is a change addressed to an actor, a change to a connection no domain owns, or a change whose payload its domain does not apply (the network's `change` and the circuit's ignore what they do not handle). The timeline's "keep" can write such a change: it turns a `message`, a `node` or a `signal` intervention into a change that the reloaded scenario ignores. RFC 004 rule 20 is amended (2026-12-01): a change is applied or refused, never ignored. The unit is PR-57 in [`task-breakdown-pr-plan.md`](./task-breakdown-pr-plan.md), checked by B-57.
 
