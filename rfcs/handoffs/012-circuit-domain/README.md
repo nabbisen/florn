@@ -40,6 +40,8 @@ Milestone M5 is complete (PR-52 to PR-54). **PR-55 is done** (`dd01340` to `1e13
 
 ## Now: PR-57, the patch release 0.4.1 (authorised 2026-12-01)
 
+**PR-57 is done and accepted** (`5296510` to `979a033`, 2026-12-01). The tag 0.4.1 waits for 0.4.0's crates to be published and for the owner's approval. The team waits; the Phase 5 handoff follows.
+
 Scoping Phase 5 found a defect present since 0.1.0. **A scheduled change that does nothing is accepted without a word.** That is a change addressed to an actor, a change to a connection no domain owns, or a change whose payload its domain does not apply (the network's `change` and the circuit's ignore what they do not handle). The timeline's "keep" can write such a change: it turns a `message`, a `node` or a `signal` intervention into a change that the reloaded scenario ignores. RFC 004 rule 20 is amended (2026-12-01): a change is applied or refused, never ignored. The unit is PR-57 in [`task-breakdown-pr-plan.md`](./task-breakdown-pr-plan.md), checked by B-57.
 
 **The first commit carries the RFC 007 row and the code together**, because `crates/florn-control/tests/rfc_005_6.rs` (`the_catalogue_is_the_rfc`) reads RFC 007. Add this row after `time.end-before-change` in section 4.1, and append to the status line: "Amended 2026-12-01 for release 0.4.1 (RFC 004 rule 20): the code `change.unsupported`."
