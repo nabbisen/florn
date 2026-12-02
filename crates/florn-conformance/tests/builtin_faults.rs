@@ -89,8 +89,7 @@ fn the_quota_is_the_hosts_and_not_a_constant() {
     assert_eq!(builtin_faulted(&over), 1);
     assert_eq!(builtin_name(&over), "a2");
     let reason = log_param(&over, "run.builtin-faulted", "reason").expect("a reason");
-    assert!(reason.starts_with("fault.quota"), "{reason}");
-    assert!(reason.contains("5000"), "{reason}");
+    assert_eq!(reason, "fault.quota:effects-per-activation");
 }
 
 #[test]
@@ -100,8 +99,7 @@ fn the_fault_switch_ends_the_run_with_host_fault_and_the_code() {
     assert_eq!(builtin_faulted(&run), 1, "once");
     assert_eq!(builtin_name(&run), "a2", "it names the actor");
     let reason = log_param(&run, "run.builtin-faulted", "reason").expect("a reason");
-    assert!(reason.starts_with("fault.contract"), "{reason}");
-    assert!(reason.contains("test.fault-injection"), "{reason}");
+    assert_eq!(reason, "fault.contract:test.fault-injection");
     // The trace holds the fault of the activation, and the log the guest's `actor.faulted` is not
     // used for a built-in: there is no policy to apply.
     assert_eq!(

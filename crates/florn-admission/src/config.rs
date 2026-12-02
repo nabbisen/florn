@@ -390,12 +390,24 @@ fn encode_one(
                     path,
                 ));
             }
-            let n = whole_quotient(&q.number, &delivery.number, false).map_err(|_| {
+            // The one conversion of `quantity_whole`, with the same two refusals: a value that is
+            // not whole, and a whole count that does not fit (RFC 015 finding C-8; a count beyond a
+            // signed 64-bit integer is out of range, not "not whole").
+            let n = whole_quotient(&q.number, &delivery.number, false).map_err(|why| {
                 Error::at(
-                    Kind::Model(Box::new(florn_model::Kind::QuantityNotWholeUnit {
-                        field: path.to_string(),
-                        value: q.as_pair(),
-                        unit: delivery.as_pair().0 + &delivery.unit,
+                    Kind::Model(Box::new(match why {
+                        Whole::NotWhole => florn_model::Kind::QuantityNotWholeUnit {
+                            field: path.to_string(),
+                            value: q.as_pair(),
+                            unit: delivery.as_pair().0 + &delivery.unit,
+                        },
+                        Whole::TooLarge => florn_model::Kind::QuantityOutOfRange {
+                            field: path.to_string(),
+                            value: {
+                                let (number, unit) = q.as_pair();
+                                (shown(&number), shown(&unit))
+                            },
+                        },
                     })),
                     path,
                 )

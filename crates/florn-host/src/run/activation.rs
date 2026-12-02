@@ -533,13 +533,13 @@ impl<E: Engine> Run<E> {
         let act = self.kernel.begin(id, event);
         let Some(b) = self.builtins.get_mut(&id) else {
             self.kernel.fault(act, FaultKind::Trap, 0, 0);
-            self.builtin_faulted(id, instant, "the Host holds no state for it".into());
+            self.builtin_faulted(id, instant, "no-host-state".into());
             return;
         };
         b.sink.reset();
         let Some((d, kind)) = self.world.builtin(id) else {
             self.kernel.fault(act, FaultKind::Trap, 0, 0);
-            self.builtin_faulted(id, instant, "its domain has no such built-in".into());
+            self.builtin_faulted(id, instant, "no-such-built-in".into());
             return;
         };
         d.builtin(id, &kind, be, &mut b.sink);
@@ -615,21 +615,21 @@ impl<E: Engine> Run<E> {
                 }
             }
             Err(refusal) => {
+                // An identifier, never a sentence: the code's own text carries the meaning in
+                // either language (RFC 015 finding C-6): the fault code and what was refused.
                 let reason = match &refusal {
-                    florn_kernel::CommitRefusal::DelayBeyondLargestTick { timer, .. } => {
-                        format!("fault.contract: timer {timer} is set beyond the largest tick")
+                    florn_kernel::CommitRefusal::DelayBeyondLargestTick { .. } => {
+                        "fault.contract:timer-beyond-the-largest-tick".to_string()
                     }
-                    florn_kernel::CommitRefusal::PendingTimers { limit } => {
-                        format!("fault.quota: pending-timers ({limit})")
+                    florn_kernel::CommitRefusal::PendingTimers { .. } => {
+                        "fault.quota:pending-timers".to_string()
                     }
                     florn_kernel::CommitRefusal::Refused(r) => format!(
-                        "{}: {}",
+                        "{}:{}",
                         fault_code(FaultKind::from_refusal(r)),
                         match r {
-                            florn_kernel::SinkRefusal::Quota { quota, limit } =>
-                                format!("{quota} ({limit})"),
-                            florn_kernel::SinkRefusal::Contract { rule, detail } =>
-                                format!("{rule}: {detail}"),
+                            florn_kernel::SinkRefusal::Quota { quota, .. } => quota,
+                            florn_kernel::SinkRefusal::Contract { rule, .. } => rule,
                         }
                     ),
                 };

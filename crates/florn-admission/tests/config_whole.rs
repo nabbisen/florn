@@ -148,3 +148,34 @@ fn the_integer_parameter_path_is_unchanged() {
         assert_eq!(Ok(n), whole(text, "0.01CR"), "{text}");
     }
 }
+
+#[test]
+fn the_integer_parameter_refuses_with_the_codes_of_quantity_whole() {
+    // A whole count that does not fit is `quantity.out-of-range` on both paths, never "not whole"
+    // (RFC 015 finding C-8, the review of PR-59); the other refusals are the same on both.
+    use florn_admission::config::{NoUnits, encode_config};
+    use florn_admission::manifest::parse_manifest;
+    use florn_model::{DomainMap, DomainValue, TickLength};
+    let m = parse_manifest(
+        "florn-module = 1\nworld = \"w\"\nkind = \"k\"\n[[params]]\nname = \"p\"\ntype = \"integer\"\nunit = \"0.01CR\"\n",
+    )
+    .unwrap();
+    for text in [
+        "92233720368547758.08CR",
+        "100.505CR",
+        "100.50USD",
+        "1e1001CR",
+    ] {
+        let config: DomainMap = [("p".to_string(), DomainValue::Text(text.to_string()))]
+            .into_iter()
+            .collect();
+        let errors = encode_config(0, &m, &config, TickLength::Ns, &NoUnits).expect_err(text);
+        let param_code = errors.0[0].code();
+        assert_eq!(param_code, refused(text, "0.01CR").0, "{text}");
+    }
+    assert_eq!(
+        refused("92233720368547758.08CR", "0.01CR").0,
+        "quantity.out-of-range"
+    );
+    assert_eq!(whole("92233720368547758.07CR", "0.01CR"), Ok(i64::MAX));
+}
