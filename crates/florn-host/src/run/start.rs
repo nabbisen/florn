@@ -583,7 +583,19 @@ impl<E: Engine> Run<E> {
                 },
             );
         }
-        // The built-in actors (RFC 008 rule 19): no instance, no limits; a sink of their own.
+        // The built-in actors (RFC 008 rule 19): no instance, no budget; a sink of their own, with
+        // the Host's maxima for its quotas (RFC 003 rule 19; RFC 015 finding C-6), not a guest's
+        // defaults: it is Host code, and what it may do in one activation each domain bounds at
+        // validation.
+        let quotas = {
+            let m = &run.options.host;
+            Quotas {
+                effects_per_activation: m.effects_per_activation as usize,
+                payload_bytes: m.payload_bytes as usize,
+                telemetry_per_activation_bytes: m.telemetry_per_activation_bytes as usize,
+                pending_timers: m.pending_timers as usize,
+            }
+        };
         for actor in &run.scenario.actors {
             let ActorKind::Builtin(kind) = &actor.kind else {
                 continue;
@@ -598,11 +610,7 @@ impl<E: Engine> Run<E> {
             run.builtins.insert(
                 actor.id,
                 Builtin {
-                    sink: Sink::new(
-                        Quotas::default(),
-                        actor.ports.iter().map(|p| p.id).collect(),
-                        channels,
-                    ),
+                    sink: Sink::new(quotas, actor.ports.iter().map(|p| p.id).collect(), channels),
                     ports: actor.ports.clone(),
                     config: actor.config.clone(),
                 },

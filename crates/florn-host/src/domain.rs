@@ -764,6 +764,21 @@ pub fn quantity_si(
     })
 }
 
+/// A quantity of money, or of any unit with no dimension, converted **exactly** to a whole number
+/// of `step`s (RFC 015 finding C-8 and rule 5), as the core converts an `Integer` parameter with a
+/// declared unit: `quantity_whole("instrument.price-step", "100.50CR", "0.01CR")` is `10050`. It
+/// refuses with the notification of the core's own refusal: `quantity.unknown-unit` for another unit
+/// than the step's, `quantity.not-whole-unit` naming the field, the value and the step,
+/// `quantity.out-of-range` for a number or count beyond what is converted exactly, and
+/// `manifest.type` for a text that is no quantity. A sign is allowed; a field that cannot be
+/// negative is the domain's to check.
+pub fn quantity_whole(field: &str, text: &str, step: &str) -> Result<i64, Box<Notification>> {
+    florn_admission::config::quantity_whole(field, text, step).map_err(|kind| {
+        let error = florn_model::Error::new(*kind);
+        Box::new(refusal(error.code(), field, error.params()))
+    })
+}
+
 /// The units of every composed domain, for config encoding (RFC 004 rule 27).
 pub struct DomainUnits<'a>(pub &'a [Box<dyn Domain>]);
 

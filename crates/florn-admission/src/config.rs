@@ -160,19 +160,100 @@ pub fn quantity_si(
     }
 }
 
-/// `value / unit` as a whole number, or `None` if it is not whole or does not fit.
-fn whole_quotient(value: &Decimal, unit: &Decimal) -> Option<i64> {
+/// Why a quotient is no count (RFC 015 finding C-8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Whole {
+    /// The value is not a whole number of the unit (or the unit is zero).
+    NotWhole,
+    /// The aligned numbers do not fit 128 bits, or the count does not fit a signed 64-bit integer:
+    /// nothing is converted that cannot be converted exactly.
+    TooLarge,
+}
+
+/// `value / unit` as a whole number of units, exactly: both numbers are aligned to the smaller
+/// exponent and divided as integers. This is the one conversion of an `Integer` parameter with a
+/// declared unit and of [`quantity_whole`].
+fn whole_quotient(value: &Decimal, unit: &Decimal, negative: bool) -> Result<i64, Whole> {
     let e = value.exponent.min(unit.exponent);
     let scale = |d: &Decimal| -> Option<u128> {
         10u128
             .checked_pow(u32::try_from(d.exponent - e).ok()?)
             .and_then(|p| d.mantissa.checked_mul(p))
     };
-    let (a, b) = (scale(value)?, scale(unit)?);
+    let (a, b) = (scale(value), scale(unit));
+    // An aligned unit beyond 128 bits is larger than any value that fits: only zero is whole.
+    let (a, b) = match (a, b) {
+        (Some(a), Some(b)) => (a, b),
+        (Some(0), None) => return Ok(0),
+        (Some(_), None) if unit.mantissa != 0 => return Err(Whole::NotWhole),
+        _ => return Err(Whole::TooLarge),
+    };
     if b == 0 || a % b != 0 {
-        return None;
+        return Err(Whole::NotWhole);
     }
-    i64::try_from(a / b).ok()
+    let n = a / b;
+    let signed = if negative {
+        i128::try_from(n).map(|n| -n)
+    } else {
+        i128::try_from(n)
+    };
+    signed
+        .ok()
+        .and_then(|n| i64::try_from(n).ok())
+        .ok_or(Whole::TooLarge)
+}
+
+/// A quantity of money or of any other unit the core has no dimension for, converted **exactly** to
+/// a whole number of `step`s (RFC 015 finding C-8 and rule 5): `quantity_whole("price", "100.50CR",
+/// "0.01CR")` is `10050`. It is the decimal arithmetic of an `Integer` parameter with a declared
+/// unit, made public for domains beside [`quantity_si`], and refuses likewise: a unit other than the
+/// step's is `quantity.unknown-unit`, a value that is not a whole number of steps is
+/// `quantity.not-whole-unit` (naming the field, the value and the step), a number the model
+/// refuses, or a count beyond a signed 64-bit integer, is `quantity.out-of-range`, and a text that
+/// is no quantity (a bare number among them: RFC 004 rule 24, though a currency has no dimension to
+/// name) is `manifest.type`. The sign is read and a field that cannot be negative is the domain's
+/// to check; `step` is the caller's, a positive quantity, and anything else is `manifest.type`.
+pub fn quantity_whole(field: &str, text: &str, step: &str) -> Result<i64, Box<florn_model::Kind>> {
+    use florn_model::Kind;
+    let not_a_quantity = || {
+        Box::new(Kind::ManifestType {
+            field: field.to_string(),
+            expected: "quantity",
+        })
+    };
+    let step = Quantity::parse(step).map_err(|_| not_a_quantity())?;
+    let q = match Quantity::classify_signed(text) {
+        Ok(q) => q,
+        Err(QuantityRefusal::OutOfRange { number, unit }) => {
+            return Err(Box::new(Kind::QuantityOutOfRange {
+                field: field.to_string(),
+                value: (number, unit),
+            }));
+        }
+        Err(_) => return Err(not_a_quantity()),
+    };
+    if q.unit != step.unit {
+        return Err(Box::new(Kind::QuantityUnknownUnit {
+            field: field.to_string(),
+            unit: q.unit,
+        }));
+    }
+    whole_quotient(&q.number, &step.number, q.negative).map_err(|why| {
+        Box::new(match why {
+            Whole::NotWhole => Kind::QuantityNotWholeUnit {
+                field: field.to_string(),
+                value: q.as_pair(),
+                unit: step.as_pair().0 + &step.unit,
+            },
+            Whole::TooLarge => Kind::QuantityOutOfRange {
+                field: field.to_string(),
+                value: {
+                    let (number, unit) = q.as_pair();
+                    (shown(&number), shown(&unit))
+                },
+            },
+        })
+    })
 }
 
 fn encode_one(
@@ -309,7 +390,7 @@ fn encode_one(
                     path,
                 ));
             }
-            let n = whole_quotient(&q.number, &delivery.number).ok_or_else(|| {
+            let n = whole_quotient(&q.number, &delivery.number, false).map_err(|_| {
                 Error::at(
                     Kind::Model(Box::new(florn_model::Kind::QuantityNotWholeUnit {
                         field: path.to_string(),

@@ -228,6 +228,10 @@ pub const TABLE: &[(&str, &str)] = &[
         "The run exceeded {what} ({limit}); the origins were {origins}.",
     ),
     (
+        "run.builtin-faulted",
+        "The built-in {actor} faulted ({reason}); this is a defect of the Host, and the run ended.",
+    ),
+    (
         "intervention.applied",
         "An intervention of kind {kind} was applied at {at}.",
     ),

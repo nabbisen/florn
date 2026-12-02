@@ -60,6 +60,7 @@
  "code.actor.text": "アクター{actor}の出力：{text}。",
  "code.run.ended": "実行が終了しました：{reason}。",
  "code.run.limit-exceeded": "実行は{what}（{limit}）を超えました。発生元は{origins}です。",
+ "code.run.builtin-faulted": "組み込みの{actor}がフォールトしました（{reason}）。これはホストの欠陥です。実行は終了しました。",
  "code.intervention.applied": "種類{kind}の介入が{at}に適用されました。",
  "code.telemetry.dropped": "{records}件のテレメトリレコードが{path}経路で失われました。",
  "code.telemetry.transport": "テレメトリは{transport}で運ばれます。",

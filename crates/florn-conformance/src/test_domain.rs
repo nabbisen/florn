@@ -97,6 +97,14 @@ pub struct TestDomain {
     /// F-18). `[test] warn-validate`: the validation returns a warning, which must not refuse the
     /// run.
     list_guests: bool,
+    /// `[test] builtin-effects = N`: on the first frame it receives, the `test/sink` built-in makes
+    /// N effects (its count, reported N times). A built-in's quotas are the Host's maxima (RFC 015
+    /// finding C-6), so 60,002 commit; under a guest's defaults they would not.
+    builtin_effects: Option<u64>,
+    /// `[test] builtin-fault = true`: the fault-injection switch of the kit (RFC 015 finding C-6;
+    /// RFC 007 section 8): the `test/sink` built-in makes a call the sink refuses, on its first
+    /// frame, so that the core's `run.builtin-faulted` is produced. No domain a user runs has it.
+    builtin_fault: bool,
 }
 
 fn decimal_f64(v: &DomainValue) -> Option<f64> {
@@ -481,6 +489,10 @@ impl Domain for TestDomain {
                     ("inspect-guests" | "list-guests" | "warn-validate", _) => {
                         out.push(wrong(field, "boolean"));
                     }
+                    ("builtin-fault", DomainValue::Boolean(_)) => {}
+                    ("builtin-fault", _) => out.push(wrong(field, "boolean")),
+                    ("builtin-effects", DomainValue::Integer(n)) if *n >= 1 => {}
+                    ("builtin-effects", _) => out.push(wrong(field, "positive-integer")),
                     ("atol" | "rtol", v) if decimal_f64(v).is_some_and(|x| x >= 0.0) => {}
                     ("atol" | "rtol", _) => out.push(wrong(field, "quantity")),
                     ("continuous-actors", DomainValue::List(l))
@@ -531,6 +543,12 @@ impl Domain for TestDomain {
                 Some(DomainValue::Boolean(true))
             );
             self.list_guests = matches!(table.get("list-guests"), Some(DomainValue::Boolean(true)));
+            self.builtin_effects = match table.get("builtin-effects") {
+                Some(DomainValue::Integer(n)) if *n >= 1 => Some(*n as u64),
+                _ => None,
+            };
+            self.builtin_fault =
+                matches!(table.get("builtin-fault"), Some(DomainValue::Boolean(true)));
             self.tolerance = match (table.get("atol"), table.get("rtol")) {
                 (Some(a), Some(r)) => decimal_f64(a)
                     .zip(decimal_f64(r))
@@ -917,7 +935,14 @@ impl Domain for TestDomain {
             BuiltinEvent::Message { .. } => {
                 let n = self.sinks.entry(actor).or_insert(0);
                 *n += 1;
-                let _ = sink.report(1, n.to_le_bytes().to_vec());
+                if self.builtin_fault {
+                    sink.violate("test.fault-injection", "`[test] builtin-fault`".into());
+                    return;
+                }
+                let work = if *n == 1 { self.builtin_effects } else { None };
+                for _ in 0..work.unwrap_or(1) {
+                    let _ = sink.report(1, n.to_le_bytes().to_vec());
+                }
             }
             BuiltinEvent::Timer { .. } | BuiltinEvent::Domain(_) => {}
         }

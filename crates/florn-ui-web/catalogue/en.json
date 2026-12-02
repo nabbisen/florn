@@ -60,6 +60,7 @@
  "code.actor.text": "Actor {actor} says: {text}.",
  "code.run.ended": "The run ended: {reason}.",
  "code.run.limit-exceeded": "The run exceeded {what} ({limit}); the origins were {origins}.",
+ "code.run.builtin-faulted": "The built-in {actor} faulted ({reason}); this is a defect of the Host, and the run ended.",
  "code.intervention.applied": "An intervention of kind {kind} was applied at {at}.",
  "code.telemetry.dropped": "{records} telemetry records were dropped on the {path} path.",
  "code.telemetry.transport": "Telemetry travels by {transport}.",

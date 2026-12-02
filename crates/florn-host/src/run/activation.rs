@@ -533,13 +533,13 @@ impl<E: Engine> Run<E> {
         let act = self.kernel.begin(id, event);
         let Some(b) = self.builtins.get_mut(&id) else {
             self.kernel.fault(act, FaultKind::Trap, 0, 0);
-            self.note_activity(id, true, instant);
+            self.builtin_faulted(id, instant, "the Host holds no state for it".into());
             return;
         };
         b.sink.reset();
         let Some((d, kind)) = self.world.builtin(id) else {
             self.kernel.fault(act, FaultKind::Trap, 0, 0);
-            self.note_activity(id, true, instant);
+            self.builtin_faulted(id, instant, "its domain has no such built-in".into());
             return;
         };
         d.builtin(id, &kind, be, &mut b.sink);
@@ -615,19 +615,54 @@ impl<E: Engine> Run<E> {
                 }
             }
             Err(refusal) => {
-                let (kind, parameter) = match &refusal {
+                let reason = match &refusal {
                     florn_kernel::CommitRefusal::DelayBeyondLargestTick { timer, .. } => {
-                        (FaultKind::Contract, *timer)
+                        format!("fault.contract: timer {timer} is set beyond the largest tick")
                     }
-                    florn_kernel::CommitRefusal::PendingTimers { .. } => (FaultKind::Quota, 6),
-                    florn_kernel::CommitRefusal::Refused(r) => {
-                        (FaultKind::from_refusal(r), fault_parameter(r))
+                    florn_kernel::CommitRefusal::PendingTimers { limit } => {
+                        format!("fault.quota: pending-timers ({limit})")
                     }
+                    florn_kernel::CommitRefusal::Refused(r) => format!(
+                        "{}: {}",
+                        fault_code(FaultKind::from_refusal(r)),
+                        match r {
+                            florn_kernel::SinkRefusal::Quota { quota, limit } =>
+                                format!("{quota} ({limit})"),
+                            florn_kernel::SinkRefusal::Contract { rule, detail } =>
+                                format!("{rule}: {detail}"),
+                        }
+                    ),
                 };
-                self.note_activity(id, true, instant);
-                self.faulted(id, kind, parameter, 0, instant);
+                self.builtin_faulted(id, instant, reason);
             }
         }
+    }
+
+    /// A built-in faulted: Host code did what the Host refuses (RFC 003 rule 19 and RFC 008 rule 19
+    /// as amended by RFC 015 finding C-6). It is a defect, not a guest's fault, so no policy applies:
+    /// the actor is dead, `run.builtin-faulted` names it and the run ends with `host-fault`, never a
+    /// run that has quietly lost a part of its world.
+    fn builtin_faulted(&mut self, id: Identity, instant: Instant, reason: String) {
+        self.note_activity(id, true, instant);
+        self.world.dead.insert(id);
+        let name = self
+            .scenario
+            .actors
+            .iter()
+            .find(|a| a.id == id)
+            .map(|a| a.name.clone())
+            .unwrap_or_default();
+        let n = Notification::new(
+            "run.builtin-faulted",
+            Severity::Error,
+            Scope::run(),
+            Ends::Run,
+        )
+        .with("actor", Value::Name(name))
+        .with("reason", Value::Text(reason))
+        .at(at(instant));
+        self.notify(n);
+        self.end(EndReason::HostFault);
     }
 
     /// Make the actor ready for an activation (RFC 009 rule 13: its instance is in the pool) and
