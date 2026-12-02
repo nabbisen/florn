@@ -19,6 +19,23 @@ use crate::snapshot::{ActorState, Checkpoint, CheckpointIdentity, SparseBytes};
 
 use super::{HostError, Kept, Options, Run, at, cost_table, size_of_checkpoint};
 
+/// What an in-place restore needs to put the run back if it is refused part of the way.
+struct UndoPoint {
+    /// The kernel the restore replaced (set when it is replaced).
+    kernel: Option<Kernel>,
+    domains: BTreeMap<String, Vec<u8>>,
+    origins: Vec<(Identity, u64)>,
+    dead: BTreeSet<Identity>,
+    /// Each actor the checkpoint holds, as it is now; `None` for one with no instance.
+    actors: BTreeMap<Identity, Option<ActorState>>,
+}
+
+/// What the replacing half of a restore found, for the half that follows.
+struct Applied {
+    undone: Vec<AppliedIntervention>,
+    replay_pending: Vec<AppliedIntervention>,
+}
+
 impl<E: Engine> Run<E> {
     /// Export an actor's state between activations (RFC 003 rule 21): from its instance, or,
     /// while it is not resident, the state as it was exported (RFC 009 rule 15) with the
@@ -441,6 +458,11 @@ impl<E: Engine> Run<E> {
         }
         let k = self.kept.remove(index);
         let result = self.restore_in_place(&k.checkpoint);
+        if result.is_err() {
+            // A refused restore leaves the run as it was, the kept set with it.
+            self.kept.insert(index, k);
+            return result;
+        }
         // The restored one is kept again at its place; those after it belong to a future that is
         // executed again (rule 7).
         self.kept.truncate(index);
@@ -456,6 +478,10 @@ impl<E: Engine> Run<E> {
         self.restore_with(checkpoint, false)
     }
 
+    /// An in-place restore. **A refused restore leaves the run as it was** (RFC 009 rule 7 and the
+    /// refusal of a corrupt or mismatched checkpoint; RFC 015 rule 20): what can be checked is
+    /// checked before anything is replaced; what can only be found by applying (a domain's state,
+    /// an actor's) is applied with what is needed to put it back kept, and put back on any error.
     fn restore_with(&mut self, checkpoint: &Checkpoint, detail: bool) -> Result<(), HostError> {
         self.check_identity(&checkpoint.identity)?;
         let scenario_actors = self.actors.len() + self.builtins.len();
@@ -471,6 +497,97 @@ impl<E: Engine> Run<E> {
                 scenario_actors.to_string(),
             ));
         }
+        for (id, state) in &checkpoint.actors {
+            self.check_state_fits(*id, state)?;
+        }
+        let mut undo = self.undo_point(checkpoint)?;
+        let applied = match self.restore_applying(checkpoint, detail, &mut undo) {
+            Ok(applied) => applied,
+            Err(e) => {
+                self.put_back(undo)?;
+                return Err(e);
+            }
+        };
+        self.restore_finished(checkpoint, detail, applied)
+    }
+
+    /// What an actor's state must fit before it is written (RFC 006 section 7): a checkpoint's
+    /// memory is at most the actor's memory limit.
+    fn check_state_fits(&self, id: Identity, state: &ActorState) -> Result<(), HostError> {
+        let limit = self
+            .actors
+            .get(&id)
+            .ok_or(HostError::NoInstance(id))?
+            .limits
+            .memory_bytes;
+        if state.memory.len() as u64 > limit {
+            return Err(HostError::Malformed("memory above the actor's limit"));
+        }
+        Ok(())
+    }
+
+    /// What puts the run back as it is now, taken before anything is replaced: every domain's own
+    /// export (a domain accepts what it exports), the origins' sequence numbers, the dead, and the
+    /// state of each actor the checkpoint holds. The kernel is kept whole when it is replaced.
+    fn undo_point(&mut self, checkpoint: &Checkpoint) -> Result<UndoPoint, HostError> {
+        let mut actors = BTreeMap::new();
+        for id in checkpoint.actors.keys() {
+            let s = &self.actors[id];
+            let state = if s.instance.is_some() || s.swapped.is_some() {
+                Some(self.export_actor(*id)?)
+            } else {
+                None
+            };
+            actors.insert(*id, state);
+        }
+        Ok(UndoPoint {
+            kernel: None,
+            domains: self.world.export(),
+            origins: self.world.origin_seqs(),
+            dead: self.world.dead.clone(),
+            actors,
+        })
+    }
+
+    /// Put the run back as `undo` holds it, after a restore that failed part of the way. The
+    /// domains accept what they exported and the actors what they were; a failure here would be
+    /// a defect, and says so.
+    fn put_back(&mut self, undo: UndoPoint) -> Result<(), HostError> {
+        if let Some(kernel) = undo.kernel {
+            self.kernel = kernel;
+        }
+        let mut whole = self.world.restore(&undo.domains);
+        self.restored_domains();
+        self.world.restore_origin_seqs(&undo.origins);
+        self.world.dead = undo.dead;
+        for (id, state) in undo.actors {
+            match state {
+                Some(state) => whole &= self.restore_actor(id, &state).is_ok(),
+                None => {
+                    self.drop_instance(id);
+                    if let Some(slot) = self.actors.get_mut(&id) {
+                        slot.swapped = None;
+                    }
+                }
+            }
+        }
+        if whole {
+            Ok(())
+        } else {
+            Err(HostError::Malformed(
+                "a refused restore could not be put back",
+            ))
+        }
+    }
+
+    /// The replacing half of a restore: the kernel, the domains, the actors. The kernel it
+    /// replaces is left in `undo`.
+    fn restore_applying(
+        &mut self,
+        checkpoint: &Checkpoint,
+        detail: bool,
+        undo: &mut UndoPoint,
+    ) -> Result<Applied, HostError> {
         let applied_before = self.kernel.applied_interventions().to_vec();
         let undone: Vec<AppliedIntervention> = applied_before
             .get(checkpoint.kernel.applied_interventions.len()..)
@@ -494,7 +611,8 @@ impl<E: Engine> Run<E> {
         let mut config = self.kernel.config().clone();
         // Detail by replay records from the restore on, the start's `init` included.
         config.keep_records |= detail;
-        self.kernel = Kernel::restore(config, checkpoint.kernel.clone());
+        let restored = Kernel::restore(config, checkpoint.kernel.clone());
+        undo.kernel = Some(std::mem::replace(&mut self.kernel, restored));
         self.kernel.trace.set_kept(kept_records);
         self.kernel.trace.watch(watched);
         if !self.world.restore(&checkpoint.domains) {
@@ -511,6 +629,24 @@ impl<E: Engine> Run<E> {
         for (id, state) in &checkpoint.actors {
             self.restore_actor(*id, state)?;
         }
+        Ok(Applied {
+            undone,
+            replay_pending,
+        })
+    }
+
+    /// What is done once the state is restored and cannot be refused: the interventions after the
+    /// checkpoint's instant, the notice, and the run's own bookkeeping.
+    fn restore_finished(
+        &mut self,
+        checkpoint: &Checkpoint,
+        detail: bool,
+        applied: Applied,
+    ) -> Result<(), HostError> {
+        let Applied {
+            undone,
+            replay_pending,
+        } = applied;
         if self.replay_against.is_some() || detail {
             // A replay, or detail by replay: what was undone is still to come at its instant
             // (RFC 001 rule 36).

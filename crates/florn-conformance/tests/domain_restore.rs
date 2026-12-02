@@ -110,3 +110,47 @@ fn a_state_that_is_refused_changes_nothing() {
     assert!(!d.restore(&changed), "a cut state is not a state");
     assert_eq!(d.export(), before, "and it changed nothing");
 }
+
+#[test]
+fn a_domain_accepts_exactly_what_it_exports_in_every_shipped_scenario() {
+    // The rule for every domain, the market's included (PR-58a): `restore` accepts what `export`
+    // can produce, an empty export (the circuit with no plant) as well as a full one.
+    let mut checked = 0;
+    for shipped in shipped::all() {
+        let manifest = shipped.scenario.manifest();
+        for circuit in [false, true] {
+            let mut d: Box<dyn Domain> = if circuit {
+                Box::new(CircuitDomain::new(Limits::native()))
+            } else {
+                Box::new(NetworkDomain::new())
+            };
+            d.compose(&manifest, 1);
+            let state = d.export();
+            assert!(
+                d.restore(&state),
+                "{}: {} refuses what it exports",
+                shipped.scenario.name,
+                if circuit {
+                    "the circuit"
+                } else {
+                    "the network"
+                }
+            );
+            assert_eq!(d.export(), state);
+            checked += 1;
+        }
+    }
+    assert!(checked > 40, "{checked} (scenario, domain) pairs");
+}
+
+#[test]
+fn the_network_refuses_empty_bytes_because_it_never_exports_them() {
+    for (scenario, circuit) in CASES {
+        if !circuit {
+            let mut d = composed(scenario, false);
+            let before = d.export();
+            assert!(!d.restore(&[]), "{scenario}");
+            assert_eq!(d.export(), before, "{scenario}: and nothing changed");
+        }
+    }
+}

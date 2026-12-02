@@ -1038,9 +1038,8 @@ impl Domain for NetworkDomain {
     }
 
     fn restore(&mut self, bytes: &[u8]) -> bool {
-        if bytes.is_empty() {
-            return true;
-        }
+        // Its export is never empty (a count comes first), so empty bytes are not its state: it
+        // accepts exactly what it exports (RFC 015 rule 20).
         // Everything is read and checked before anything is applied: bytes that are not a state of
         // this domain return `false` and change nothing (RFC 015 rule 20).
         struct LinkState {
@@ -1099,6 +1098,11 @@ impl Domain for NetworkDomain {
         if !d.done() {
             return false;
         }
+        // Its export holds every link once: a state with fewer or more is not one it exports.
+        let distinct: BTreeSet<u32> = links.iter().map(|l| l.id).collect();
+        if links.len() != self.links.len() || distinct.len() != links.len() {
+            return false;
+        }
         for s in links {
             if let Some(l) = self.links.get_mut(&s.id) {
                 l.enabled = s.enabled;
@@ -1112,7 +1116,9 @@ impl Domain for NetworkDomain {
             }
         }
         self.down = down.into_iter().collect();
-        self.blackholes.extend(blackholes);
+        // The state replaces what there is (a restore goes back as well as forward): the black
+        // holes that were counted since are not kept.
+        self.blackholes = blackholes.into_iter().collect();
         true
     }
 }

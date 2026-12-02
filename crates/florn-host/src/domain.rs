@@ -1180,12 +1180,24 @@ impl Composite {
             })
             .collect()
     }
-    /// Restore every domain's state; `false` names a domain that refused its bytes.
+    /// Restore every domain's state; `false` when a domain refused its bytes, and then **every
+    /// domain is as it was**: the ones that had applied theirs are given back what they exported
+    /// first (a domain accepts exactly what its `export` produces; RFC 015 rule 20).
     pub fn restore(&mut self, states: &BTreeMap<String, Vec<u8>>) -> bool {
-        self.domains.iter_mut().all(|d| {
+        let before = self.export();
+        for i in 0..self.domains.len() {
+            let d = &mut self.domains[i];
             let bytes = states.get(d.name()).map(Vec::as_slice).unwrap_or(&[]);
-            d.restore(bytes)
-        })
+            if !d.restore(bytes) {
+                // The refusing domain changed nothing (the same rule); those before it did.
+                for earlier in &mut self.domains[..i] {
+                    let own = before.get(earlier.name()).map(Vec::as_slice).unwrap_or(&[]);
+                    let _ = earlier.restore(own);
+                }
+                return false;
+            }
+        }
+        true
     }
 }
 
