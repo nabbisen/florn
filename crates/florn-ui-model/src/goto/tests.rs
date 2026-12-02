@@ -63,6 +63,14 @@ fn core(text: &str, tick: &str) -> Result<u64, Problem> {
 }
 
 #[test]
+fn there_is_one_conversion_and_it_is_the_cores() {
+    // The view model names the core's function and holds no second one (decision D5).
+    let a: fn(&str, &str) -> Result<u64, Problem> = target_ticks;
+    let b: fn(&str, &str) -> Result<u64, florn_model::TargetRefusal> = florn_model::target_ticks;
+    assert_eq!(a as usize, b as usize);
+}
+
+#[test]
 fn it_agrees_with_the_cores_conversion_of_a_quantity() {
     let numbers = [
         "0",

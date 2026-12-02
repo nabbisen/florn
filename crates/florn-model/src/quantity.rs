@@ -318,6 +318,61 @@ pub enum QuantityRefusal {
     },
 }
 
+/// Why a "Go to" target is refused at the field (RFC 009 rule 19).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TargetRefusal {
+    /// Nothing was written.
+    Empty,
+    /// Not a number of ticks and not a time with a time unit (`s`, `ms`, `us`, `ns`, `ps`, `fs`),
+    /// or the scenario's tick is not one of the three.
+    NotATime,
+    /// A number with a point or an exponent but no unit: `1.5` is not a count of ticks.
+    NeedsUnit,
+    /// A time that is not a whole number of ticks of this scenario (`1.5ns` at a tick of `1ns`).
+    NotWholeTicks,
+    /// More than the 64 bits of ticks a run can have, or a number too long to read.
+    OutOfRange,
+}
+
+/// The tick a person asked for: `text` is a count of ticks (digits only) or a time with its unit
+/// (`1s`, `250ms`), read as rule 23 reads a quantity and converted as rule 25 converts a time, by
+/// exact decimal arithmetic, to a whole number of the scenario's ticks. `tick` is the scenario's
+/// tick length as written (`1ns`). This is the one conversion of a time typed by a person: the
+/// view model and the host use it, and no front end keeps a copy.
+pub fn target_ticks(text: &str, tick: &str) -> Result<u64, TargetRefusal> {
+    let t = text.trim();
+    if t.is_empty() {
+        return Err(TargetRefusal::Empty);
+    }
+    // Only digits: a count of ticks.
+    if t.bytes().all(|b| b.is_ascii_digit()) {
+        return t.parse::<u64>().map_err(|_| TargetRefusal::OutOfRange);
+    }
+    let tick = TickLength::parse(tick).ok_or(TargetRefusal::NotATime)?;
+    // A sign is never a time here, whatever follows it.
+    if t.starts_with('-') {
+        return Err(TargetRefusal::NotATime);
+    }
+    match Quantity::classify(t) {
+        Err(QuantityRefusal::MissingUnit) => Err(TargetRefusal::NeedsUnit),
+        // A number too long to read: out of range only when its unit is a time unit.
+        Err(QuantityRefusal::OutOfRange { unit, .. }) => {
+            if Quantity::time_unit_femto_exponent(&unit).is_some() {
+                Err(TargetRefusal::OutOfRange)
+            } else {
+                Err(TargetRefusal::NotATime)
+            }
+        }
+        Err(_) => Err(TargetRefusal::NotATime),
+        Ok(q) => match q.to_ticks(tick) {
+            Ok(Some(n)) => Ok(n),
+            Ok(None) => Err(TargetRefusal::OutOfRange),
+            Err(None) => Err(TargetRefusal::NotATime),
+            Err(Some(_)) => Err(TargetRefusal::NotWholeTicks),
+        },
+    }
+}
+
 /// The most characters of a refused token that an error carries.
 const SHOWN: usize = 64;
 

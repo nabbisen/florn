@@ -191,3 +191,50 @@ fn a_sign_is_read_only_where_it_is_asked_for() {
         Some(QuantityRefusal::Malformed)
     );
 }
+
+// "Go to…": the one conversion of a time a person typed (decision D5 of Phase 5). The view model
+// names this function; its own tests compare it with the arithmetic of a quantity.
+mod target {
+    use crate::quantity::{TargetRefusal as T, target_ticks};
+
+    #[test]
+    fn a_count_of_ticks_is_a_count_of_ticks() {
+        assert_eq!(target_ticks("0", "1ns"), Ok(0));
+        assert_eq!(target_ticks(" 1900 ", "1ns"), Ok(1900));
+        assert_eq!(target_ticks("18446744073709551615", "1ns"), Ok(u64::MAX));
+        assert_eq!(
+            target_ticks("18446744073709551616", "1ns"),
+            Err(T::OutOfRange)
+        );
+        assert_eq!(target_ticks("", "1ns"), Err(T::Empty));
+        assert_eq!(target_ticks("   ", "1ns"), Err(T::Empty));
+    }
+
+    #[test]
+    fn a_time_is_converted_to_the_scenarios_ticks() {
+        assert_eq!(target_ticks("1s", "1ns"), Ok(1_000_000_000));
+        assert_eq!(target_ticks("250ms", "1ns"), Ok(250_000_000));
+        assert_eq!(target_ticks("1.5us", "1ns"), Ok(1_500));
+        assert_eq!(target_ticks("1e-3s", "1ns"), Ok(1_000_000));
+        assert_eq!(target_ticks("2ns", "1ps"), Ok(2_000));
+        assert_eq!(target_ticks("1ms", "1fs"), Ok(1_000_000_000_000));
+    }
+
+    #[test]
+    fn every_refusal_has_its_own_reason() {
+        assert_eq!(target_ticks("1.5ns", "1ns"), Err(T::NotWholeTicks));
+        assert_eq!(target_ticks("1.5", "1ns"), Err(T::NeedsUnit));
+        assert_eq!(target_ticks("1e3", "1ns"), Err(T::NeedsUnit));
+        assert_eq!(target_ticks("5V", "1ns"), Err(T::NotATime));
+        assert_eq!(target_ticks("-1s", "1ns"), Err(T::NotATime));
+        assert_eq!(target_ticks("1 s", "1ns"), Err(T::NotATime));
+        assert_eq!(target_ticks("1s", "5ns"), Err(T::NotATime));
+        assert_eq!(target_ticks("99999999999s", "1ns"), Err(T::OutOfRange));
+        assert_eq!(target_ticks("1e2000s", "1ns"), Err(T::OutOfRange));
+        // A number too long to read, with a unit that is not a time: the unit is the reason.
+        assert_eq!(
+            target_ticks("3402823669209384634633746074317682114551V", "1ns"),
+            Err(T::NotATime)
+        );
+    }
+}

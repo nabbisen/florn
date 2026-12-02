@@ -14,6 +14,7 @@ pub mod notification;
 
 pub use catalogue::{CATALOGUE, Code, Entry, FaultCode, ParamType, ScopeKind};
 pub use display::{DisplayPath, Record as DisplayRecord, Reduced, Transport};
+pub use florn_model::{TargetRefusal, target_ticks};
 pub use message::{
     Answer, CONTROL_VERSION, ChangeSummary, ChannelSummary, Command, DecodeError, Envelope,
     ExportKind, FieldValue, FileKind, Message, Pacing, Progress, Query, Residency, RunState,
