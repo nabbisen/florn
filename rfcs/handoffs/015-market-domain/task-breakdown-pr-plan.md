@@ -47,5 +47,6 @@ Entry point: [`README.md`](./README.md). One unit per change, in this order; a u
 |---|---|---|---|
 | PR-58 | Accepted 2026-12-02 | `8ec8541` to `d74941e` | The network's restore fixed (found by the new target); the publish dry run is omitted from the unit routine until the version changes, and PR-74 and PR-75 run it |
 | PR-58a | Accepted 2026-12-02 | `1950336` | A refused in-place restore puts the run back; `Composite::restore` all-or-nothing; the network accepts exactly what it exports (black-hole counts replaced, not added) |
-| PR-59 | Next | — | — |
-| PR-60 to PR-75 | Not started | — | — |
+| PR-59 | Accepted 2026-12-03 | `7b9232c` | `quantity_whole`, the one conversion; a built-in at the Host's maxima; every built-in fault ends the run (two were silent). Follow-ups in PR-60's first commit: a too-large `Integer` parameter is `quantity.out-of-range`; `run.builtin-faulted`'s reasons are identifiers. WebKit re-run pending GitHub's macOS capacity |
+| PR-60 | Next | — | — |
+| PR-61 to PR-75 | Not started | — | — |
