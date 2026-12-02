@@ -43,7 +43,7 @@ _None at present._
 
 | ID | Title | Accepted | Implemented by |
 |----|-------|----------|----------------|
-| 015 | [Market domain: instruments, sessions, the venue and the flow as built-ins, the message contract, money, the core's findings](./accepted/015-market-domain.md) | 2026-12-02 | Phase 5, release 0.5.0; handoff package to be written |
+| 015 | [Market domain: instruments, sessions, the venue and the flow as built-ins, the message contract, money, the core's findings](./accepted/015-market-domain.md) | 2026-12-02 | Phase 5, release 0.5.0; [handoff package](./handoffs/015-market-domain/README.md) |
 | 016 | [The market venue: latency, arrivals, the order book and matching, self-trades, limits, the flow, shocks, money and its bounds, price bars](./accepted/016-market-venue.md) | 2026-12-02 | Phase 5, release 0.5.0 |
 | 017 | [The market workspace: the price chart, the book, profit and loss, exact numbers, the model stated, the market lab and journey J8](./accepted/017-market-workspace.md) | 2026-12-02 | Phase 5, release 0.5.0 |
 
@@ -78,3 +78,5 @@ _None yet._
 | 005 | [Phase 1 handoff package — core on two engines, release 0.1.0](./handoffs/005-host-architecture/README.md): implementation handoff, task breakdown and PR plan, acceptance and QA checklist; implements RFC 001 to 007 | 2026-10-14 |
 | 008 | [Phase 2 handoff package — network learning lab, release 0.2.0](./handoffs/008-network-domain/README.md): implementation handoff, task breakdown and PR plan, acceptance and QA checklist; implements RFC 008 and the 0.2 rules of RFC 005 | 2026-10-24 |
 | 009 | [Phase 3 handoff package — depth, release 0.3.0](./handoffs/009-depth/README.md): implementation handoff, task breakdown and PR plan, acceptance and QA checklist; implements RFC 009, 010 and 011 and the 0.3 rules of RFC 001, 003 and 005 | 2026-10-29 |
+| 012 | [Phase 4 handoff package — circuit and control, release 0.4.0](./handoffs/012-circuit-domain/README.md): implementation handoff, task breakdown and PR plan, acceptance and QA checklist, verifier brief; implements RFC 012 to 014 and the patch release 0.4.1 | 2026-10-31 |
+| 015 | [Phase 5 handoff package — market, release 0.5.0](./handoffs/015-market-domain/README.md): implementation handoff, task breakdown and PR plan, acceptance and QA checklist, verifier brief; implements RFC 015 to 017 | 2026-12-02 |

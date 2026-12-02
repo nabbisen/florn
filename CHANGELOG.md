@@ -4,6 +4,10 @@ All notable changes to florn are recorded here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+- RFC 015, 016 and 017, accepted 2026-12-02: the market domain, the venue and the market workspace, for 0.5.0.
+- The Phase 5 handoff package `rfcs/handoffs/015-market-domain/`: eighteen units (PR-58 to PR-75) in four milestones, the checks per unit, and the brief for a verifier session.
+
 ## [0.4.1] - 2026-12-01
 
 A patch release (the roadmap's rule: it corrects a defect that gives a wrong result). A scheduled change that would do nothing was accepted and ignored, so the run was not the scenario its author wrote; it is now refused at load with `change.unsupported`. It adds no feature; the release notes with who is affected and what to do are `docs/src/releases/0.4.1.md`. The shipped modules and scenarios are 0.4.0's, byte for byte, and no recorded digest changed (PR-57).
