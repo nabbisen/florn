@@ -6,6 +6,7 @@ All notable changes to florn are recorded here. The format follows [Keep a Chang
 
 ### Added
 - RFC 015, 016 and 017, accepted 2026-12-02: the market domain, the venue and the market workspace, for 0.5.0.
+- The requirements, revision 4 (the market's words in the glossary), and the external design, revision 4 proposed (the market workspace, journey J8, the decisions of §10.2).
 - The Phase 5 handoff package `rfcs/handoffs/015-market-domain/`: eighteen units (PR-58 to PR-75) in four milestones, the checks per unit, and the brief for a verifier session.
 
 ## [0.4.1] - 2026-12-01

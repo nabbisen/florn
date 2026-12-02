@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| **Document** | florn external design, revision 3 |
-| **Status** | Revision 3 **proposed** 2026-10-31 for the owner's acceptance: the circuit workspace, with the decisions of §10.1. Revision 2 was accepted 2026-10-14, with the five decisions of §10 taken, and supersedes the draft of 2026-09-28. |
+| **Document** | florn external design, revision 4 |
+| **Status** | Revision 4 **proposed** 2026-12-02 for the owner's acceptance: the market workspace, with the decisions of §10.2. Revision 3 was proposed 2026-10-31: the circuit workspace, with the decisions of §10.1. Revision 2 was accepted 2026-10-14, with the five decisions of §10 taken, and supersedes the draft of 2026-09-28. |
 | **Owner** | nabbisen |
 | **Scope** | What a person or a program sees of florn: the system's boundaries, the personas and their journeys, the user interface, the control interface, the files, the failure semantics, the hosting, and the vocabulary. |
 | **Not here** | How the Host is built (RFC 005), what a guest is (RFC 002), how a module is admitted and limited (RFC 003), the scenario model and package (RFC 004), determinism (RFC 001), the threat model (RFC 006), the error catalogue (RFC 007). This document cites them and does not restate them. |
-| **Change history** | Revision 1, 2026-09-28: draft, with a role model, a workspace model, an authorization matrix, a data model, and a threat model. Revision 2, 2026-10-14: the role, workspace, and authorization models are retired (florn is a single-user local tool, SEC-010); the data model and the threat model moved to the RFCs; the user interface, the personas, the control interface, and the vocabulary are designed from the accepted requirements, RFC 001 to 005, and the Stage 0 proofs of concept. Accepted the same day; §10 records the decisions. Amended 2026-10-20 (release 0.1.0): the runner's replay takes the scenario and the modules again. Amended 2026-10-31 (after release 0.3.0): the checkpoint file in §3.9, the runner's `resume` and the 0.3 options, the measured capacity figure. Revision 3, 2026-10-31 (release 0.4.0, proposed): the circuit workspace of RFC 012 to 014 — journey J7, the schematic and the plots (§3.2), the inspectors of a plant (§3.6), the states of a plant that stops converging and of a replay compared within tolerance or not at all (§3.8), the additions to the control interface (§4), the circuit's terms (§8), the decisions of §10.1, and the traceability row of §3.2; the Newcomer persona's planning cell. |
+| **Change history** | Revision 1, 2026-09-28: draft, with a role model, a workspace model, an authorization matrix, a data model, and a threat model. Revision 2, 2026-10-14: the role, workspace, and authorization models are retired (florn is a single-user local tool, SEC-010); the data model and the threat model moved to the RFCs; the user interface, the personas, the control interface, and the vocabulary are designed from the accepted requirements, RFC 001 to 005, and the Stage 0 proofs of concept. Accepted the same day; §10 records the decisions. Amended 2026-10-20 (release 0.1.0): the runner's replay takes the scenario and the modules again. Amended 2026-10-31 (after release 0.3.0): the checkpoint file in §3.9, the runner's `resume` and the 0.3 options, the measured capacity figure. Revision 3, 2026-10-31 (release 0.4.0, proposed): the circuit workspace of RFC 012 to 014 — journey J7, the schematic and the plots (§3.2), the inspectors of a plant (§3.6), the states of a plant that stops converging and of a replay compared within tolerance or not at all (§3.8), the additions to the control interface (§4), the circuit's terms (§8), the decisions of §10.1, and the traceability row of §3.2; the Newcomer persona's planning cell. Revision 4, 2026-12-02 (release 0.5.0, proposed): the market workspace of RFC 015 to 017 — journey J8, the price chart, the book ladder and the profit and loss table (§3.2), interventions kept as scheduled changes with their `kind` (§3.4, §3.5), the inspectors of the venue, a session and a flow (§3.6), the market's statement that it is a model (§7), the market's terms (§8), the decisions of §10.2, and the traceability rows of §3.2 and §3.6. |
 
 Requirement identifiers refer to the [requirements specification](./requirements.md). RFC numbers refer to `rfcs/` in the repository.
 
@@ -52,6 +52,7 @@ A journey is one complete task. A release is accepted when its journeys work (re
 | J5 | Import a module from a file, see its manifest and hash, place it in a topology, run. | 0.3 | §22.3 |
 | J6 | Run the same scenario headless on the Native Host and compare the digest with the browser's. | 0.1 | AC-001, AC-003 |
 | J7 | Open the motor lab, run it, watch the speed settle and the controller's samples step along it, see the load step, change the set point, export the run with its trace and payloads, and replay it to a match or a match within tolerance. | 0.4 | §22.3 |
+| J8 | Open the market lab, run it, watch the price form in the chart, the ladder move and the profit and loss table change; see the two trend followers earn differently because of latency; halt trading by an intervention at a later time and see orders rejected with `halted` in the timeline; keep the intervention as a scheduled change and save the scenario, the keep dialog showing no warning; export the run record with its trace, and replay it under the Native Host to `matched` (RFC 017 rule 10). | 0.5 | §22.3 |
 
 Across all journeys: the language switches without reload and Japanese is typed through an input method (AC-012); no request leaves the origin (AC-013); the application starts offline (AC-014); every control works by keyboard (AC-015); the owner confirms that each control did what its label led them to expect (AC-016).
 
@@ -92,7 +93,7 @@ One window, one scenario, one run at a time.
 |---|---|---|
 | Header | Scenario name; run controls; language; status line (logical time, pacing, offline state, capacity or swapping notice when relevant) | UI-003, UI-011, WEB-007 |
 | Actor list | Every actor by name, in a list that is one Tab stop; arrow keys move inside it; Enter selects. The accessible twin of the canvas. | UI-008 |
-| Topology or scene | The domain's view: nodes, connections, moving messages; for the circuit domain a schematic of the plant (RFC 014 rule 6); a book and tape for finance. Drawn by the scene layer on a 2D canvas (RFC 005 §8). | UI-001, NET-008, PHY-011, FIN-007 |
+| Topology or scene | The domain's view: nodes, connections, moving messages; for the circuit domain a schematic of the plant (RFC 014 rule 6); for the market domain a price chart of candles in one ink with volume below, the book ladder and the profit and loss table, and the sessions' topology one key away (RFC 017 rule 6); the chart's accessible twin is a table of the bar at the cursor (RFC 017 rule 7). Drawn by the scene layer on a 2D canvas (RFC 005 §8). | UI-001, NET-008, PHY-011, FIN-007, FIN-008 |
 | Inspector | The selected element's details (§3.6). Fields are enabled only when something is selected. | UI-004 |
 | Timeline | The ordered events of the run (§3.7). | OBS-004 |
 | Plots | Sampled values over logical time, when a domain defines them: for the circuit domain the sensors' and the controllers' series, with each controller sample marked as a step (RFC 014 rules 1 to 8). Visible together with the rest when the window allows (UI-005); otherwise a tab. | PHY-011, UI-005, OBS-009 |
@@ -120,7 +121,7 @@ The status line always shows the current instant as a time with a unit and as a 
 | Place an actor | From a palette of actor kinds: the bundled modules and built-ins of the scenario's domains, and imported modules. The interface assigns the identity (RFC 004 rule 7) and a name the user can change. | UI-002, BUS-008 |
 | Connect | Drag from a port to a port; or select two ports and connect. A connection may join more than two ports where the domain allows (RFC 004 rule 2). | BUS-001 |
 | Set attributes | A form from the actor kind's parameters (RFC 002 rule 12) or the domain's connection attributes. Quantities are typed as one token with a unit (`5ms`, `1.2ohm`); the field shows the expected dimension and refuses a bare number with the reason (RFC 004 rules 23 to 25). | DATA-010 |
-| Schedule a change | "At 30 s, take this link down" is a scheduled change in the scenario (RFC 004 §3.8), listed under the timeline before the run starts. | RFC 001 §7.1 |
+| Schedule a change | "At 30 s, take this link down" is a scheduled change in the scenario (RFC 004 §3.8), listed under the timeline before the run starts. From release 0.5 a change may carry an intervention's `kind`, and a market change always does (RFC 015 finding C-1). | RFC 001 §7.1 |
 | Validate | Continuously, with every error shown at the field it concerns and in a list, each with its code and text (RFC 004 §7). A scenario with errors cannot run; the Run control says why. | SEC-005, UI-009 |
 | Edit during a run | Allowed as interventions: the change applies at the next instant boundary, the interface shows at which, and the run's intervention list grows (§3.5). | DES-011, BUS-008 |
 
@@ -128,15 +129,17 @@ Every scenario has an `end` (RFC 004 rule 14). The interface asks for it when a 
 
 In release 0.4 a circuit scenario is loaded (a bundled lab, or a file), its parameters, solver profile and interventions are edited, and it is saved; placing built-ins and drawing nets is a later release, and the interface says so where the palette would be (RFC 014 rule 16). For the circuit domain this is a recorded limitation of UI-002.
 
+In release 0.5 a market scenario is edited the same way: its parameters, sessions and scheduled changes; placing a venue or a flow graphically is a later release (RFC 017 rule 15). For the market domain this is a recorded limitation of UI-002.
+
 ### 3.5 Interventions
 
-An intervention is any change the user makes to the running world: breaking or restoring a link, changing a parameter, adding or removing an actor, continuing past `end`.
+An intervention is any change the user makes to the running world: breaking or restoring a link, changing a parameter, adding or removing an actor, halting or resuming trading, continuing past `end`.
 
 1. The control that causes it says so ("Take link l31 down at the next instant").
 2. The Host applies it at the next instant boundary and reports the instant; the interface shows it ("applied at 30.000 012 s") and adds it to the run's intervention list.
 3. The timeline shows it as an event of its own class, distinguishable from the scenario's scheduled changes.
 4. Replay applies the recorded interventions at their instants (RFC 001 rule 36); the interface says so before replay starts.
-5. The user can turn a run's interventions into scheduled changes of a new scenario ("Save as scenario with these changes"). An intervention that a scheduled change cannot express (one addressed to an actor, such as a message or a node taken down, or a frozen signal, as of 0.4.1) stays in the list and says why; it is never saved as a change that would do nothing (RFC 004 rule 20).
+5. The user can turn a run's interventions into scheduled changes of a new scenario ("Save as scenario with these changes"). From release 0.5 every intervention can be kept: a change may carry `kind`, and "keep" always writes it; a change without `kind`, the only form of 0.4, is still read (RFC 015 finding C-1). A kept intervention acts at the start of its tick and is a change, not an intervention, in the trace. For one requested for a later tick that changes nothing the actors see; one applied at once moves before the other events of its instant, and the keep dialog says so for that kind only. Nothing is saved as a change that would do nothing (RFC 004 rule 20). In 0.4.1 an intervention addressed to an actor, such as a message or a node taken down, or a frozen signal, could not be kept, stayed in the list, and said why.
 
 ### 3.6 Inspectors
 
@@ -145,16 +148,21 @@ An intervention is any change the user makes to the running world: breaking or r
 | Actor | Name and identity; kind and module hash; configuration as declared by the manifest with units; status (running, faulted with the fault kind and metered work, not resident); the faults of this run; the telemetry channels with their latest values and a link to the plot; "open in timeline". | Reads the guest's memory; calls the guest (DES-012). Inspection that needs guest code runs on a copy restored from exported state (RFC 005 rule 19). |
 | Connection | Name and identity; its ports; the domain's attributes with units; the messages in flight on it. | |
 | Message | Origin, sequence number, instant sent and delivered; the raw bytes; the decoded fields where the domain provides a decoder (NET-007). | Decodes with guest code. |
-| World | The domain's state: for a plant the solver's step proposal, method, last iterations and rejected attempts and, when it stops, why and what to change (RFC 013 rule 17; RFC 014 rule 9); a venue's book; the link table. | |
+| World | The domain's state: for a plant the solver's step proposal, method, last iterations and rejected attempts and, when it stops, why and what to change (RFC 013 rule 17; RFC 014 rule 9); for a market the model price and the trading state (RFC 016 rule 14); the link table. | |
 | Built-in (circuit) | Its kind and parameters as written; from the last accepted step its pin voltages and current; a sensor's last sample. | Advances the plant to show a value (RFC 012 rule 8). |
 | Controller (circuit) | Its parameters and its last `control` report: what it read, what it set, the error it computed. | Calls the guest. |
 | Net and signal (circuit) | A net's voltage; a signal's held value, its unit and its producer. | |
+| Venue (market) | The instrument, the trading state, the last trade and the bar in progress; the best five levels of each side (price, quantity, number of orders), and every level on request; a row per session: owner, "faulted" and when, position, cash, profit and loss or "no price yet", resting orders, messages in flight and messages not sent. Amounts exact, in the currency; a position and a profit and loss with a sign and a word (RFC 016 rule 14; RFC 017 rules 4 and 5). The statement that the market is a model (§7). | Changes the book or the accounts: it reads the state after the last handled event (RFC 001 rule 39). |
+| Session (market) | Its latency; its market data's delay, the latency plus one tick (RFC 016 rule 4); its limits; its row of the venue's table. | |
+| Flow (market) | Its parameters; its resting orders; the orders it did not send, with the reason of the last; the model price, labelled "the model price: a seeded model, not a real market". The statement that the market is a model (§7). | |
 
 Editing in an inspector before a run changes the scenario; during a run it is an intervention (§3.5).
 
 ### 3.7 Timeline
 
 The ordered record of the run: activations, messages, timers, faults, interventions, scheduled changes, and domain events, each with its instant, its origin, and its target. Filters by actor, by kind, and by time window. "Step to here" advances or, from release 0.3, moves backward to the selected event's instant. The timeline reads the trace; it is never a source of truth of its own (RFC 001 rule 44).
+
+For a market run the timeline shows by default the changes, interventions, warnings, faults and rejections; the orders and the venue's reports, one record each, are a filter away (RFC 017 rule 6).
 
 ### 3.8 Faults, limits, and errors
 
@@ -176,6 +184,9 @@ Every message the Host produces for the user is a stable code with typed paramet
 | Replay matches within tolerance (a plant, on another Host) | "Replay matches within tolerance: 14 of 2,000 values differ in the last bits; the largest difference is 2.2e-16 rad/s, on m1.speed at 0.41 s." |
 | Replay cannot be compared (a plant) | "The digests differ and this record has no payloads, so the values cannot be compared. Export the run with its trace and payloads." |
 | A plant stops converging | "The plant stopped at 0.41 s: the solver could not converge at its smallest step (device d1, 50 iterations). Raise `newton.max-iterations`, choose `gear2`, lower `min-step` where it is above one tick, check the device model, or let the plant `hold` while the controller keeps sampling." |
+| A market would be too busy for one instant | "This market could need 118,776 events at one instant; the limit for the market is 50,000. Use fewer distinct latencies, or lower `max-resting` or `max-in-flight`." (RFC 016 rule 13) |
+| An agent faulted | Its row of the profit and loss table says "faulted at 61.2 s"; its resting orders were cancelled; its position and profit and loss stay as they were (RFC 016 rule 9). |
+| An agent sends more than its session allows | A warning, once per session: "Agent a2 sent more than `max-in-flight` allows; 140 messages were not sent." The session's inspector keeps the count (RFC 016 rule 3). |
 | The machine failed the Host | "The run ended: the machine could not provide memory within the limits. This condition is not reproducible; it is recorded in the diagnostic log." (RFC 001 rule 65) |
 
 Three families are never mixed (CTL-004): a value a guest receives from a domain function is the guest's business and is not shown as an error; a fault is a trace record and a state of an actor; an error of the user's input is a state of the form.
@@ -262,6 +273,8 @@ The headless runner (`florn` on the command line) is the automation user's front
 
 Release 0.4.0 adds to version 1 (RFC 012 section 11): `trace-window` entries carry the payloads of the reports, a new `inspect` query answers for a built-in (its kind, parameters and state), a net, a signal and the world, `replay` answers `matched`, `within-tolerance`, `diverged` or `needs-payloads` (RFC 013 rule 20), and the display stream's version is 2.
 
+Release 0.5.0 adds to version 1 (RFC 015 section 9): a scheduled change may carry an intervention's `kind` (C-1); a domain declares the series it draws, and a series may be an integer field (C-2 (a) to (c)); an `inspect` answer may carry exact amounts and tables, as a trailing optional section an older front end ignores (C-2 (d), (e)); a `message` intervention to a built-in is refused with `control.invalid` (C-7).
+
 ## 5. Failure and recovery semantics
 
 What the user sees and what is recorded, for every class of failure.
@@ -273,6 +286,7 @@ What the user sees and what is recorded, for every class of failure.
 | Invalid scenario | Loading | Every error at its field with code and text | Nothing runs | Fix the fields |
 | Module refused at admission | Import or loading | The reason, with the feature, import, or limit named | The diagnostic log | Replace the module; raise the limit |
 | Capacity exceeded | Starting | The need and the capacity, before anything is instantiated | The diagnostic log | Reduce; the Native Host; swapping (0.3) |
+| A built-in faults (a defect of the Host, from 0.5) | The run | The run ended with `host-fault`, naming the built-in (`run.builtin-faulted`) | A fault record; the diagnostic log | Report it; nothing in the scenario causes it (RFC 015 finding C-6) |
 | Solver non-convergence | A domain's step | A state of the world inspector with the step and the policy applied | A domain event in the trace | Change the solver profile or the step |
 | Telemetry dropped on the display path | Display | A count in the status area | Not in the trace | Nothing to recover: the trace is complete |
 | Replay divergence | A replay | The first divergent interval and the likely reasons | The comparison in the diagnostic log | Export both run records |
@@ -297,6 +311,10 @@ The interface and the documentation state, where a result is shown (UI-014):
 
 > Actors run their real code, but under florn's rules: an activation takes no logical time, there is no operating system, no clock, and no network stack beneath the actor, and the world around it — links, a circuit, a market — is simulated by florn. What you see proves how the actor's logic behaves under those rules. It does not measure the actor's speed on real hardware, and it does not prove that a real network or device would behave the same way. The metered work of each activation is recorded, so that a later version can relate it to time.
 
+A market says more, because there is no real behaviour it emulates (RFC 015 section 1). The first paragraph of the market lab's story, the guide's market chapter, the lab list's line for `market-lab`, and the venue's and the flow's inspectors each state, in both languages and from one set of catalogue keys (RFC 017 rule 9):
+
+> The venue and its flow are a seeded model, not a real market. Prices are in an invented currency. Nothing here predicts any real price.
+
 ## 8. Vocabulary
 
 The glossary of the requirements specification (§1) binds this document, the interface, and the public interfaces. Rules for its use (from the glossary paper test):
@@ -308,7 +326,7 @@ The glossary of the requirements specification (§1) binds this document, the in
 | Code | Type and module names follow the same words. A `Link` type exists only inside the network domain. |
 | Documentation | The glossary term; a new term is defined in the glossary before it is used. |
 
-Retired words never appear in the interface: *Pattern 1*, *Pattern 3*, *testbed*, *workspace* as a container, *snapshot* (it is *checkpoint*; *export* is the actor-level operation), *gas* and *fuel* (it is *budget*), *simulation* as a name for the product, *agent* and *node* as synonyms of actor.
+Retired words never appear in the interface: *Pattern 1*, *Pattern 3*, *testbed*, *workspace* as a container, *snapshot* (it is *checkpoint*; *export* is the actor-level operation), *gas* and *fuel* (it is *budget*), *simulation* as a name for the product, *agent* and *node* as synonyms of actor, *tick* for a price step (RFC 015 rule 5), *session* as a period of trading (RFC 017 rule 11).
 
 Catalogue defaults for the run controls and the main nouns, English and Japanese. The owner corrects the Japanese; the catalogue is the source afterwards.
 
@@ -319,6 +337,10 @@ Catalogue defaults for the run controls and the main nouns, English and Japanese
 | Replay · Playback · Checkpoint · Trace · Digest | 再実行 · 再生 · チェックポイント · トレース · ダイジェスト |
 | Learning lab · Package · Run record · Diagnostic log | 学習ラボ · パッケージ · 実行記録ファイル · 診断ログ |
 | Plant · Device model · Sampled controller · Net · Signal · Sample · Waveform · Set point · Load | プラント · デバイスモデル · サンプル制御器 · ネット · 信号 · サンプル · 波形 · 目標値 · 負荷 |
+| Agent · Venue · Instrument · Session · Flow · Model price | エージェント · 取引所 · 銘柄 · セッション · フロー · モデル価格 |
+| Order book · Limit order · Market order · Fill · Bid · Ask · Spread · Last trade · Halt | 板 · 指値注文 · 成行注文 · 約定 · 買気配 · 売気配 · スプレッド · 直近約定 · 取引停止 |
+| Price step · Lot · Position · Long · Short · Flat · Mark · Profit and loss · Gain · Loss · Even | 呼値単位 · ロット · ポジション · 買い持ち · 売り持ち · 持ち高なし · 評価価格 · 損益 · 利益 · 損失 · 損益なし |
+| Bar · Candle · Open · High · Low · Close · Volume | 足 · ローソク足 · 始値 · 高値 · 安値 · 終値 · 出来高 |
 
 ## 9. What revision 2 removed, and where it went
 
@@ -357,6 +379,23 @@ Proposed 2026-10-31; the owner's decision is recorded here when taken.
 | 8 | Graphical authoring of a plant is not in 0.4 and is recorded as a limitation of UI-002 for the circuit domain (§3.4; RFC 014 rule 16) | Accept |
 | 9 | J7 is the acceptance journey of release 0.4, beside the exit criterion of the roadmap | Accept |
 
+### 10.2 Decisions of revision 4
+
+Proposed 2026-12-02; each was taken in RFC 015 to 017, accepted by the owner that day. The owner's decision on the revision is recorded here when taken.
+
+| # | Decision | Recommendation |
+|---|---|---|
+| 10 | A candle is drawn in one neutral ink, hollow for a rise and filled for a fall; buy and sell get neutral hues with no red–green convention (§3.2; RFC 017 rules 6 and 7) | Accept |
+| 11 | A position and a profit and loss always carry a sign and a word: `+12 lots (long)`, `−12.50 CR (loss)`, `0.00 CR (even)` (§3.6; RFC 017 rule 4) | Accept |
+| 12 | Profit and loss before the first trade reads "no price yet", never zero (§3.6; RFC 017 rule 5) | Accept |
+| 13 | The market is stated to be a model in four places: the lab's story, the guide's market chapter, the lab list's line, the venue's and the flow's inspectors (§7; RFC 017 rule 9) | Accept |
+| 14 | A market run's timeline shows by default the changes, interventions, warnings, faults and rejections; the orders and the venue's reports are a filter away (RFC 017 rule 6) | Accept |
+| 15 | A session's inspector shows its market data's delay as the latency plus one tick, since market data is published once per tick (§3.6; RFC 016 rules 4 and 14) | Accept |
+| 16 | The keep dialog warns only for an intervention applied at once, which moves to the start of its tick when kept (§3.5; RFC 015 finding C-1) | Accept |
+| 17 | The Japanese terms of the market domain in §8 | Accept as defaults, to be improved as the Japanese catalogue was |
+| 18 | J8 is the acceptance journey of release 0.5, beside the exit criterion of the roadmap | Accept |
+| 19 | Graphical authoring of a market is not in 0.5 and is recorded as a limitation of UI-002 for the market domain (§3.4; RFC 017 rule 15) | Accept |
+
 ## 11. Traceability
 
 | Section | Requirements |
@@ -364,11 +403,11 @@ Proposed 2026-10-31; the owner's decision is recorded here when taken.
 | 1 | ARCH-007, WEB-001, WEB-002, WEB-009, WEB-010, SEC-001 to SEC-003, SEC-010, MIG-006 |
 | 2 | §2.1, §22.2, §22.3 |
 | 3.1 | UI-003, UI-007, UI-008, UI-009, UI-011, UI-012, UI-014, DES-011, DES-012, WEB-007, NFR-004 |
-| 3.2 | UI-001, UI-004, UI-005, OBS-004, OBS-009, NET-008, FIN-007, PHY-011 |
+| 3.2 | UI-001, UI-004, UI-005, OBS-004, OBS-009, NET-008, FIN-007, FIN-008, PHY-011 |
 | 3.3 | UI-003, DES-004, RFC 001 §2.1, RFC 004 rule 14 |
 | 3.4 | UI-002, BUS-001, BUS-008, DATA-010, SEC-005, RFC 004 §3, §4, §7 |
 | 3.5 | DES-011, RFC 001 §7 |
-| 3.6 | UI-004, UI-009, OBS-005, OBS-006, NET-007, PHY-011, DES-012 |
+| 3.6 | UI-004, UI-009, OBS-005, OBS-006, NET-007, PHY-011, FIN-007, DES-012 |
 | 3.7 | OBS-004, NET-009 |
 | 3.8 | UI-009, CTL-003, CTL-004, RFC 001 rule 65 |
 | 3.9 | DATA-002, DATA-004, DATA-006, WEB-005, WEB-012, SEC-006, SEC-007, SEC-008, ACT-009 |

@@ -3,11 +3,11 @@
 | | |
 |---|---|
 | **Project** | florn |
-| **Document** | Requirements specification, revision 3 |
-| **Status** | Accepted by the owner on 2026-10-13 |
+| **Document** | Requirements specification, revision 4 |
+| **Status** | Revision 4, 2026-12-02: the market's words, following RFC 015 to 017, which the owner accepted that day; no obligation changed. Revision 3 accepted by the owner on 2026-10-13 |
 | **Supersedes** | Requirements baseline of 2026-09-28 (private draft) |
 | **Owner** | Architect |
-| **Date** | 2026-10-13 |
+| **Date** | 2026-12-02 |
 | **Governing RFCs** | [RFC 001 — Determinism contract](../../rfcs/done/001-determinism-contract.md), [RFC 004 — Core model](../../rfcs/done/004-core-model.md) |
 
 florn is a local-first platform for executable testbeds. Isolated WebAssembly actors run the logic under test; a deterministic Host simulates the world around them. This document states what florn must do. How it does it is the subject of the RFCs.
@@ -57,7 +57,7 @@ One word for one concept. These definitions bind the documentation, the user int
 | **Module** | The file that contains a guest. |
 | **Actor** | One participant in a scenario with a stable identity. Backed by an instance of a guest, or a built-in of the Host. |
 | **Built-in** | An actor implemented by the Host itself, for things that need no sandbox, such as a passive circuit element or a noise source. |
-| **Domain** | A field of application with its own world, contracts, and views: network, circuit and control, finance. |
+| **Domain** | A field of application with its own world, contracts, and views: network, circuit and control, market. |
 | **World** | The domain-specific environment that the Host simulates around the actors: links, a physical plant, a market. |
 | **Contract** | A versioned interface between guest and Host, written in WIT. |
 | **Core contract** | The interfaces every domain shares: lifecycle, time, timers, randomness, telemetry. |
@@ -95,9 +95,33 @@ One word for one concept. These definitions bind the documentation, the user int
 | **Engine adapter, platform adapter** | The only Host-specific code: the first binds the kernel to a WebAssembly engine, the second to transport, storage, and pacing. |
 | **View model, scene, shell** | The three layers of the UI: what is shown; what to draw; the toolkit-specific surface. |
 | **Device model, sampled controller** | The two kinds of guest-backed actor in the circuit domain: evaluated by the solver without side effects, or activated at sample instants. |
-| **Venue** | The market world's exchange, with its order book. |
+| **Venue** | The market world's exchange: a built-in with one central limit order book. |
+| **Instrument** | What is traded at the venue, with its currency and price step; one per scenario in 0.5. |
+| **Session** | An agent's or a flow's connection to the venue; every message on it, either way, is delayed by its latency. Never a period of trading. |
+| **Agent** | A guest that trades through a session: a strategy, a market maker, a pricing or risk component. The flow trades too, but is the Host's model, not an agent. |
+| **Flow** | Host code that sends seeded orders through its session as a model of the rest of the market. |
+| **Model price** | The flows' shared model of a fair price, around which they place their orders. Not a market price: the venue never reads it and no agent receives it. |
+| **Order book** | The orders resting at the venue: bids from the highest price, asks from the lowest, each price level in arrival order. |
+| **Limit order** | An order to trade at its price or better; what does not trade rests on the book. |
+| **Market order** | An order to trade at whatever price the book offers. It never rests: what the book cannot fill is cancelled. |
+| **Bid, ask** | A resting order to buy, to sell; the best bid is the highest, the best ask the lowest. |
+| **Spread** | The difference between the best ask and the best bid. |
+| **Fill** | One execution of an order against a resting one, at the resting order's price. |
+| **Last trade** | The price and quantity of the venue's latest execution. |
+| **Halt** | The trading state in which orders are rejected and nothing executes; cancels are still handled. |
+| **Price step** | The smallest difference between two prices; every price is a whole number of price steps. Not a *tick*, which is the unit of logical time. |
+| **Lot** | The unit of an order's quantity and of a position. |
+| **Position** | The lots a session holds: positive when it has bought more than it sold. |
+| **Long, short, flat** | A position above, below, or at zero. |
+| **Mark** | The last trade's price, by which a position is valued. |
+| **Profit and loss** | A session's cash plus its position valued at the mark. Before the first trade there is no mark: "no price yet", never zero. |
+| **Gain, loss, even** | A profit and loss above, below, or at zero. |
+| **Bar** | The trades of one bar span, reported by the venue: open, high, low, close, volume and number of trades. A span without a trade has no bar. |
+| **Open, high, low, close** | The first, highest, lowest, and last trade price of a bar. |
+| **Volume** | The lots traded in a bar. |
+| **Candle** | A bar as drawn: a line from the low to the high and a body from the open to the close, hollow for a rise and filled for a fall. |
 
-Words retired from normative use: *Pattern 1*, *Pattern 2*, *Pattern 3*, *testbed* (use scenario or learning lab), *agent* and *node* as synonyms of actor (a *node* is a vertex of the topology graph; an *agent* is a market actor in the finance domain only), *simulation* as a name for the whole product.
+Words retired from normative use: *Pattern 1*, *Pattern 2*, *Pattern 3*, *testbed* (use scenario or learning lab), *agent* and *node* as synonyms of actor (a *node* is a vertex of the topology graph; an *agent* is the market domain's trading guest, defined above), *simulation* as a name for the whole product.
 
 ## 2. Purpose and vision
 
@@ -292,11 +316,11 @@ The control interface is the fourth contract, between the Host and any front end
 | PHY-011 | **Waveforms.** The user shall inspect time series of voltages, currents, positions, forces, and controller outputs. | `0.4` | study | demo |
 | PHY-012 | **Tolerance.** The circuit domain is continuous. Its RFC shall state the tolerance and comparison method for Tier 2 of RFC 001. | `0.4` | derived | inspect |
 
-## 14. Finance domain (FIN)
+## 14. Finance (FIN)
 
 | ID | Requirement | Release | Source | Verify |
 |---|---|---|---|---|
-| FIN-001 | **Agent actors.** Strategies, market makers, flow models, and pricing or risk components shall be actors. | `0.5` | study | test |
+| FIN-001 | **Market actors.** Strategies, market makers, flow models, and pricing or risk components shall be actors. | `0.5` | study | test |
 | FIN-002 | **Market contract.** The market contract shall provide initialisation, market data, execution reports, order submission and cancellation, and structured telemetry. Prices and quantities shall be integers in declared units. | `0.5` | study | test |
 | FIN-003 | **Venue.** The Host shall provide a venue with a central limit order book. | `0.5` | study | test |
 | FIN-004 | **Matching.** Matching shall be price–time priority, deterministic, with the seeded tie policy of RFC 001 available for equal-time orders. | `0.5` | study | test |
@@ -307,7 +331,7 @@ The control interface is the fourth contract, between the Host and any front end
 | FIN-009 | **Pricing actors.** The architecture should allow a pricing or risk actor to compute internally and report summaries. | `later` | study | test |
 | FIN-010 | **Statistical reduction.** Large trial output should be reduced in the actor or the Host, never shipped raw to the display. | `later` | study | test |
 | FIN-011 | **Replay readiness.** The agent contract shall permit later replacement of the simulated venue by replay of recorded market data on the Native Host. | `0.5` | study | inspect |
-| FIN-012 | **Discrete domain.** The finance domain is discrete under RFC 001: no floating point in any Host computation that reaches the trace. | `0.5` | derived | test |
+| FIN-012 | **Discrete domain.** The market domain is discrete under RFC 001: no floating point in any Host computation that reaches the trace. | `0.5` | derived | test |
 
 ## 15. Numerics (NUM)
 
@@ -516,3 +540,4 @@ Where each item left open at acceptance was decided; items 3, 6 and 7 wait for t
 | 1 | 2026-09-28 | Baseline derived from the founding study. Private draft. |
 | 3 | 2026-10-13 | Accepted by the owner. Governing RFCs 001 and 004 accepted the same day. No normative change. |
 | 2 | 2026-10-03 | Startup review applied. Release, source, and verification attributes added to every requirement. Duplicates merged (§23). Determinism delegated to RFC 001. New groups CTL. New requirements for admission, manifest, interventions, observation, randomness, zero-delay budget, built-ins, single Host core, composition, no third-party requests, version pinning, support matrix, durable storage, internationalisation, three-layer UI, conformance kit, compatibility policy, performance budgets, single local user, threat model, dependency policy, units, derived identifiers, canonical form, faulted-actor policy, two kinds of circuit actor, time coupling, discrete finance, guest ladder. Acceptance criteria restated per release. Glossary added; "Pattern 1/3" replaced by Browser Host and Native Host. |
+| 4 | 2026-12-02 | The market's words, following RFC 015 to 017 (accepted by the owner the same day): the glossary gains *agent* (a guest that trades through a session; the note on retired words follows it), *session*, *flow*, *model price* and the market terms of RFC 017 rule 11, and *venue* says it is a built-in; the *Domain* row and FIN-012 name the domain *market*; FIN-001's title reads *Market actors*, since a flow is not an agent. No obligation changed. |
