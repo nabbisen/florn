@@ -1239,16 +1239,29 @@ for (const name of browsers) {
       const rowsNow = await page.locator("#timeline li.row").count();
       check(rowsNow === 300 && (await stops.count()) === 1, `${name}: PR-58 a window that has filled has one Tab stop in the timeline`, { rows: rowsNow, stops: await stops.count() });
       // The window moves under the rows it has when the filter changes: the rows of the activations
-      // that remain are kept, the older ones are added before them. There is still one Tab stop and
-      // it is the first row, then and when the filter is lifted.
-      const firstStop = () => page.locator('#timeline li.row:first-child > button:not(.step-to)[tabindex="0"]').count();
-      for (const [step, label] of [[1, "after the filter keeps the activations"], [0, "after the filter is lifted"]]) {
+      // that remain are kept, the older ones are added before them. There is one Tab stop, and it is
+      // the entry that last had focus while that entry is in the window, else the first row. The last
+      // row that is not an activation is given focus: it leaves the window with the filter (the first
+      // row is the stop) and comes back with it (the stop is that row again).
+      const other = await page.$$eval("#timeline li.row", (lis) => {
+        let at = -1;
+        lis.forEach((li, i) => { if (!/^activation/.test(li.querySelector(".kind").textContent)) at = i; });
+        return at;
+      });
+      check(other >= 0, `${name}: PR-58 the timeline's window holds a row that is not an activation`, { other });
+      await page.locator("#timeline li.row").nth(other).locator("button:not(.step-to)").focus();
+      const stopIs = (index) => page.locator("#timeline li.row").nth(index).locator('button:not(.step-to)[tabindex="0"]').count();
+      check((await stops.count()) === 1 && (await stopIs(other)) === 1, `${name}: PR-58 the row that had focus is the timeline's Tab stop`, { stops: await stops.count(), other });
+      for (const [label, expectFirst] of [["after the filter keeps the activations", true], ["after the filter is lifted", false]]) {
         await page.click('input.kind-filter[data-kind="activation"]');
         await sleep(500);
         const n = await page.locator("#timeline li.row").count();
         const all = await stops.count();
+        const where = await page.$$eval("#timeline li.row", (lis) => lis.map((li, i) => [i, li.querySelector('button[tabindex="0"]') !== null, li.querySelector(".kind").textContent + " " + li.querySelector(".tick").textContent]).filter((r) => r[1]));
         const ticks = await page.$$eval("#timeline li.row .tick", (els) => els.map((e) => Number(e.textContent.replace(/,/g, ""))));
-        check(n > 0 && all === 1 && (await firstStop()) === 1 && ticks.every((t, i) => i === 0 || t >= ticks[i - 1]), `${name}: PR-58 the timeline has one Tab stop, the first row, ${label}`, { step, rows: n, stops: all, first: await firstStop() });
+        // Lifted, the row that had focus is in the window again, at the place it had.
+        const right = expectFirst ? where.length === 1 && where[0][0] === 0 : where.length === 1 && /^(?!activation)/.test(where[0][2]);
+        check(n > 0 && all === 1 && right && ticks.every((t, i) => i === 0 || t >= ticks[i - 1]), `${name}: PR-58 the timeline has one Tab stop, ${expectFirst ? "its first row" : "the row that had focus"}, ${label}`, { rows: n, stops: all, where });
       }
       const text = (row) => row.evaluate((li) => [".tick", ".kind", ".who", ".code", ".detail"].map((c) => li.querySelector(c).textContent).join("|"));
       // A row of an activation that sent opens the message in the inspector; one that did not is
