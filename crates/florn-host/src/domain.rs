@@ -245,6 +245,11 @@ pub enum EndRequest {
     NonConvergence,
     /// A guest of its world faulted and its policy is `stop-run` (`actor-fault`).
     ActorFault,
+    /// The domain found a defect of the Host or of its own, which no scenario can reach (the
+    /// market's `market.arithmetic`): the run ends with `host-fault` (RFC 015 finding C-5 (c)). The
+    /// domain says what it found with a notice ([`Domain::take_notices`]), which the Host writes
+    /// first; the run does not go on as if nothing was found.
+    HostFault,
 }
 
 impl EndRequest {
@@ -253,6 +258,7 @@ impl EndRequest {
         match self {
             Self::NonConvergence => crate::EndReason::NonConvergence,
             Self::ActorFault => crate::EndReason::ActorFault,
+            Self::HostFault => crate::EndReason::HostFault,
         }
     }
 }
@@ -459,6 +465,30 @@ pub trait Domain {
     /// `run.limit-exceeded` and the reason `host-fault`. The default has none.
     fn limit_reached(&mut self) -> Option<Limit> {
         None
+    }
+    /// A guest of the domain's port types faulted (RFC 015 finding C-5 (a)): called by the Host in
+    /// the instant of the fault, before any later event, with the instant and the actor, so that
+    /// the domain acts at once (the market marks the session faulted) and keeps no copy of the
+    /// faulted set. What it returns is applied as an event's actions are. The default hears and
+    /// does nothing; `deliver` still gets the set of faulted actors.
+    fn faulted(&mut self, _now: Instant, _actor: Identity) -> Vec<Action> {
+        Vec::new()
+    }
+    /// What the domain has to say that no action carried (RFC 015 finding C-5 (b)): the
+    /// notifications of what its `deliver` and its `builtin` found, which return none. The Host
+    /// reads it after every commit and every event, **taking** it (told once), and writes each in
+    /// the log at the instant it is read, before any end request of the same moment. The default
+    /// says nothing.
+    fn take_notices(&mut self) -> Vec<Notification> {
+        Vec::new()
+    }
+    /// Whether a `message` intervention may be addressed to this built-in (RFC 015 finding C-7).
+    /// The default is `false`, and then the Host refuses one with `control.invalid` naming the
+    /// target: a built-in acts on its domain's events, so a `message` is an input that does nothing
+    /// (RFC 004 rule 20) or one that bypasses what the domain puts between a sender and a
+    /// receiver. No built-in of the network, the circuit or the market accepts one.
+    fn accepts_message(&self, _actor: Identity) -> bool {
+        false
     }
     /// The tolerance of the comparison of Tier 2 for a run of this domain (RFC 001 rule 62; RFC 013
     /// rule 20), when the domain is **continuous** (RFC 001 section 1.1: the Host computes with
@@ -969,6 +999,9 @@ pub struct Composite {
     seq: BTreeMap<Identity, u64>,
     /// The actors that faulted, for `deliver`.
     pub dead: BTreeSet<Identity>,
+    /// The guests that faulted and whose domains have not yet been told (`Domain::faulted`), in
+    /// the order they faulted.
+    unheard: Vec<Identity>,
     /// Each port's place for the display stream (RFC 005 rule 14): the connection's index in
     /// id order and the port's index in the connection, for the ports both fit.
     display_index: BTreeMap<(Identity, u32), (u16, u8)>,
@@ -1076,11 +1109,36 @@ impl Composite {
             class_names,
             seq: BTreeMap::new(),
             dead: BTreeSet::new(),
+            unheard: Vec::new(),
             display_index,
             display: None,
         })
     }
 
+    /// A guest faulted: it is dead for `deliver`, and its domains are to be told (RFC 015 finding
+    /// C-5 (a)) once the event is handled.
+    pub fn fault(&mut self, actor: Identity) {
+        if self.dead.insert(actor) {
+            self.unheard.push(actor);
+        }
+    }
+    /// The guests whose faults the domains have not heard, in order; told once.
+    pub fn take_unheard(&mut self) -> Vec<Identity> {
+        std::mem::take(&mut self.unheard)
+    }
+    /// Tell the domains that own a port of `actor` that it faulted, in the order of the scenario's
+    /// domains, and collect what they ask for.
+    pub fn faulted(&mut self, now: Instant, actor: Identity) -> Vec<Action> {
+        let owners: BTreeSet<usize> = self
+            .by_port
+            .range((actor, 0)..=(actor, u32::MAX))
+            .map(|(_, i)| *i)
+            .collect();
+        owners
+            .into_iter()
+            .flat_map(|i| self.domains[i].faulted(now, actor))
+            .collect()
+    }
     /// Write the display stream's flights from now on, or stop.
     pub fn set_display(&mut self, on: bool) {
         self.display = on.then(Vec::new);
@@ -1229,18 +1287,22 @@ impl World for Composite {
             Some(&i) => self.domains[i].deliver(now, origin, seq, port, payload, &self.dead),
             None => self.core.deliver(now, origin, seq, port, payload),
         };
-        // A delivery with a delay is in flight for that long (RFC 005 rule 14, `flight`).
+        // A delivery with a delay is in flight for that long (RFC 005 rule 14, `flight`), unless it
+        // comes back to its own sender: it does not travel toward anyone (RFC 015 finding C-5 (d)).
         if let Some(display) = &mut self.display
             && let Some(&(connection, from)) = self.display_index.get(&(origin, port))
         {
-            display.extend(deliveries.iter().filter(|d| d.delay > 0).map(|d| {
-                DisplayRecord::Flight {
-                    connection,
-                    port: from,
-                    delay: d.delay as f32,
-                    sent: now.tick,
-                }
-            }));
+            display.extend(
+                deliveries
+                    .iter()
+                    .filter(|d| d.delay > 0 && d.target != origin)
+                    .map(|d| DisplayRecord::Flight {
+                        connection,
+                        port: from,
+                        delay: d.delay as f32,
+                        sent: now.tick,
+                    }),
+            );
         }
         deliveries
     }
@@ -1344,6 +1406,15 @@ impl Domain for Lent {
     }
     fn limit_reached(&mut self) -> Option<Limit> {
         self.reached("limit_reached")
+    }
+    fn faulted(&mut self, _: Instant, _: Identity) -> Vec<Action> {
+        self.reached("faulted")
+    }
+    fn take_notices(&mut self) -> Vec<Notification> {
+        self.reached("take_notices")
+    }
+    fn accepts_message(&self, _: Identity) -> bool {
+        self.reached("accepts_message")
     }
     fn restored(&mut self, _: &[Guest]) {
         self.reached("restored")

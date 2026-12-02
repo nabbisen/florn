@@ -105,6 +105,19 @@ pub struct TestDomain {
     /// RFC 007 section 8): the `test/sink` built-in makes a call the sink refuses, on its first
     /// frame, so that the core's `run.builtin-faulted` is produced. No domain a user runs has it.
     builtin_fault: bool,
+    /// `[test] hear-faults = true`: the domain says (an action) that it heard a guest fault, with
+    /// the instant it was told (RFC 015 finding C-5 (a)).
+    hear_faults: bool,
+    /// `[test] notice-on-deliver` and `notice-on-builtin`: what `deliver` and the built-in found,
+    /// said by `take_notices` (RFC 015 finding C-5 (b)).
+    notice_on_deliver: bool,
+    notice_on_builtin: bool,
+    notices: Vec<Notification>,
+    /// `[test] echo = true`: a frame is also delivered back to its sender (RFC 015 finding C-5 (d)).
+    echo: bool,
+    /// `[test] accept-message = true`: the `test/sink` built-in takes a `message` intervention
+    /// (RFC 015 finding C-7).
+    accept_message: bool,
 }
 
 fn decimal_f64(v: &DomainValue) -> Option<f64> {
@@ -119,6 +132,7 @@ fn end_reason(v: &DomainValue) -> Option<EndRequest> {
     match v {
         DomainValue::Text(t) if t == "non-convergence" => Some(EndRequest::NonConvergence),
         DomainValue::Text(t) if t == "actor-fault" => Some(EndRequest::ActorFault),
+        DomainValue::Text(t) if t == "host-fault" => Some(EndRequest::HostFault),
         _ => None,
     }
 }
@@ -185,14 +199,16 @@ fn invalid(field: &str) -> Notification {
     .with("field", Value::Text(field.into()))
 }
 
+fn note(event: &str, target: Identity, detail: String) -> Notification {
+    Notification::new("domain.event", Severity::Info, Scope::run(), Ends::Nothing)
+        .with("domain", Value::Name(NAME.into()))
+        .with("event", Value::Name(event.into()))
+        .with("target", Value::Identity(target))
+        .with("detail", Value::Text(detail))
+}
+
 fn observed(event: &str, target: Identity, detail: String) -> Action {
-    Action::Notify(
-        Notification::new("domain.event", Severity::Info, Scope::run(), Ends::Nothing)
-            .with("domain", Value::Name(NAME.into()))
-            .with("event", Value::Name(event.into()))
-            .with("target", Value::Identity(target))
-            .with("detail", Value::Text(detail)),
-    )
+    Action::Notify(note(event, target, detail))
 }
 
 impl TestDomain {
@@ -489,8 +505,16 @@ impl Domain for TestDomain {
                     ("inspect-guests" | "list-guests" | "warn-validate", _) => {
                         out.push(wrong(field, "boolean"));
                     }
-                    ("builtin-fault", DomainValue::Boolean(_)) => {}
-                    ("builtin-fault", _) => out.push(wrong(field, "boolean")),
+                    (
+                        "builtin-fault" | "hear-faults" | "notice-on-deliver" | "notice-on-builtin"
+                        | "echo" | "accept-message",
+                        DomainValue::Boolean(_),
+                    ) => {}
+                    (
+                        "builtin-fault" | "hear-faults" | "notice-on-deliver" | "notice-on-builtin"
+                        | "echo" | "accept-message",
+                        _,
+                    ) => out.push(wrong(field, "boolean")),
                     ("builtin-effects", DomainValue::Integer(n)) if *n >= 1 => {}
                     ("builtin-effects", _) => out.push(wrong(field, "positive-integer")),
                     ("atol" | "rtol", v) if decimal_f64(v).is_some_and(|x| x >= 0.0) => {}
@@ -547,8 +571,13 @@ impl Domain for TestDomain {
                 Some(DomainValue::Integer(n)) if *n >= 1 => Some(*n as u64),
                 _ => None,
             };
-            self.builtin_fault =
-                matches!(table.get("builtin-fault"), Some(DomainValue::Boolean(true)));
+            let on = |key: &str| matches!(table.get(key), Some(DomainValue::Boolean(true)));
+            self.builtin_fault = on("builtin-fault");
+            self.hear_faults = on("hear-faults");
+            self.notice_on_deliver = on("notice-on-deliver");
+            self.notice_on_builtin = on("notice-on-builtin");
+            self.echo = on("echo");
+            self.accept_message = on("accept-message");
             self.tolerance = match (table.get("atol"), table.get("rtol")) {
                 (Some(a), Some(r)) => decimal_f64(a)
                     .zip(decimal_f64(r))
@@ -646,12 +675,20 @@ impl Domain for TestDomain {
             return vec![dropped("down")];
         }
         let mut out = Vec::new();
+        if self.notice_on_deliver {
+            self.notices.push(note(
+                "delivered",
+                origin,
+                format!("{}.{}", now.tick, now.microstep),
+            ));
+        }
         // Receivers in ascending identity order (RFC 008 rule 10), one draw each.
+        let echo = self.echo;
         let mut receivers: Vec<(Identity, u32)> = w
             .ports
             .iter()
             .copied()
-            .filter(|p| *p != (origin, port))
+            .filter(|p| echo || *p != (origin, port))
             .collect();
         receivers.sort_unstable();
         for (actor, their_port) in receivers {
@@ -864,6 +901,22 @@ impl Domain for TestDomain {
         )
     }
 
+    fn faulted(&mut self, now: Instant, actor: Identity) -> Vec<Action> {
+        if !self.hear_faults {
+            return Vec::new();
+        }
+        vec![observed(
+            "fault-heard",
+            actor,
+            format!("{}.{}", now.tick, now.microstep),
+        )]
+    }
+    fn take_notices(&mut self) -> Vec<Notification> {
+        std::mem::take(&mut self.notices)
+    }
+    fn accepts_message(&self, _actor: Identity) -> bool {
+        self.accept_message
+    }
     fn end_requested(&mut self) -> Option<EndRequest> {
         self.pending_end.take()
     }
@@ -933,6 +986,9 @@ impl Domain for TestDomain {
                 let _ = sink.report(0, b"sink ready".to_vec());
             }
             BuiltinEvent::Message { .. } => {
+                if self.notice_on_builtin {
+                    self.notices.push(note("builtin-saw", actor, String::new()));
+                }
                 let n = self.sinks.entry(actor).or_insert(0);
                 *n += 1;
                 if self.builtin_fault {

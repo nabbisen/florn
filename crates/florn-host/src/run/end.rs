@@ -118,6 +118,19 @@ impl<E: Engine> Run<E> {
         // A limit of a domain's own (RFC 012 rule 9): `run.limit-exceeded`, then `host-fault`.
         let mut limit = None;
         let mut asked = None;
+        // What the domains found and could not say from a delivery or a built-in (RFC 015 finding
+        // C-5 (b)): written first, in the scenario's order, so that the notice of a defect is in the
+        // log before the end it asks for.
+        let now = self.kernel.now();
+        let notices: Vec<Notification> = self
+            .world
+            .domains_mut()
+            .iter_mut()
+            .flat_map(|d| d.take_notices())
+            .collect();
+        for n in notices {
+            self.notify(n.at(at(now)));
+        }
         for d in self.world.domains_mut() {
             if let Some(l) = d.limit_reached() {
                 limit.get_or_insert(l);

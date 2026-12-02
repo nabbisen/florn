@@ -1,6 +1,6 @@
 //! PR-40, findings F-7 and F-14 (RFC 012 rules 17 and 30; RFC 001 rule 26): a domain can end a run
 //! (as an action, and as a flag the Host reads after a commit for what a delivery found), the end
-//! reasons `non-convergence` and `actor-fault`, and the faulted-actor policy a domain declares in
+//! reasons `non-convergence`, `actor-fault` and (RFC 015 finding C-5 (c)) `host-fault`, and the faulted-actor policy a domain declares in
 //! the scenario, the more severe of the domains' for an actor of a world of several. The kit's
 //! test domain does what its `[test]` table says.
 use florn_admission::Admission;
@@ -135,7 +135,7 @@ fn an_end_request_from_the_start_hook_ends_the_run_before_the_first_event() {
 fn an_end_request_of_a_reason_the_domain_may_not_give_is_refused() {
     for table in [
         "end-at-start = \"user\"",
-        "end-reason = \"host-fault\"",
+        "end-reason = \"end-reached\"",
         "end-from-tick = -1",
     ] {
         assert!(

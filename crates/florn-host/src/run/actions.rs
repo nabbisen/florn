@@ -12,6 +12,7 @@ use crate::domain::{Action, BuiltinEvent, DomainEvent};
 use crate::world::Intervention;
 
 use super::compound::Calls;
+use super::start::init_event;
 use super::{ON_MESSAGE, ON_TIMER, Run, at};
 
 /// The kind and the fields of an intervention's canonical map (RFC 005 rule 26), for the kinds
@@ -83,6 +84,14 @@ impl<E: Engine> Run<E> {
             if !self.alive(*actor) {
                 return Err(invalid("target"));
             }
+            // A built-in acts on its domain's events; a message would reach it with no class, so
+            // it would be an input that does nothing, or one that bypasses what the domain puts
+            // between a sender and its receiver (RFC 015 finding C-7; RFC 004 rule 20).
+            if let Some((d, _)) = self.world.builtin(*actor)
+                && !d.accepts_message(*actor)
+            {
+                return Err(invalid("target"));
+            }
             self.kernel.intervene(at_tick, content.to_vec());
             return Ok(());
         }
@@ -96,7 +105,40 @@ impl<E: Engine> Run<E> {
         Ok(())
     }
 
+    /// Handle one event, then tell the domains of the guests that faulted while it was handled
+    /// (RFC 015 finding C-5 (a)): a domain hears of a fault in the instant it happened, before any
+    /// later event, and what it answers is applied as the event's own actions are.
     pub(super) fn handle(&mut self, ev: Event) {
+        self.handle_event(&ev);
+        self.tell_faults(Some(&ev));
+    }
+
+    /// Tell each domain that owns a port of a guest that faulted (RFC 015 finding C-5 (a)), in the
+    /// order the faults happened, and apply what it answers. The domains are in their places here:
+    /// an actor that faulted inside a compound activation is told once the activation is over, not
+    /// while its domain is lent out. With no event (a fault at `init`) an action that calls an
+    /// actor is keyed as that actor's own `init`, as the start hook's are.
+    pub(super) fn tell_faults(&mut self, ev: Option<&Event>) {
+        for actor in self.world.take_unheard() {
+            if self.ended.is_some() {
+                break;
+            }
+            let now = self.kernel.now();
+            let actions = self.world.faulted(now, actor);
+            for action in actions {
+                let key = match ev {
+                    Some(e) => e.clone(),
+                    None => init_event(match &action {
+                        Action::Call { actor, .. } => *actor,
+                        _ => 0,
+                    }),
+                };
+                self.apply(now, &key, vec![action]);
+            }
+        }
+    }
+
+    fn handle_event(&mut self, ev: &Event) {
         let now = ev.key.tick;
         let instant = ev.key.instant();
         match &ev.kind {
@@ -123,7 +165,7 @@ impl<E: Engine> Run<E> {
                         target: ev.target,
                         payload: payload.clone(),
                     });
-                    self.apply(instant, &ev, actions);
+                    self.apply(instant, ev, actions);
                 } else if self.builtins.contains_key(&ev.target) {
                     self.activate_builtin(
                         ev.target,
@@ -138,7 +180,7 @@ impl<E: Engine> Run<E> {
                     self.activate(ev.target, ev.clone(), ON_MESSAGE, &vals);
                 }
             }
-            EventKind::Intervention { payload } => self.handle_intervention(&ev, payload),
+            EventKind::Intervention { payload } => self.handle_intervention(ev, payload),
             EventKind::ScheduledChange { payload } => {
                 // The core gives a change no meaning for an actor; a domain's connection or
                 // world takes it (RFC 004 rule 20; RFC 008 rule 1, `change`).
@@ -147,7 +189,7 @@ impl<E: Engine> Run<E> {
                     && let Some(d) = self.world.of_target(ev.target)
                 {
                     let actions = d.change(instant, ev.target, &map);
-                    self.apply(instant, &ev, actions);
+                    self.apply(instant, ev, actions);
                 }
             }
             EventKind::Domain { payload } => {
@@ -172,10 +214,10 @@ impl<E: Engine> Run<E> {
                         actions
                     };
                     self.world.take_back(index, d);
-                    self.apply(instant, &ev, actions);
+                    self.apply(instant, ev, actions);
                 } else if let Some(d) = self.world.of_class(ev.key.class) {
                     let actions = d.event(&event, alive);
-                    self.apply(instant, &ev, actions);
+                    self.apply(instant, ev, actions);
                 }
             }
         }

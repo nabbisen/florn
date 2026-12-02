@@ -808,7 +808,7 @@ impl<E: Engine> Run<E> {
         if let Some(s) = self.actors.get_mut(&id) {
             s.swapped = None;
         }
-        self.world.dead.insert(id);
+        self.world.fault(id);
         // The Host's option and what the scenario declares for the actor's world: the more severe.
         let declared = self
             .actors

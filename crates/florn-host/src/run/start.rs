@@ -843,6 +843,7 @@ impl<E: Engine> Run<E> {
                     _ => 0,
                 });
                 self.apply(instant, &ev, vec![action]);
+                self.tell_faults(None);
             }
         }
         self.poll_end_requests();
@@ -892,6 +893,7 @@ impl<E: Engine> Run<E> {
                 Val::bytes(&slot.config),
             ];
             self.activate(id, event, INIT, &vals);
+            self.tell_faults(None);
         }
     }
 }
