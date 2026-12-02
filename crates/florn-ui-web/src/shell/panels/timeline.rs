@@ -6,6 +6,58 @@ use florn_ui_model::Selection;
 use florn_ui_model::timeline::Kind;
 use leptos::prelude::*;
 
+/// The most rows the list holds: the last that the filter admits.
+const WINDOW: usize = 300;
+
+/// A row of the list: what it shows, and so what its key must hold. A row built for one record is
+/// not reused for another (a second scenario's entry has the same index as the first's), and the
+/// window moves under the rows that stay.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Row {
+    /// The entry's index in the model's list: what a click and "step to here" address.
+    i: usize,
+    tick: u64,
+    kind: Kind,
+    class: String,
+    origin: String,
+    target: String,
+    code: String,
+    detail: String,
+    has_send: bool,
+    selected: bool,
+}
+
+impl Row {
+    /// Everything the row shows, with the entry it addresses.
+    fn key(
+        &self,
+    ) -> (
+        usize,
+        u64,
+        u8,
+        String,
+        String,
+        String,
+        String,
+        String,
+        bool,
+        bool,
+    ) {
+        (
+            self.i,
+            self.tick,
+            self.kind as u8,
+            self.class.clone(),
+            self.origin.clone(),
+            self.target.clone(),
+            self.code.clone(),
+            self.detail.clone(),
+            self.has_send,
+            self.selected,
+        )
+    }
+}
+
 #[component]
 pub(super) fn Timeline(shared: Shared) -> impl IntoView {
     let i18n = use_i18n();
@@ -32,12 +84,14 @@ pub(super) fn Timeline(shared: Shared) -> impl IntoView {
             Kind::Notice => t_string!(i18n, timeline.notice).to_string(),
         }
     };
-    let rows = move || {
+    // The window: the last rows the filter admits, as the model holds them now. A memo, so that a
+    // revision that changes nothing a row shows rebuilds nothing.
+    let window = Memo::new(move |_| {
         rev.track();
         sv.with_value(|s| {
             s.read(|vm| {
                 let visible = vm.timeline.visible();
-                let start = visible.len().saturating_sub(300);
+                let start = visible.len().saturating_sub(WINDOW);
                 visible[start..]
                     .iter()
                     .map(|&i| {
@@ -49,25 +103,37 @@ pub(super) fn Timeline(shared: Shared) -> impl IntoView {
                                 .or_else(|| vm.topology.link(id).map(|l| l.name.clone()))
                                 .unwrap_or_else(|| id.to_string())
                         };
-                        let class = vm.timeline.class_name(e.class).unwrap_or("").to_string();
-                        (
+                        Row {
                             i,
-                            e.at.tick,
-                            e.kind,
-                            class,
-                            name(e.origin),
-                            name(e.target),
-                            e.code.clone(),
-                            e.detail.clone(),
-                            !e.sends.is_empty(),
-                            vm.timeline.selected == Some(i),
-                        )
+                            tick: e.at.tick,
+                            kind: e.kind,
+                            class: vm.timeline.class_name(e.class).unwrap_or("").to_string(),
+                            origin: name(e.origin),
+                            target: name(e.target),
+                            code: e.code.clone(),
+                            detail: e.detail.clone(),
+                            has_send: !e.sends.is_empty(),
+                            selected: vm.timeline.selected == Some(i),
+                        }
                     })
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default()
         })
-    };
+    });
+    // The one Tab stop of the list: the entry that last had focus while it is in the window, else
+    // the first row. It is the entry's own index and not the row's place in the window, which moves
+    // whenever the window does.
+    let stop = Memo::new(move |_| {
+        let f = focused.get();
+        window.with(|w| {
+            if w.iter().any(|r| r.i == f) {
+                f
+            } else {
+                w.first().map_or(usize::MAX, |r| r.i)
+            }
+        })
+    });
     let actors = move || {
         rev.track();
         sv.with_value(|s| {
@@ -120,20 +186,22 @@ pub(super) fn Timeline(shared: Shared) -> impl IntoView {
                 }).collect_view()}
             </div>
             <ol class="list rows" id="timeline" on:keydown=roving>
-                <For each=move || rows().into_iter().enumerate() key=|(_, r)| (r.0, r.9) children=move |(n, (i, tick, kind, class, origin, target, code, detail, has_send, selected))| {
+                <For each=move || window.get() key=Row::key children=move |row| {
+                    let Row { i, tick, kind, class, origin, target, code, detail, has_send, selected } = row;
                     let kind_text = kind_label(kind);
                     let kind_attr = kind_text.clone();
                     let select = move |_| sv.with_value(|s| if has_send { s.select(Selection::Message { entry: i, send: 0 }) } else { s.update(|vm| vm.timeline.selected = Some(i)) });
+                    let tab = move || if stop.get() == i { "0" } else { "-1" };
                     view! {
                         <li class="row" data-kind=kind_attr aria-selected=selected.to_string()>
-                            <button type="button" tabindex=tabindex(focused, n) on:focus=move |_| focused.set(n) on:click=select>
+                            <button type="button" tabindex=tab on:focus=move |_| focused.set(i) on:click=select>
                                 <span class="tick">{catalogue::group(tick)}</span>
                                 <span class="kind">{kind_text}" "{class}</span>
                                 <span class="who">{origin}" → "{target}</span>
                                 <span class="code">{code}</span>
                                 <span class="detail">{detail}</span>
                             </button>
-                            <button type="button" class="step-to" tabindex=tabindex(focused, n) on:click=move |_| sv.with_value(|s| s.update(|vm| vm.step_to(i)))>{t!(i18n, timeline.step_to)}</button>
+                            <button type="button" class="step-to" tabindex=tab on:click=move |_| sv.with_value(|s| s.update(|vm| vm.step_to(i)))>{t!(i18n, timeline.step_to)}</button>
                         </li>
                     }
                 }/>

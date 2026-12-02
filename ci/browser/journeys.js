@@ -1229,6 +1229,45 @@ for (const name of browsers) {
       if (await page.evaluate(() => document.activeElement && document.activeElement.id === "plots-canvas")) break;
     }
     check(afterRun < 48 && (await state(page)).timeline > 100, `${name}: PR-54 after a run of ${(await state(page)).timeline} timeline rows the plots are still reached within 48 presses`, { presses: afterRun + 1 });
+    // PR-58: the list holds the last 300 rows, so after a run of more than that the window has moved
+    // under the rows it had. The list still has one Tab stop (the first row), and a row that is
+    // clicked is the record it showed: the row built again for its selection says what it said.
+    {
+      // The page paints the window a moment after the model holds the rows.
+      await page.waitForFunction(() => document.querySelectorAll("#timeline li.row").length === 300, null, { timeout: 15000 }).catch(() => {});
+      const stops = page.locator('#timeline li.row > button:not(.step-to)[tabindex="0"]');
+      const rowsNow = await page.locator("#timeline li.row").count();
+      check(rowsNow === 300 && (await stops.count()) === 1, `${name}: PR-58 a window that has filled has one Tab stop in the timeline`, { rows: rowsNow, stops: await stops.count() });
+      // The window moves under the rows it has when the filter changes: the rows of the activations
+      // that remain are kept, the older ones are added before them. There is still one Tab stop and
+      // it is the first row, then and when the filter is lifted.
+      const firstStop = () => page.locator('#timeline li.row:first-child > button:not(.step-to)[tabindex="0"]').count();
+      for (const [step, label] of [[1, "after the filter keeps the activations"], [0, "after the filter is lifted"]]) {
+        await page.click('input.kind-filter[data-kind="activation"]');
+        await sleep(500);
+        const n = await page.locator("#timeline li.row").count();
+        const all = await stops.count();
+        const ticks = await page.$$eval("#timeline li.row .tick", (els) => els.map((e) => Number(e.textContent.replace(/,/g, ""))));
+        check(n > 0 && all === 1 && (await firstStop()) === 1 && ticks.every((t, i) => i === 0 || t >= ticks[i - 1]), `${name}: PR-58 the timeline has one Tab stop, the first row, ${label}`, { step, rows: n, stops: all, first: await firstStop() });
+      }
+      const text = (row) => row.evaluate((li) => [".tick", ".kind", ".who", ".code", ".detail"].map((c) => li.querySelector(c).textContent).join("|"));
+      // A row of an activation that sent opens the message in the inspector; one that did not is
+      // marked as selected in the list. The first of the last rows that is marked is the one read.
+      let shown = null;
+      let marked = null;
+      for (let k = 0; k < 40 && marked === null; k++) {
+        const pick = page.locator("#timeline li.row").nth(299 - k);
+        const before = await text(pick);
+        await pick.locator("button").first().click();
+        await sleep(200);
+        const selected = page.locator('#timeline li.row[aria-selected="true"]');
+        if ((await selected.count()) === 1) {
+          shown = before;
+          marked = await text(selected.first());
+        }
+      }
+      check(marked !== null && marked === shown, `${name}: PR-58 the timeline row that is clicked is the record it showed`, { shown, marked });
+    }
     // The cursor moves by one sample of the focused series, from the keyboard.
     await page.focus("#plots-canvas");
     await page.keyboard.press("End");
