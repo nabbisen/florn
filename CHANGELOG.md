@@ -15,6 +15,7 @@ All notable changes to florn are recorded here. The format follows [Keep a Chang
 - The view model's copy of the time conversion (`florn_ui_model::goto`) is gone: `goto::target_ticks` and `goto::Problem` name the core's function and enum, with the same answers (a table of 3,396 texts agreed before the copy was removed; PR-58).
 
 ### Fixed
+- The network's `Domain::restore` reads and checks the whole state before it applies any of it: a state that was refused had left the links it had read already changed, against RFC 015 rule 20 ("return `false` and change nothing"). The fuzz target `restore` found it; the state that is accepted is read as before (PR-58).
 - The timeline's rows are keyed by everything they show and take their one Tab stop from the entry that had focus, not from their place in the window: after the window moved (a filter changed), two rows could have been a Tab stop, and a row built for one entry could have kept showing another's content (the same fault PR-56b fixed in the actors list; PR-58).
 
 ## [0.4.1] - 2026-12-01

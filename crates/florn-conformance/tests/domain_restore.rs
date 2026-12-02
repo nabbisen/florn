@@ -56,7 +56,7 @@ fn the_networks_state_is_not_empty_so_the_target_has_something_to_mutate() {
 #[test]
 fn bytes_that_are_not_a_domains_own_are_refused_and_never_a_panic() {
     for (scenario, circuit) in CASES {
-        let mut d = composed(scenario, circuit);
+        let d = composed(scenario, circuit);
         let state = d.export();
         if state.len() > 1 {
             // Cut short at every length: a refusal or an accepted shorter state, nothing else.
@@ -75,4 +75,38 @@ fn bytes_that_are_not_a_domains_own_are_refused_and_never_a_panic() {
             }
         }
     }
+}
+
+#[test]
+fn a_state_that_is_refused_changes_nothing() {
+    // RFC 015 rule 20: bytes that are not a state of the domain return `false` and change nothing.
+    // The fuzz target found the network applying the links it had read before it met the byte that
+    // made the state unreadable. The first link's fields are changed (its delay, after the count,
+    // the identity and the flag) and the state is cut short, so that the links come before the cut.
+    for (scenario, circuit) in CASES {
+        let d = composed(scenario, circuit);
+        let state = d.export();
+        if state.len() < 20 {
+            continue;
+        }
+        let mut changed = state.clone();
+        for b in &mut changed[9..17] {
+            *b = b.wrapping_add(1);
+        }
+        changed.truncate(changed.len() - 1);
+        let mut other = composed(scenario, circuit);
+        let before = other.export();
+        let accepted = other.restore(&changed);
+        if !accepted {
+            assert_eq!(other.export(), before, "{scenario}: refused, so unchanged");
+        }
+    }
+    // The network's case is certain to be refused: its last byte is the end of a count.
+    let mut d = composed("dv-triangle", false);
+    let mut changed = d.export();
+    changed[9] = changed[9].wrapping_add(1);
+    changed.pop();
+    let before = d.export();
+    assert!(!d.restore(&changed), "a cut state is not a state");
+    assert_eq!(d.export(), before, "and it changed nothing");
 }

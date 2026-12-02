@@ -1,7 +1,7 @@
 //! A domain's `restore` (RFC 003 section 6; RFC 009): any bytes given to the network's and the
-//! circuit's state, over a domain composed from a shipped scenario. A refusal is `false`, never a
-//! panic, an allocation the bytes did not pay for or a hang; and a state that is accepted exports
-//! again to a state that is accepted. The market's case joins in PR-68 (RFC 015 rule 20).
+//! circuit's state, over a domain composed from a shipped scenario. A refusal is `false` and changes
+//! nothing (RFC 015 rule 20), never a panic, an allocation the bytes did not pay for or a hang; and a
+//! state that is accepted exports again to a state that is accepted. The market's case joins in PR-68 (RFC 015 rule 20).
 //!
 //! The first byte chooses the scenario (its two low bits) and whether the rest is the state itself
 //! (bit 2 clear) or a patch over the domain's own exported state (bit 2 set): pairs of an offset
@@ -87,11 +87,21 @@ fuzz_target!(|data: &[u8]| {
     } else {
         patched(&d.export(), rest)
     };
+    let before = d.export();
     if d.restore(&bytes) {
         let again = d.export();
         assert!(
             d.restore(&again),
             "{}: a state it accepted exports a state it refuses",
+            CASES[case].0
+        );
+    } else {
+        // RFC 015 rule 20: bytes that are not a state of the domain return `false` and change
+        // nothing.
+        assert_eq!(
+            d.export(),
+            before,
+            "{}: a refused state changed the domain",
             CASES[case].0
         );
     }

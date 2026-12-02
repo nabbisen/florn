@@ -1041,8 +1041,22 @@ impl Domain for NetworkDomain {
         if bytes.is_empty() {
             return true;
         }
+        // Everything is read and checked before anything is applied: bytes that are not a state of
+        // this domain return `false` and change nothing (RFC 015 rule 20).
+        struct LinkState {
+            id: u32,
+            enabled: bool,
+            delay: u64,
+            bandwidth: u64,
+            jitter: u64,
+            loss: u64,
+            mtu: u32,
+            loss_drawn: u64,
+            jitter_drawn: u64,
+        }
         let mut d = Decoder::new(bytes);
         let Some(n) = d.u32() else { return false };
+        let mut links = Vec::new();
         for _ in 0..n {
             let (Some(id), Some(enabled)) = (d.u32(), d.u8()) else {
                 return false;
@@ -1056,30 +1070,50 @@ impl Domain for NetworkDomain {
             else {
                 return false;
             };
-            let Some(l) = self.links.get_mut(&id) else {
+            if !self.links.contains_key(&id) {
                 return false;
-            };
-            l.enabled = enabled != 0;
-            l.delay = delay;
-            l.bandwidth = bandwidth;
-            l.jitter = jitter;
-            l.loss = loss;
-            l.mtu = mtu;
-            l.loss_stream = Stream::at(l.loss_stream.key(), loss_drawn);
-            l.jitter_stream = Stream::at(l.jitter_stream.key(), jitter_drawn);
+            }
+            links.push(LinkState {
+                id,
+                enabled: enabled != 0,
+                delay,
+                bandwidth,
+                jitter,
+                loss,
+                mtu,
+                loss_drawn,
+                jitter_drawn,
+            });
         }
         let Some(down) = d.list(Decoder::u32) else {
             return false;
         };
-        self.down = down.into_iter().collect();
         let Some(n) = d.u32() else { return false };
+        let mut blackholes = Vec::new();
         for _ in 0..n {
             let (Some(id), Some(count)) = (d.u32(), d.u64()) else {
                 return false;
             };
-            self.blackholes.insert(id, count);
+            blackholes.push((id, count));
         }
-        d.done()
+        if !d.done() {
+            return false;
+        }
+        for s in links {
+            if let Some(l) = self.links.get_mut(&s.id) {
+                l.enabled = s.enabled;
+                l.delay = s.delay;
+                l.bandwidth = s.bandwidth;
+                l.jitter = s.jitter;
+                l.loss = s.loss;
+                l.mtu = s.mtu;
+                l.loss_stream = Stream::at(l.loss_stream.key(), s.loss_drawn);
+                l.jitter_stream = Stream::at(l.jitter_stream.key(), s.jitter_drawn);
+            }
+        }
+        self.down = down.into_iter().collect();
+        self.blackholes.extend(blackholes);
+        true
     }
 }
 
