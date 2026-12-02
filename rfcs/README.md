@@ -37,15 +37,15 @@ RFC enters it.
 
 ### Proposed
 
-| ID | Title | For |
-|----|-------|-----|
-| 015 | [Market domain: instruments, sessions, the venue and the flow as built-ins, the message contract, money, the core's findings](./proposed/015-market-domain.md) | 0.5.0 (proposed 2026-12-02) |
-| 016 | [The market venue: latency, arrivals, the order book and matching, self-trades, limits, the flow, shocks, money and its bounds, price bars](./proposed/016-market-venue.md) | 0.5.0 (proposed 2026-12-02) |
-| 017 | [The market workspace: the price chart, the book, profit and loss, exact numbers, the model stated, the market lab and journey J8](./proposed/017-market-workspace.md) | 0.5.0 (proposed 2026-12-02) |
+_None at present._
 
 ### Accepted
 
-_None at present._
+| ID | Title | Accepted | Implemented by |
+|----|-------|----------|----------------|
+| 015 | [Market domain: instruments, sessions, the venue and the flow as built-ins, the message contract, money, the core's findings](./accepted/015-market-domain.md) | 2026-12-02 | Phase 5, release 0.5.0; handoff package to be written |
+| 016 | [The market venue: latency, arrivals, the order book and matching, self-trades, limits, the flow, shocks, money and its bounds, price bars](./accepted/016-market-venue.md) | 2026-12-02 | Phase 5, release 0.5.0 |
+| 017 | [The market workspace: the price chart, the book, profit and loss, exact numbers, the model stated, the market lab and journey J8](./accepted/017-market-workspace.md) | 2026-12-02 | Phase 5, release 0.5.0 |
 
 ### Implemented
 

@@ -110,6 +110,7 @@ florn is planned by milestones, not by dates. A release is made when its exit cr
 |---|---|
 | **Scope** | Market domain contract. Order book with price–time priority. Latency model. Seeded exogenous events. Order book and execution views. |
 | **Exit criteria** | Several agent guests trade against the matching engine. The trace is identical under both Hosts. |
+| **RFCs** | 015, 016, 017 (accepted 2026-12-02). |
 
 ## Phase 6 — Native application (0.6.0)
 

@@ -1,6 +1,6 @@
 # RFC 016 — The market venue: latency, arrivals, the order book and matching, self-trades, limits, the flow, shocks, money and its bounds, price bars
 
-**Status.** Proposed 2026-12-02 by the architect, for release 0.5.0 (Phase 5), with RFC 015 (the domain and the contract) and RFC 017 (the workspace), and amended the same day after an independent design review (decision D6) and a check against the project's design principles. The owner's decisions of 2026-12-01 are here as follows: D2 (latency) is rule 2, D3 (self-trades) rule 8, D4 (limits) rule 7; D1 (one instrument) is RFC 015 rule 4. After implementation the matching engine is checked by a verifier against the hand-worked cases of section 10.
+**Status.** Accepted 2026-12-02 by the owner, for release 0.5.0 (Phase 5), with RFC 015 (the domain and the contract) and RFC 017 (the workspace), proposed and amended the same day after an independent design review (decision D6) and a check against the project's design principles. The owner's decisions of 2026-12-01 are here as follows: D2 (latency) is rule 2, D3 (self-trades) rule 8, D4 (limits) rule 7; D1 (one instrument) is RFC 015 rule 4. After implementation the matching engine is checked by a verifier against the hand-worked cases of section 10.
 
 **Tracks.** Requirements FIN-003, FIN-004, FIN-005, FIN-006, FIN-008, FIN-011, FIN-012, OBS-003, SEC-005.
 

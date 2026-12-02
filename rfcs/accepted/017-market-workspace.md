@@ -1,6 +1,6 @@
 # RFC 017 — The market workspace: the price chart, the book, profit and loss, exact numbers, the model stated, the market lab and journey J8
 
-**Status.** Proposed 2026-12-02 by the architect, for release 0.5.0 (Phase 5), with RFC 015 (the domain) and RFC 016 (the venue), and amended the same day after an independent design review (decision D6) and a check against the project's design principles. This RFC owns what a person sees of a market run in the application and the runner, and the external design's revision 4 that goes with it.
+**Status.** Accepted 2026-12-02 by the owner, for release 0.5.0 (Phase 5), with RFC 015 (the domain) and RFC 016 (the venue), proposed and amended the same day after an independent design review (decision D6) and a check against the project's design principles. This RFC owns what a person sees of a market run in the application and the runner, and the external design's revision 4 that goes with it.
 
 **Tracks.** Requirements FIN-007, FIN-008, OBS-003, UI-001, UI-004, UI-005, UI-008, UI-009, NFR-004, AC-008 (its form, for the new journey). Requirement IDs refer to `docs/src/requirements.md`.
 
