@@ -8,6 +8,14 @@ All notable changes to florn are recorded here. The format follows [Keep a Chang
 - RFC 015, 016 and 017, accepted 2026-12-02: the market domain, the venue and the market workspace, for 0.5.0.
 - The requirements, revision 4 (the market's words in the glossary), and the external design, revision 4 proposed (the market workspace, journey J8, the decisions of §10.2).
 - The Phase 5 handoff package `rfcs/handoffs/015-market-domain/`: eighteen units (PR-58 to PR-75) in four milestones, the checks per unit, and the brief for a verifier session.
+- `florn_model::target_ticks` and `TargetRefusal`, re-exported by `florn-control`: the one conversion of a time a person typed ("Go to…": a count of ticks, or a time with its unit) to a whole number of the scenario's ticks (RFC 009 rule 19; decision D5; PR-58).
+- The fuzz target `restore`: the network's and the circuit's `Domain::restore` over their exported states, mutated, and over any bytes (RFC 003 section 6; PR-58).
+
+### Changed
+- The view model's copy of the time conversion (`florn_ui_model::goto`) is gone: `goto::target_ticks` and `goto::Problem` name the core's function and enum, with the same answers (a table of 3,396 texts agreed before the copy was removed; PR-58).
+
+### Fixed
+- The timeline's rows are keyed by everything they show and take their one Tab stop from the entry that had focus, not from their place in the window: after the window moved (a filter changed), two rows could have been a Tab stop, and a row built for one entry could have kept showing another's content (the same fault PR-56b fixed in the actors list; PR-58).
 
 ## [0.4.1] - 2026-12-01
 

@@ -33,7 +33,8 @@
 # 1.9 GB, the size PR-32's parser bug asked for, go unseen). Measured over 60 seconds each on
 # 2026-11-03 the largest peak of the eight targets was 645 MB (manifest; checkpoint 499, control
 # 240, module 541, package 500, record 589, run_toml 515, trace 534), so 1024 leaves 1.6 times the
-# largest and still reports an allocation of half a gigabyte or more as a finding. Measure again
+# largest and still reports an allocation of half a gigabyte or more as a finding. The restore target
+# (PR-58) peaked at 541 MB over 60 seconds on 2026-12-02. Measure again
 # when a target is added or its input length changes: run each with -print_final_stats=1 and read
 # stat::peak_rss_mb.
 #
