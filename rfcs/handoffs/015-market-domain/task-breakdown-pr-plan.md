@@ -51,5 +51,6 @@ Entry point: [`README.md`](./README.md). One unit per change, in this order; a u
 | PR-59 | Accepted 2026-12-03 | `7b9232c` | `quantity_whole`, the one conversion; a built-in at the Host's maxima; every built-in fault ends the run (two were silent). Follow-ups in PR-60's first commit: a too-large `Integer` parameter is `quantity.out-of-range`; `run.builtin-faulted`'s reasons are identifiers. WebKit re-run pending GitHub's macOS capacity |
 | PR-60 | Accepted 2026-12-03 | `36b8e0a`, `77d528d` | `faulted` is told after the event, in its instant, before any later event; the yanked `pin-project-lite` is updated in the lock before PR-61; PR-67 tests a fault at `init` |
 | PR-61 | Accepted 2026-12-03 | `3fc09a8`, `66021c0`, `bf17aa2` | Every intervention can be kept; the 0.4 form keeps its hash and digest; the view's applied instants fixed. WebKit green on `main` |
-| PR-61a | Next | — | — |
-| PR-62 to PR-75 | Not started | — | — |
+| PR-61a | Accepted 2026-12-03 | `6ca2d5c` | One refusal in either form at load; the encoding pinned; a request's reference, so a refused or undone request is never kept; names in kept changes; kinds in the list. PR-62's first commit: the move-back question names every undone intervention; "Re-apply" keeps each field's type |
+| PR-62 | Next | — | — |
+| PR-63 to PR-75 | Not started | — | — |
