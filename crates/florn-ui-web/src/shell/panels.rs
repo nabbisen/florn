@@ -53,9 +53,9 @@ pub(super) fn roving(ev: web_sys::KeyboardEvent) {
     }
 }
 
-/// A backward move waiting for the person's word: the tick and the undone, each as kind,
-/// target and content.
-pub(super) type GoBackPlan = (u64, Vec<(String, String, String)>);
+/// A backward move waiting for the person's word: the tick and what it undoes, each as kind,
+/// target, content and where it stands (applied at a tick, or not yet applied).
+pub(super) type GoBackPlan = (u64, Vec<(String, String, String, String)>);
 
 pub(super) fn tabindex(focused: RwSignal<usize>, i: usize) -> impl Fn() -> &'static str {
     move || if focused.get() == i { "0" } else { "-1" }

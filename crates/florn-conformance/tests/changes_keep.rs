@@ -647,3 +647,102 @@ fn only_a_request_the_host_said_it_took_takes_an_instant_or_is_undone_by_a_move_
     assert_eq!(vm.interventions[0].applied_at, None);
     assert_eq!(vm.undone.len(), 1, "the applied one, after the instant");
 }
+
+/// What the question before a move back names: each intervention's content and whether it has
+/// been applied.
+fn named(vm: &ViewModel) -> Vec<(String, bool)> {
+    vm.go_back
+        .as_ref()
+        .expect("the question is asked")
+        .undone
+        .iter()
+        .map(|i| {
+            (
+                florn_ui_model::timeline::pairs(&i.content),
+                i.applied_at.is_some(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn the_question_before_a_move_back_names_everything_the_move_undoes() {
+    // A person must not learn of an undone action only afterwards (review of PR-61a): what was
+    // applied after the instant, and what was asked and not yet applied.
+    let (mut c, mut vm) = triangle();
+    vm.set_link(1001, false);
+    pump(&mut c, &mut vm);
+    step_to(&mut c, &mut vm, 900);
+    link_at(&mut vm, Some(2_500), ("enabled", FieldValue::Boolean(true)));
+    pump(&mut c, &mut vm);
+    assert!(!vm.goto(400), "asked first");
+    assert_eq!(
+        named(&vm),
+        [
+            ("enabled=false".to_string(), true),
+            ("enabled=true".to_string(), false)
+        ]
+    );
+    // The list follows what happens while the question stands: a request asked meanwhile is
+    // named, and one the Host refuses is not.
+    link_at(
+        &mut vm,
+        Some(2_600),
+        ("enabled", FieldValue::Boolean(false)),
+    );
+    link_at(&mut vm, Some(2_700), ("speed", FieldValue::Integer(3)));
+    assert_eq!(named(&vm).len(), 4, "asked, not yet answered");
+    pump(&mut c, &mut vm);
+    assert_eq!(named(&vm).len(), 3, "the refused one left");
+    vm.confirm_go_back();
+    pump(&mut c, &mut vm);
+    assert_eq!(vm.undone.len(), 3, "{:?}", vm.undone);
+    assert!(vm.interventions.is_empty(), "{:?}", vm.interventions);
+}
+
+#[test]
+fn a_move_back_that_undoes_only_a_request_not_yet_applied_is_asked_first() {
+    let (mut c, mut vm) = triangle();
+    link_at(
+        &mut vm,
+        Some(2_500),
+        ("enabled", FieldValue::Boolean(false)),
+    );
+    pump(&mut c, &mut vm);
+    assert!(!vm.goto(300), "asked first");
+    assert_eq!(named(&vm), [("enabled=false".to_string(), false)]);
+}
+
+#[test]
+fn re_apply_sends_each_field_with_the_type_it_had() {
+    // A `message`'s payload of digits only is bytes written as text, not a number: re-applied,
+    // it is the same request (review of PR-61a).
+    let (mut c, mut vm) = triangle();
+    vm.intervene(
+        2,
+        "message",
+        vec![
+            ("actor".into(), FieldValue::Integer(2)),
+            ("port".into(), FieldValue::Integer(0)),
+            ("payload".into(), FieldValue::Text("4000".into())),
+        ],
+        None,
+    );
+    pump(&mut c, &mut vm);
+    step_to(&mut c, &mut vm, 900);
+    assert!(vm.interventions[0].applied_at.is_some(), "{:?}", vm.notices);
+    step_to(&mut c, &mut vm, 300);
+    assert_eq!(vm.undone.len(), 1, "{:?}", vm.undone);
+    vm.reapply(0);
+    pump(&mut c, &mut vm);
+    assert!(
+        vm.notices
+            .iter()
+            .all(|n| n.notification.ends != florn_control::Ends::Command),
+        "taken: {:?}",
+        vm.notices
+    );
+    to_end(&mut c, &mut vm);
+    assert_eq!(vm.interventions.len(), 1, "{:?}", vm.interventions);
+    assert!(vm.interventions[0].applied_at.is_some());
+}

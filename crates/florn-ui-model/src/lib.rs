@@ -115,8 +115,9 @@ pub struct Status {
     pub swapping: Option<(u64, u64)>,
 }
 
-/// A backward move waiting for the person's word (RFC 009 rule 19): the tick, and the
-/// interventions applied after it that the move would undo.
+/// A backward move waiting for the person's word (RFC 009 rule 19): the tick, and every
+/// intervention the move would undo (rule 8): those applied after it and those asked and not yet
+/// applied. The list follows the view while the question stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GoBack {
     pub tick: u64,
@@ -151,6 +152,8 @@ pub struct InterventionView {
     pub target: u32,
     pub kind: String,
     pub content: Vec<(String, String)>,
+    /// The fields as they were asked, each with its type: what asking again sends.
+    fields: Vec<(String, FieldValue)>,
     pub requested_at: Option<u64>,
     pub applied_at: Option<At>,
     /// This view's name for the request, which the Host's answer carries back; none for one it
@@ -482,17 +485,12 @@ impl ViewModel {
         self.query(Query::Checkpoints);
     }
     /// "Go to…" (RFC 009 rule 19): forward, run to there; backward, say what would be undone
-    /// first when interventions after the tick exist (`go_back`), else move at once. Returns
+    /// first when the move undoes an intervention (`go_back`), else move at once. Returns
     /// whether the move was sent.
     pub fn goto(&mut self, tick: u64) -> bool {
         let now = self.run.now.map_or(0, |a| a.tick);
         if tick < now {
-            let undone: Vec<InterventionView> = self
-                .interventions
-                .iter()
-                .filter(|i| i.applied_at.is_some_and(|a| a.tick > tick))
-                .cloned()
-                .collect();
+            let undone = self.undone_by_a_move_to(tick);
             if !undone.is_empty() {
                 self.go_back = Some(GoBack { tick, undone });
                 return false;
@@ -516,22 +514,8 @@ impl ViewModel {
             return;
         }
         let u = self.undone.remove(index);
-        let fields: Vec<(String, FieldValue)> = u
-            .content
-            .iter()
-            .map(|(k, v)| {
-                let value = match v.as_str() {
-                    "true" => FieldValue::Boolean(true),
-                    "false" => FieldValue::Boolean(false),
-                    s => s
-                        .parse::<i64>()
-                        .map_or_else(|_| FieldValue::Text(s.to_string()), FieldValue::Integer),
-                };
-                (k.clone(), value)
-            })
-            .collect();
         let at = u.applied_at.map(|a| a.tick).or(u.requested_at);
-        self.intervene(u.target, &u.kind, fields, at);
+        self.intervene(u.target, &u.kind, u.fields, at);
     }
     pub fn discard_undone(&mut self, index: usize) {
         if index < self.undone.len() {
@@ -621,6 +605,7 @@ impl ViewModel {
         self.last_reference += 1;
         let reference = self.last_reference;
         self.interventions.push(InterventionView {
+            fields: fields.clone(),
             reference,
             accepted: false,
             target,
@@ -647,6 +632,7 @@ impl ViewModel {
             at,
             reference: Some(reference),
         });
+        self.follow_go_back();
     }
     /// Turn the ended run's interventions into scheduled changes of the draft (§3.5 item 5): each
     /// (`InterventionView::keep`) becomes a change that carries its `kind`, at its instant, and
@@ -1030,6 +1016,27 @@ impl ViewModel {
             | Message::Query(_)
             | Message::Subscribe(_)
             | Message::Unsubscribe(_) => {}
+        }
+        self.follow_go_back();
+    }
+
+    /// What a move back to `tick` undoes (RFC 009 rule 8): the interventions applied after it, and
+    /// those not yet applied, which are all later than it.
+    fn undone_by_a_move_to(&self, tick: u64) -> Vec<InterventionView> {
+        self.interventions
+            .iter()
+            .filter(|i| i.applied_at.is_none_or(|a| a.tick > tick))
+            .cloned()
+            .collect()
+    }
+
+    /// The question before a move back names what the move undoes now, not when it was asked.
+    fn follow_go_back(&mut self) {
+        if let Some(tick) = self.go_back.as_ref().map(|g| g.tick) {
+            let undone = self.undone_by_a_move_to(tick);
+            if let Some(g) = &mut self.go_back {
+                g.undone = undone;
+            }
         }
     }
 
@@ -1534,6 +1541,7 @@ impl ViewModel {
                                 _ => String::new(),
                             },
                             content: Vec::new(),
+                            fields: Vec::new(),
                             requested_at: None,
                             applied_at: Some(*at),
                             reference: 0,

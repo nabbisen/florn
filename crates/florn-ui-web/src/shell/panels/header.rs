@@ -90,10 +90,21 @@ pub(super) fn Header(shared: Shared) -> impl IntoView {
                         g.undone
                             .iter()
                             .map(|u| {
+                                let applied = u.applied_at.map_or_else(
+                                    || t_string!(i18n, interventions.pending).to_string(),
+                                    |a| {
+                                        catalogue::label(
+                                            lang_of(i18n.get_locale()),
+                                            "interventions.applied_at",
+                                            &[("at", catalogue::group(a.tick))],
+                                        )
+                                    },
+                                );
                                 (
                                     u.kind.clone(),
                                     name(u.target),
                                     florn_ui_model::timeline::pairs(&u.content),
+                                    applied,
                                 )
                             })
                             .collect(),
@@ -265,7 +276,7 @@ pub(super) fn Header(shared: Shared) -> impl IntoView {
                     <h3 id="go-back-title">{t!(i18n, go_back.title)}</h3>
                     <p>{catalogue::label(lang_of(i18n.get_locale()), "go_back.text", &[("tick", catalogue::group(tick)), ("count", undone.len().to_string())])}</p>
                     <p class="help">{t!(i18n, go_back.help)}</p>
-                    <ul>{undone.into_iter().map(|(k, t, c)| view! { <li>{k}" "{t}" "{c}</li> }).collect_view()}</ul>
+                    <ul>{undone.into_iter().map(|(k, t, c, a)| view! { <li>{k}" "{t}" "{c}" — "{a}</li> }).collect_view()}</ul>
                     <button type="button" id="go-back-confirm" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.confirm_go_back()))>{t!(i18n, go_back.confirm)}</button>
                     <button type="button" id="go-back-cancel" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.cancel_go_back()))>{t!(i18n, cancel)}</button>
                 </div>

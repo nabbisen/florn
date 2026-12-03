@@ -32,7 +32,7 @@
  },
  "go_back": {
   "title": "Going back discards what came after",
-  "help": "The run returns to the instant and executes forward from its nearest checkpoint. The interventions below were applied after it: they are undone, and listed under Interventions to re-apply or discard.",
+  "help": "The run returns to the instant and executes forward from its nearest checkpoint. The interventions below were applied after it or are not yet applied: they are undone, and listed under Interventions to re-apply or discard.",
   "confirm": "Go back"
  },
  "status": {
