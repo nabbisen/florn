@@ -99,6 +99,10 @@ impl<E: Engine> Run<E> {
         let Some(d) = self.world.of_kind(&kind) else {
             return Err(invalid("kind"));
         };
+        // An input that would do nothing is refused (RFC 004 rule 20), whatever its kind.
+        if map.is_empty() {
+            return Err(invalid("content"));
+        }
         d.check_intervention(target, &kind, &map)?;
         self.kernel
             .intervene(at_tick, encode_targeted(target, content));

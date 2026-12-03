@@ -153,6 +153,102 @@ fn a_change_that_carries_a_kind_and_an_empty_payload_would_do_nothing_and_is_ref
     );
 }
 
+/// The codes and places of a scenario's refusals.
+fn refusals(r: Result<host::Host, HostError>) -> Vec<(String, florn_control::Scope)> {
+    match r {
+        Ok(_) => Vec::new(),
+        Err(HostError::Domain(notes)) => notes.into_iter().map(|n| (n.code, n.scope)).collect(),
+        Err(other) => panic!("a domain refusal, not: {other}"),
+    }
+}
+
+#[test]
+fn one_mistake_gives_one_code_at_one_field_whatever_the_form() {
+    // RFC 004 rule 20: one change written two ways is refused alike, and with the more specific
+    // code where the domain's RFC names one. `control.invalid` is a request's, not a load's.
+    let triangle = shipped::dv_triangle(100);
+    let link = Manifest::parse(&triangle.text(&triangle.hashes()), &HostMaxima::native())
+        .expect("loads")
+        .connections[0]
+        .name
+        .clone();
+    let motor = motor_loop();
+    let setpoint = Manifest::parse(&motor.text(&motor.hashes()), &HostMaxima::native())
+        .expect("loads")
+        .actor(3)
+        .expect("the set point")
+        .name
+        .clone();
+    let named = |payload: &str| format!("actor = \"{setpoint}\"\n{payload}");
+    let mistakes: [(&Scenario, &str, &str, String); 7] = [
+        (&triangle, &link, "link", "speed = 3".into()),
+        (&triangle, &link, "link", "enabled = 3".into()),
+        (&triangle, &link, "link", String::new()),
+        (
+            &motor,
+            "world:circuit",
+            "source",
+            named("bogus = \"1rad/s\""),
+        ),
+        (&motor, "world:circuit", "source", named("value = true")),
+        (
+            &motor,
+            "world:circuit",
+            "source",
+            "actor = \"nobody\"\nvalue = \"1rad/s\"".into(),
+        ),
+        (&motor, "world:circuit", "source", String::new()),
+    ];
+    for (s, target, kind, payload) in mistakes {
+        let change = |kind_line: String| {
+            format!(
+                "{}\n[[changes]]\nat = \"100ns\"\ntarget = \"{target}\"\n{kind_line}[changes.payload]\n{payload}\n",
+                s.text(&s.hashes())
+            )
+        };
+        let plain = refusals(start_text(s, &change(String::new())));
+        let kinded = refusals(start_text(s, &change(format!("kind = \"{kind}\"\n"))));
+        assert!(!plain.is_empty(), "{kind} {payload}");
+        assert!(
+            plain.iter().all(|(code, _)| code != "control.invalid"),
+            "{plain:?}"
+        );
+        assert_eq!(plain, kinded, "{kind}: {payload}");
+        if payload.is_empty() {
+            let codes: Vec<&str> = plain.iter().map(|(code, _)| code.as_str()).collect();
+            assert_eq!(codes, ["change.unsupported"], "{kind}: an empty payload");
+        }
+    }
+}
+
+#[test]
+fn an_empty_request_would_do_nothing_and_is_refused_for_every_kind() {
+    // RFC 004 rule 20: an input that does nothing is refused, as a change with no content is.
+    let refused = |run: &mut host::Host, target: u32, kind: &str| {
+        let content = florn_control::intervention_content(kind, &[]);
+        let code = run
+            .intervene_map(None, target, &content)
+            .err()
+            .map(|n| n.code);
+        assert_eq!(code.as_deref(), Some("control.invalid"), "{kind}");
+    };
+    let triangle = shipped::dv_triangle(100);
+    let mut run = start_text(&triangle, &triangle.text(&triangle.hashes())).expect("starts");
+    refused(&mut run, 1001, "link");
+    refused(&mut run, 2, "node");
+    let motor = motor_loop();
+    let mut run = start_text(&motor, &motor.text(&motor.hashes())).expect("starts");
+    let world = Manifest::parse(&motor.text(&motor.hashes()), &HostMaxima::native())
+        .expect("loads")
+        .world_identity("circuit")
+        .expect("the world");
+    refused(&mut run, world, "source");
+    refused(&mut run, 102, "signal");
+    let mut run = td::try_start(&kit("", ""), host::options()).expect("starts");
+    refused(&mut run, 100, CUT);
+    refused(&mut run, 100, END);
+}
+
 // ---------------------------------------------------------------------------------------------
 // A kind that is not a link or a source: acts at the start of its tick, by the intervention's path.
 // ---------------------------------------------------------------------------------------------
@@ -214,7 +310,7 @@ fn a_kind_the_domains_do_not_have_is_refused_at_load_naming_the_field() {
     let HostError::Domain(notes) = err else {
         panic!("a domain refusal")
     };
-    assert_eq!(notes[0].code, "control.invalid");
+    assert_eq!(notes[0].code, "change.unsupported");
     assert_eq!(
         notes[0].scope,
         florn_control::Scope::field("changes[0].kind".to_string())
@@ -231,7 +327,7 @@ fn a_content_the_kind_refuses_is_refused_at_load_with_the_field_of_the_scenario(
     let HostError::Domain(notes) = err else {
         panic!("a domain refusal")
     };
-    assert_eq!(notes[0].code, "control.invalid");
+    assert_eq!(notes[0].code, "change.unsupported");
     assert_eq!(
         notes[0].scope,
         florn_control::Scope::field("changes[0].payload.speed".to_string())
@@ -375,7 +471,7 @@ fn a_message_change_to_a_builtin_is_refused_at_load_unless_its_domain_accepts_on
         );
         refused_codes(td::try_start(&text, host::options()))
     };
-    assert_eq!(refused(""), vec!["control.invalid"]);
+    assert_eq!(refused(""), vec!["change.unsupported"]);
     assert!(refused("accept-message = true").is_empty());
 }
 
@@ -387,7 +483,7 @@ fn a_message_change_addressed_to_a_connection_is_refused_at_load() {
     );
     // The model cannot tell a connection from an actor by the kind: the Host refuses it.
     let codes = refused_codes(td::try_start(&text, host::options()));
-    assert!(!codes.is_empty(), "{codes:?}");
+    assert_eq!(codes, vec!["change.unsupported"]);
 }
 
 // ---------------------------------------------------------------------------------------------

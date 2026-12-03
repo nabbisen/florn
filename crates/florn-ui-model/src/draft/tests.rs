@@ -292,3 +292,21 @@ fn a_learners_views_are_written_back_with_the_scenario() {
     s.views.clear();
     assert!(!Draft::from_scenario(&s).to_toml().contains("[views]"));
 }
+
+#[test]
+fn a_change_that_names_an_actor_writes_it_as_text_whatever_it_looks_like() {
+    // An actor may be named `7`; written bare it would be read as the identity 7.
+    let mut d = Draft::new("lab");
+    d.add_module(DraftModule {
+        name: "m".into(),
+        sha256: String::new(),
+        contract: String::new(),
+        summary: None,
+    });
+    let a = d.place("m", "network/interface", 1).unwrap();
+    d.actors[0].name.type_text("7");
+    d.actors[0].name.commit();
+    d.schedule_kind("1ns", a, Some("source"), &[("actor", "7"), ("v", "5V")]);
+    let t = d.to_toml();
+    assert!(t.contains("[changes.payload]\nactor = \"7\"\n"), "{t}");
+}

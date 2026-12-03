@@ -164,9 +164,18 @@ impl Timeline {
         }
     }
 
-    /// The scenario's scheduled changes, listed before the run starts.
-    pub fn push_changes(&mut self, changes: &[ChangeSummary]) {
+    /// The scenario's scheduled changes, listed before the run starts, each with its kind as its
+    /// code: the one it names, or the one it is read as without (a `link` of a connection, else a
+    /// `source` of a domain's world; RFC 015 finding C-1).
+    pub fn push_changes(&mut self, changes: &[ChangeSummary], is_connection: impl Fn(u32) -> bool) {
         for c in changes {
+            let kind = c.kind.clone().unwrap_or_else(|| {
+                if is_connection(c.target) {
+                    "link".into()
+                } else {
+                    "source".into()
+                }
+            });
             self.entries.push(Entry {
                 at: At {
                     tick: c.at,
@@ -176,7 +185,7 @@ impl Timeline {
                 class: 0,
                 origin: 0,
                 target: c.target,
-                code: String::new(),
+                code: kind,
                 metered: 0,
                 detail: pairs(&c.payload),
                 sends: Vec::new(),

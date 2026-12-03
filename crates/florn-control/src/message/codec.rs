@@ -84,6 +84,20 @@ pub(super) fn bool_r(d: &mut Decoder) -> Option<bool> {
     }
 }
 
+/// The trailing optional section of an `intervene`: absent is no reference, and a section of a
+/// version this release does not know is skipped by its length.
+fn reference_r(d: &mut Decoder) -> Option<Option<u64>> {
+    if d.done() {
+        return Some(None);
+    }
+    let version = d.u8()?;
+    let block = d.bytes()?;
+    if version != 1 {
+        return Some(None);
+    }
+    Some(Some(Decoder::new(&block).u64()?))
+}
+
 fn command_w(e: &mut Encoder, c: &Command) {
     match c {
         Command::LoadScenario { bytes } => {
@@ -134,11 +148,20 @@ fn command_w(e: &mut Encoder, c: &Command) {
             target,
             content,
             at,
+            reference,
         } => {
             e.u8(8);
             e.u32(*target);
             e.bytes(content);
             e.option(*at, Encoder::u64);
+            // A trailing optional section (the command ends the envelope): nothing without a
+            // reference, so that such a request is byte for byte that of release 0.4.
+            if let Some(reference) = reference {
+                let mut block = Encoder::default();
+                block.u64(*reference);
+                e.u8(1);
+                e.bytes(&block.finish());
+            }
         }
         Command::Export { kind, confirmed } => {
             e.u8(9);
@@ -218,6 +241,7 @@ fn command_r(d: &mut Decoder) -> Option<Command> {
             target: d.u32()?,
             content: d.bytes()?,
             at: d.option(Decoder::u64)?,
+            reference: reference_r(d)?,
         },
         9 => Command::Export {
             kind: match d.u8()? {

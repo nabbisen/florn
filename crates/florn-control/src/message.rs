@@ -155,6 +155,10 @@ pub enum Command {
         target: u32,
         content: Vec<u8>,
         at: Option<u64>,
+        /// The front end's own name for this request, which its answer carries back
+        /// (`Answer::Intervened`), so that it knows which request was taken and which refused. A
+        /// trailing optional section of control version 1.
+        reference: Option<u64>,
     },
     /// Previewed first (`confirmed: false`), then written (`confirmed: true`).
     Export {
@@ -723,6 +727,13 @@ pub enum Answer {
     },
     /// A command applied with nothing else to say.
     Done,
+    /// The answer to an `intervene` that carries a reference: taken, in the place of `Done`, or
+    /// refused, after the refusal's notification. On the wire it is `Done` with a trailing
+    /// optional section.
+    Intervened {
+        reference: u64,
+        accepted: bool,
+    },
     /// `decode` (0.2): the fields, or `None` when no domain decodes the protocol.
     Decoded(Option<Vec<(String, String)>>),
     /// `payload` (0.2): the bytes, or `None`.

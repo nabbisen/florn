@@ -480,6 +480,7 @@ fn interventions_of_a_domain_kind_through_the_control_interface() {
             target: 100,
             content: cut("cut"),
             at: Some(20),
+            reference: None,
         },
     );
     assert!(done(&out), "{out:?}");
@@ -490,6 +491,7 @@ fn interventions_of_a_domain_kind_through_the_control_interface() {
             target: 100,
             content: cut("saw"),
             at: None,
+            reference: None,
         },
     );
     assert_eq!(codes(&out), vec!["control.invalid"]);
@@ -499,6 +501,7 @@ fn interventions_of_a_domain_kind_through_the_control_interface() {
             target: 1,
             content: cut("cut"),
             at: None,
+            reference: None,
         },
     );
     assert_eq!(codes(&out), vec!["control.invalid"]);

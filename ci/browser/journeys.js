@@ -427,6 +427,9 @@ for (const name of browsers) {
     let s = await state(page);
     const storyText = await page.textContent("#lab-story");
     check(s.nodes === 4 && s.links === 5 && s.timeline >= 2 && storyText.length > 200, `${name}: J1 the lab opens with its topology, its scheduled changes and its story`, { nodes: s.nodes, links: s.links, timeline: s.timeline, story: storyText.length });
+    // Before a run, each scheduled change says what it will do (RFC 015 finding C-1).
+    const planned = await page.$$eval("#timeline li.row .code", (els) => els.map((e) => e.textContent.trim()));
+    check(planned.length >= 2 && planned.every((t) => /link up or down|リンクのアップ・ダウン/.test(t)), `${name}: J1 the list of changes before a run names each one's kind`, { planned });
     // Slowly first (a frame's flight is a few ticks: at 100 ticks per second it crosses a
     // batch boundary and is drawn in flight), then at the lab's pace.
     await page.selectOption("#speed", "100");

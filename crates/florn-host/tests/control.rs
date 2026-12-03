@@ -224,7 +224,8 @@ fn a_journey_through_the_interface() {
             Command::Intervene {
                 target: 2,
                 content: content.clone(),
-                at: Some(600)
+                at: Some(600),
+                reference: None
             }
         )),
         Some(&Answer::Done)
@@ -414,6 +415,7 @@ fn a_journey_through_the_interface() {
             target: 2,
             content,
             at: Some(600),
+            reference: None,
         },
     );
     command(
@@ -444,6 +446,7 @@ fn c8_an_invalid_parameter_or_state_produces_its_code_and_changes_nothing() {
             target: 1,
             content: vec![1],
             at: None,
+            reference: None,
         },
         Command::Export {
             kind: ExportKind::RunRecord {
@@ -535,6 +538,7 @@ fn c8_an_invalid_parameter_or_state_produces_its_code_and_changes_nothing() {
                 target: 2,
                 content: vec![],
                 at: None,
+                reference: None,
             },
             "content",
         ),
@@ -543,6 +547,7 @@ fn c8_an_invalid_parameter_or_state_produces_its_code_and_changes_nothing() {
                 target: 2,
                 content: vec![9, 9, 9],
                 at: None,
+                reference: None,
             },
             "content",
         ),
@@ -551,6 +556,7 @@ fn c8_an_invalid_parameter_or_state_produces_its_code_and_changes_nothing() {
                 target: 1,
                 content: good_content.clone(),
                 at: None,
+                reference: None,
             },
             "target",
         ),
@@ -559,6 +565,7 @@ fn c8_an_invalid_parameter_or_state_produces_its_code_and_changes_nothing() {
                 target: 2,
                 content: good_content.clone(),
                 at: Some(50),
+                reference: None,
             },
             "at",
         ),
@@ -567,6 +574,7 @@ fn c8_an_invalid_parameter_or_state_produces_its_code_and_changes_nothing() {
                 target: 2,
                 content: good_content.clone(),
                 at: Some(2_000),
+                reference: None,
             },
             "at",
         ),

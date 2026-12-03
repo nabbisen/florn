@@ -458,6 +458,14 @@ impl Draft {
     /// carries.
     /// What a scheduled change names for a target identity: a connection, an actor, or
     /// `world:<domain>`; `None` when the draft holds nothing of that identity.
+    /// An actor's name by its identity.
+    pub fn actor_name(&self, id: u32) -> Option<String> {
+        self.actors
+            .iter()
+            .find(|a| a.id == id)
+            .map(|a| a.name.committed.clone())
+    }
+
     pub fn target_name(&self, id: u32) -> Option<String> {
         self.connections
             .iter()
@@ -620,7 +628,11 @@ impl Draft {
             // when they look like a number (`0010` is not the integer ten).
             let text_only = c.kind.as_deref() == Some("message");
             for f in &c.payload {
-                let value = if text_only {
+                // An actor's name is text even when it looks like a number: `7` bare would be read
+                // as the identity 7 (RFC 004 rule 11).
+                let a_name = f.name == "actor"
+                    && self.actors.iter().any(|a| a.name.committed == f.committed);
+                let value = if text_only || a_name {
                     quote(&f.committed)
                 } else {
                     toml_value(&f.committed)

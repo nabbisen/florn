@@ -153,6 +153,11 @@ pub struct InterventionView {
     pub content: Vec<(String, String)>,
     pub requested_at: Option<u64>,
     pub applied_at: Option<At>,
+    /// This view's name for the request, which the Host's answer carries back; none for one it
+    /// did not ask for.
+    reference: u64,
+    /// The Host has taken the request: only then can an instant it reports be this one's.
+    accepted: bool,
 }
 
 /// Why an intervention cannot become a scheduled change of the scenario (§3.5 item 5; RFC 004
@@ -172,6 +177,8 @@ pub enum NotKept {
 /// The core's own intervention kind, a frame sent to an actor's port (RFC 001 rule 33); this crate
 /// depends on `florn-control` only, so it spells the name the model's `KIND_MESSAGE` has.
 const KIND_MESSAGE: &str = "message";
+/// The circuit domain's kind that sets a source's value, whose content names an actor.
+const KIND_SOURCE: &str = "source";
 
 impl InterventionView {
     /// Whether it can be kept as a scheduled change of `draft`, or why not.
@@ -183,6 +190,9 @@ impl InterventionView {
             return Err(NotKept::Content);
         }
         if draft.target_name(self.target).is_none() {
+            return Err(NotKept::Target);
+        }
+        if self.kind == KIND_SOURCE && self.source_actor(draft).is_none() {
             return Err(NotKept::Target);
         }
         if self.kind == KIND_MESSAGE && self.message_port(draft).is_none() {
@@ -211,22 +221,44 @@ impl InterventionView {
         }
     }
 
-    /// The content of the change that keeps it: the fields as they were asked, and for a `message`
-    /// its port by name, since a scenario names a port (the identity is the Host's).
+    /// The content of the change that keeps it, with names where the request had identities, since
+    /// a scenario is read by people (RFC 004 rule 11): a `message`'s port and a `source`'s actor by
+    /// name. The identity a `node` or a `signal` request may carry beside its target is the target
+    /// again, which the change names already.
     fn change_payload(&self, draft: &draft::Draft) -> Vec<(String, String)> {
-        if self.kind != KIND_MESSAGE {
-            return self.content.clone();
-        }
         let field = |k: &str| {
             self.content
                 .iter()
                 .find(|(n, _)| n == k)
                 .map(|(_, v)| v.clone())
         };
-        vec![
-            ("port".into(), self.message_port(draft).unwrap_or_default()),
-            ("payload".into(), field("payload").unwrap_or_default()),
-        ]
+        match self.kind.as_str() {
+            KIND_MESSAGE => vec![
+                ("port".into(), self.message_port(draft).unwrap_or_default()),
+                ("payload".into(), field("payload").unwrap_or_default()),
+            ],
+            kind => self
+                .content
+                .iter()
+                .filter(|(k, _)| {
+                    !(kind == "node" && k == "actor" || kind == "signal" && k == "connection")
+                })
+                .map(|(k, v)| match self.source_actor(draft) {
+                    Some(name) if kind == KIND_SOURCE && k == "actor" => (k.clone(), name),
+                    _ => (k.clone(), v.clone()),
+                })
+                .collect(),
+        }
+    }
+
+    /// The name, in `draft`, of the actor a `source` sets: the request carries its identity, or its
+    /// name already.
+    fn source_actor(&self, draft: &draft::Draft) -> Option<String> {
+        let actor = &self.content.iter().find(|(k, _)| k == "actor")?.1;
+        match actor.parse::<u32>() {
+            Ok(id) => draft.actor_name(id),
+            Err(_) => Some(actor.clone()),
+        }
     }
 
     /// The name of the port a `message` was sent to, in `draft`.
@@ -314,6 +346,9 @@ pub struct ViewModel {
     /// The world's events so far: (at, target, event, detail).
     events: Vec<(At, u32, String, String)>,
     outbox: Vec<Message>,
+    /// The reference of the latest `intervene` this view asked, counted over its whole life, so
+    /// that a late answer never meets another request.
+    last_reference: u64,
     /// Trace records fetched so far, and whether a window is on its way.
     trace_seen: u64,
     window_pending: bool,
@@ -583,7 +618,11 @@ impl ViewModel {
         at: Option<u64>,
     ) {
         let content = intervention_content(kind, &fields);
+        self.last_reference += 1;
+        let reference = self.last_reference;
         self.interventions.push(InterventionView {
+            reference,
+            accepted: false,
             target,
             kind: kind.into(),
             content: fields
@@ -606,6 +645,7 @@ impl ViewModel {
             target,
             content,
             at,
+            reference: Some(reference),
         });
     }
     /// Turn the ended run's interventions into scheduled changes of the draft (§3.5 item 5): each
@@ -1023,7 +1063,9 @@ impl ViewModel {
                             class_names: s.classes.clone(),
                             ..Timeline::default()
                         };
-                        self.timeline.push_changes(&s.changes);
+                        self.timeline.push_changes(&s.changes, |id| {
+                            s.connections.iter().any(|c| c.id == id)
+                        });
                         self.workspace = Workspace::of(&s.domains);
                         // The Host also answers `None` or the scenario it still holds while it loads:
                         // only another scenario ends the opening.
@@ -1138,6 +1180,10 @@ impl ViewModel {
                 });
             }
             Answer::Done => {}
+            Answer::Intervened {
+                reference,
+                accepted,
+            } => self.intervened(*reference, *accepted),
             // An inspector of a plant is drawn by the circuit workspace (RFC 014, PR-53).
             Answer::Inspection(i) => {
                 let asked = self.inspect_asked.pop_front();
@@ -1236,6 +1282,20 @@ impl ViewModel {
         self.records_available = records;
         self.refresh_selected();
         self.query(Query::Checkpoints);
+    }
+
+    /// The Host's answer to the request `reference`: a taken one waits for its instant, and a
+    /// refused one leaves every list, its refusal being among the notices already.
+    fn intervened(&mut self, reference: u64, accepted: bool) {
+        for list in [&mut self.interventions, &mut self.kept, &mut self.undone] {
+            if accepted {
+                for i in list.iter_mut().filter(|i| i.reference == reference) {
+                    i.accepted = true;
+                }
+            } else {
+                list.retain(|i| i.reference != reference);
+            }
+        }
     }
 
     /// A new run: what the previous one told is forgotten; the scenario and the draft stay.
@@ -1407,9 +1467,12 @@ impl ViewModel {
                 if let Some(Value::Tick(to)) = get("to") {
                     let to = *to;
                     self.rewound_to = Some(to);
+                    // A request taken and not yet applied is dropped by the Host with the rest, so
+                    // it must not wait for an instant here; one not yet answered was asked after
+                    // the move and stays.
                     let (kept, undone): (Vec<_>, Vec<_>) = std::mem::take(&mut self.interventions)
                         .into_iter()
-                        .partition(|i| i.applied_at.is_none_or(|a| a.tick <= to));
+                        .partition(|i| i.applied_at.map_or(!i.accepted, |a| a.tick <= to));
                     self.interventions = kept;
                     self.undone.extend(undone);
                 }
@@ -1456,7 +1519,8 @@ impl ViewModel {
                         _ => None,
                     };
                     match self.interventions.iter_mut().find(|i| {
-                        i.applied_at.is_none()
+                        i.accepted
+                            && i.applied_at.is_none()
                             && kind.is_none_or(|k| k == i.kind)
                             && i.may_have_landed(*at)
                     }) {
@@ -1472,6 +1536,8 @@ impl ViewModel {
                             content: Vec::new(),
                             requested_at: None,
                             applied_at: Some(*at),
+                            reference: 0,
+                            accepted: true,
                         }),
                     }
                 }

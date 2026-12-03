@@ -257,6 +257,7 @@ fn with_reports(mut c: C) -> C {
                 target: 1,
                 content,
                 at: Some(tick),
+                reference: None,
             }),
         );
         assert!(

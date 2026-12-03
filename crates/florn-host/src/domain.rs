@@ -1155,88 +1155,82 @@ impl Composite {
         })
     }
 
-    /// The scheduled changes that carry a `kind` (RFC 015 finding C-1), checked as a request is
-    /// (RFC 005 rule 26) once the domains are composed: the kind's domain reads the content
-    /// against the target (`check_intervention`), a `message` goes to an actor and, to a
-    /// built-in, only if its domain accepts one (finding C-7). Every refusal is reported, with the
-    /// field of the scenario that is at fault.
+    /// The scheduled changes of a kind they would not be read as without one (RFC 015 finding
+    /// C-1), checked once the domains are composed: the kind's domain reads the content against
+    /// the target as it reads a request (`check_intervention`, RFC 005 rule 26), and a `message`
+    /// goes to an actor and, to a built-in, only if its domain accepts one (finding C-7). The
+    /// refusal is a load's (RFC 004 rule 20): the domain's own code where it has one, else
+    /// `change.unsupported`, naming the field of the scenario that is at fault. Every one is
+    /// reported.
     pub fn check_changes(&mut self, scenario: &Manifest) -> Vec<Notification> {
         let mut out = Vec::new();
         for (i, c) in scenario.changes.iter().enumerate() {
-            let Some(kind) = c.kind.as_deref() else {
+            // A change without a `kind`, and one that names the kind it is read as, are one
+            // change: the core and the domains check it with the scenario (`validate`).
+            let Some(kind) = c.hashed_kind() else {
                 continue;
             };
             let at = |what: &str| format!("changes[{i}].{what}");
-            let invalid = |field: String| {
-                refusal(
-                    "control.invalid",
-                    field.clone(),
-                    vec![
-                        ("command", Param::Name("load-scenario".into())),
-                        ("reason", Param::Enum("wrong-type")),
-                        ("field", Param::Text(field)),
-                    ],
-                )
-            };
+            let target = match &c.target {
+                ChangeTarget::Actor(id) => scenario.actor(*id).map(|a| a.name.clone()),
+                ChangeTarget::Connection(id) => scenario.connection(*id).map(|k| k.name.clone()),
+                ChangeTarget::World(n) => scenario
+                    .domains
+                    .get(*n as usize)
+                    .map(|d| format!("world:{d}")),
+            }
+            .unwrap_or_default();
+            // A load's refusal is RFC 004 rule 20's: the domain's own code where it has one,
+            // else `change.unsupported`. `control.invalid` is a request's.
+            let unsupported = |what: &str| change_unsupported(at(what), &target);
             if kind == KIND_MESSAGE {
                 let ChangeTarget::Actor(id) = &c.target else {
-                    out.push(invalid(at("target")));
+                    out.push(unsupported("target"));
                     continue;
                 };
                 if let Some((d, _)) = self.builtin(*id)
                     && !d.accepts_message(*id)
                 {
-                    out.push(invalid(at("target")));
+                    out.push(unsupported("target"));
                 }
                 continue;
             }
             let Some(d) = self.of_kind(kind) else {
-                out.push(invalid(at("kind")));
+                out.push(unsupported("kind"));
                 continue;
             };
             // A change that would do nothing is refused (RFC 004 rule 20), with a `kind` too.
             if c.payload.is_empty() {
-                let target = match &c.target {
-                    ChangeTarget::Actor(id) => scenario.actor(*id).map(|a| a.name.clone()),
-                    ChangeTarget::Connection(id) => {
-                        scenario.connection(*id).map(|k| k.name.clone())
-                    }
-                    ChangeTarget::World(n) => scenario
-                        .domains
-                        .get(*n as usize)
-                        .map(|d| format!("world:{d}")),
-                };
-                out.push(change_unsupported(
-                    at("payload"),
-                    &target.unwrap_or_default(),
-                ));
+                out.push(unsupported("payload"));
                 continue;
             }
             if let Err(n) = d.check_intervention(c.target.identity(), kind, &c.payload) {
-                // The refusal as a request gets it, with the field this scenario spells.
+                // What the domain says of a request, at the field this scenario spells.
                 let field = n.params.iter().find_map(|(k, v)| match (k.as_str(), v) {
-                    ("field", florn_control::Value::Text(t)) => Some(t.clone()),
+                    ("field", florn_control::Value::Text(t)) => Some(t.as_str()),
                     _ => None,
                 });
-                let at_field = match field.as_deref() {
-                    Some("kind") => at("kind"),
-                    Some("target") => at("target"),
+                let what = match field {
+                    Some("kind") => "kind".to_string(),
+                    Some("target") => "target".to_string(),
                     Some(f) => match f.strip_prefix("content.") {
-                        Some(key) => at(&format!("payload.{key}")),
-                        None => at("payload"),
+                        Some(key) => format!("payload.{key}"),
+                        None => "payload".to_string(),
                     },
-                    None => at("payload"),
+                    None => "payload".to_string(),
                 };
-                let mut n = *n;
-                n.scope = florn_control::Scope::field(at_field.clone());
-                for (k, v) in &mut n.params {
-                    match k.as_str() {
-                        "command" => *v = florn_control::Value::Name("load-scenario".into()),
-                        "field" => *v = florn_control::Value::Text(at_field.clone()),
-                        _ => {}
+                if n.code == "control.invalid" {
+                    out.push(unsupported(&what));
+                } else {
+                    let mut n = *n;
+                    n.scope = florn_control::Scope::field(at(&what));
+                    for (k, v) in &mut n.params {
+                        if k == "field" {
+                            *v = florn_control::Value::Text(at(&what));
+                        }
                     }
+                    out.push(n);
                 }
-                out.push(n);
             }
         }
         out

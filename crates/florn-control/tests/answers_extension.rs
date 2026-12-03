@@ -6,7 +6,7 @@ use florn_control::message::{
     ActorInfo, ActorSummary, InspectField, InspectValue, Inspection, ReportEntry, ScenarioSummary,
     TraceEntry,
 };
-use florn_control::{Answer, At, DecodeError, Envelope, Message, Query, decode, encode};
+use florn_control::{Answer, At, Command, DecodeError, Envelope, Message, Query, decode, encode};
 
 fn at() -> At {
     At {
@@ -166,9 +166,9 @@ fn a_section_of_another_version_is_skipped_by_its_length() {
         assert_eq!(answer(&b).unwrap(), plain);
     }
     // A block of this version for an answer that has none to read is skipped too.
-    let mut b = bytes(Answer::Done);
+    let mut b = bytes(Answer::Decoded(None));
     b.extend(section(1, &[9, 9]));
-    assert_eq!(answer(&b).unwrap(), Answer::Done);
+    assert_eq!(answer(&b).unwrap(), Answer::Decoded(None));
 }
 
 #[test]
@@ -314,4 +314,44 @@ fn a_scenario_carries_its_views_after_the_tables() {
         unreachable!()
     };
     assert!(read.views.is_empty() && read.tables.len() == 1);
+}
+
+#[test]
+fn a_requests_reference_and_its_answer_are_trailing_sections() {
+    // The review of PR-61: a front end learns which request was taken and which refused. Without
+    // a reference the request is byte for byte that of release 0.4; with one, it follows in a
+    // section, and the answer is `Done` with a section after it.
+    let request = |reference| {
+        encode(&Envelope::new(Message::Command(Command::Intervene {
+            target: 5,
+            content: vec![9],
+            at: None,
+            reference,
+        })))
+    };
+    let plain = request(None);
+    let named = request(Some(3));
+    let section = [&[1u8][..], &8u32.to_le_bytes(), &3u64.to_le_bytes()].concat();
+    assert_eq!(named, [plain.as_slice(), &section].concat());
+    // A section of a version this release does not know is skipped by its length.
+    let mut other = named.clone();
+    other[plain.len()] = 9;
+    assert_eq!(
+        decode(&other).expect("read").message,
+        decode(&plain).expect("read").message
+    );
+    let done = bytes(Answer::Done);
+    let taken = bytes(Answer::Intervened {
+        reference: 3,
+        accepted: true,
+    });
+    let section = [&[1u8][..], &9u32.to_le_bytes(), &3u64.to_le_bytes(), &[1]].concat();
+    assert_eq!(taken, [done.as_slice(), &section].concat());
+    // A block of version 1 that is cut short is malformed.
+    let section = [&[1u8][..], &2u32.to_le_bytes(), &[9, 9]].concat();
+    assert!(answer(&[done.as_slice(), &section].concat()).is_err());
+    // A reader of release 0.4 skips what it does not read: here, one that finds another version.
+    let mut other = taken.clone();
+    other[done.len()] = 9;
+    assert_eq!(answer(&other).expect("read"), Answer::Done);
 }

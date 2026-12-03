@@ -177,6 +177,9 @@ fn message_json(m: &Message) -> String {
                 bytes.len()
             ),
             Answer::Done => "{\"kind\":\"done\"}".into(),
+            Answer::Intervened { accepted, .. } => {
+                format!("{{\"kind\":\"intervened\",\"accepted\":{accepted}}}")
+            }
             other => format!(
                 "{{\"kind\":{}}}",
                 json_str(&format!("{other:?}").chars().take(40).collect::<String>())

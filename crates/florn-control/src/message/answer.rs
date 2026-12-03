@@ -347,7 +347,8 @@ fn answer_body_w(e: &mut Encoder, a: &Answer) {
             e.text(name);
             e.bytes(bytes);
         }
-        Answer::Done => e.u8(9),
+        // What `Intervened` says beyond `Done` is in the trailing section.
+        Answer::Done | Answer::Intervened { .. } => e.u8(9),
         Answer::Decoded(fields) => {
             e.u8(10);
             e.option(fields.as_deref(), pairs_w);
@@ -492,7 +493,8 @@ fn answer_body_r(d: &mut Decoder) -> Option<Answer> {
 // release 0.3; a reader that finds nothing after the answer reads the additions as absent; a
 // reader that finds a section of a version it does not know skips it by its length. The block of
 // version 1 depends on the answer: a scenario carries each actor's built-in name, an actor's own
-// answer its built-in name, a trace window each entry's reports.
+// answer its built-in name, a trace window each entry's reports, and `Done` the reference of the
+// `intervene` it answers and whether that was taken.
 
 /// The version of the trailing section this release writes and reads.
 const EXTENSION_VERSION: u8 = 1;
@@ -576,6 +578,14 @@ fn extension_w(e: &mut Encoder, a: &Answer) -> bool {
             });
             true
         }
+        Answer::Intervened {
+            reference,
+            accepted,
+        } => {
+            e.u64(*reference);
+            bool_w(e, *accepted);
+            true
+        }
         _ => false,
     }
 }
@@ -629,6 +639,12 @@ fn extension_r(d: &mut Decoder, a: &mut Answer) -> Option<()> {
                     return None;
                 }
             }
+        }
+        Answer::Done => {
+            *a = Answer::Intervened {
+                reference: d.u64()?,
+                accepted: bool_r(d)?,
+            };
         }
         // A section for an answer that has none to read: skipped.
         _ => {}

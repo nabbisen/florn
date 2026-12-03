@@ -84,11 +84,19 @@ fn every_message_round_trips() {
             target: 2,
             content: vec![1, 2, 3],
             at: None,
+            reference: None,
         },
         Command::Intervene {
             target: 2,
             content: vec![1],
             at: Some(10),
+            reference: None,
+        },
+        Command::Intervene {
+            target: 2,
+            content: vec![1],
+            at: Some(10),
+            reference: Some(u64::MAX),
         },
         Command::Export {
             kind: ExportKind::RunRecord {
@@ -333,6 +341,10 @@ fn every_message_round_trips() {
             bytes: vec![80, 75],
         },
         Answer::Done,
+        Answer::Intervened {
+            reference: 7,
+            accepted: false,
+        },
         Answer::Decoded(None),
         Answer::Decoded(Some(vec![("kind".into(), "echo".into())])),
         Answer::Payload(None),
@@ -426,6 +438,7 @@ fn structural_validation_names_the_field() {
                 target: 1,
                 content: vec![],
                 at: None,
+                reference: None,
             },
             "missing-field",
             "content",
@@ -478,7 +491,8 @@ fn structural_validation_names_the_field() {
         Command::Intervene {
             target: 1,
             content: vec![1],
-            at: None
+            at: None,
+            reference: None
         }
         .is_intervention()
     );

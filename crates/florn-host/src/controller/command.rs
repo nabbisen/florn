@@ -4,7 +4,30 @@
 use super::*;
 
 impl<E: Engine> Controller<E> {
+    /// One command, and for an `intervene` that carries a reference the answer that says which
+    /// request was taken or refused (RFC 005 rule 26): in the place of `Done`, or after the
+    /// refusal, whichever check refused it.
     pub(super) fn command(&mut self, c: Command, out: &mut Vec<Message>) {
+        let Command::Intervene {
+            reference: Some(reference),
+            ..
+        } = &c
+        else {
+            return self.act(c, out);
+        };
+        let reference = *reference;
+        self.act(c, out);
+        let accepted = matches!(out.last(), Some(Message::Answer(Answer::Done)));
+        if accepted {
+            out.pop();
+        }
+        out.push(Message::Answer(Answer::Intervened {
+            reference,
+            accepted,
+        }));
+    }
+
+    fn act(&mut self, c: Command, out: &mut Vec<Message>) {
         if let Err(n) = c.validate() {
             self.notify(out, *n);
             return;
@@ -200,6 +223,7 @@ impl<E: Engine> Controller<E> {
                 target,
                 content,
                 at,
+                ..
             } => {
                 if !matches!(self.state, RunState::Running | RunState::Paused) {
                     return self.notify(out, self.not_now(name));

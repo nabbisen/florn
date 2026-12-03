@@ -36,13 +36,16 @@ fn entries_are_ordered_by_instant_and_filtered() {
             },
         ],
     );
-    t.push_changes(&[ChangeSummary {
-        at: 2,
-        target: 100,
-        payload: vec![("enabled".into(), "false".into())],
-
-        kind: None,
-    }]);
+    t.push_changes(
+        &[ChangeSummary {
+            at: 2,
+            target: 100,
+            payload: vec![("enabled".into(), "false".into())],
+            kind: None,
+        }],
+        |_| true,
+    );
+    assert_eq!(t.entries[2].code, "link");
     assert_eq!(t.visible(), vec![2, 0, 1]);
     assert_eq!(t.entries[2].detail, "enabled=false");
     t.filter.actor = Some(2);

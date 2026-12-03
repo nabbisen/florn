@@ -297,6 +297,8 @@ fn a_signal_intervention_kept_is_a_change_that_freezes_the_signal_at_the_start_o
     assert!(vm.kept.is_empty());
     let text = vm.draft.to_toml();
     assert!(text.contains("kind = \"signal\""), "{text}");
+    // The target says which signal: no identity is written beside it (RFC 004 rule 11).
+    assert!(!text.contains("connection = 102"), "{text}");
     reloaded(&mut c, &mut vm);
     to_end(&mut c, &mut vm);
     assert_eq!(
@@ -390,6 +392,10 @@ fn a_source_intervention_kept_is_a_change_of_the_world_that_sets_the_value_at_th
     );
     let text = vm.draft.to_toml();
     assert!(text.contains("target = \"world:circuit\""), "{text}");
+    // A kept change writes names, not identities (RFC 004 rule 11).
+    let name = |id: u32| vm.draft.target_name(id).expect("an actor");
+    assert!(text.contains(&format!("actor = \"{}\"", name(3))), "{text}");
+    assert!(!text.contains("actor = 3"), "{text}");
     assert!(
         text.contains("kind = \"source\""),
         "every kept change carries its kind: {text}"
@@ -445,7 +451,7 @@ fn a_scenario_whose_change_carries_a_kind_its_domain_refuses_is_refused_at_load(
     assert!(
         vm.notices
             .iter()
-            .any(|n| n.notification.code == "control.invalid"),
+            .any(|n| n.notification.code == "change.unsupported"),
         "{:?}",
         vm.notices
             .iter()
@@ -453,4 +459,191 @@ fn a_scenario_whose_change_carries_a_kind_its_domain_refuses_is_refused_at_load(
             .collect::<Vec<_>>()
     );
     assert!(vm.scenario.is_none(), "the scenario is not loaded");
+}
+
+/// A `link` request for `at`, with these fields.
+fn link_at(vm: &mut ViewModel, at: Option<u64>, field: (&str, FieldValue)) {
+    vm.intervene(1001, "link", vec![(field.0.into(), field.1)], at);
+}
+
+#[test]
+fn a_refused_request_leaves_the_list_and_takes_no_other_requests_instant() {
+    // "Keep" writes an intervention only with the instant the Host reported for that very request
+    // (review of PR-61). A refused one left in the list would take the instant of a later one of
+    // its kind, and its content would be saved there.
+    for empty in [false, true] {
+        let (mut c, mut vm) = triangle();
+        if empty {
+            vm.intervene(1001, "link", Vec::new(), Some(2_500));
+        } else {
+            link_at(&mut vm, Some(2_500), ("speed", FieldValue::Integer(3)));
+        }
+        link_at(
+            &mut vm,
+            Some(2_500),
+            ("enabled", FieldValue::Boolean(false)),
+        );
+        pump(&mut c, &mut vm);
+        assert_eq!(vm.interventions.len(), 1, "the refused one is dropped");
+        assert!(
+            vm.notices
+                .iter()
+                .any(|n| n.notification.ends == florn_control::Ends::Command),
+            "and its refusal is shown: {:?}",
+            vm.notices
+        );
+        to_end(&mut c, &mut vm);
+        let only = &vm.interventions[0];
+        assert_eq!(only.content, [("enabled".to_string(), "false".to_string())]);
+        assert_eq!(
+            only.applied_at.map(|a| (a.tick, a.microstep)),
+            Some((2_500, 0))
+        );
+        offered(&mut c, &mut vm);
+        vm.keep_as_changes();
+        let text = vm.draft.to_toml();
+        assert!(!text.contains("speed"), "{text}");
+    }
+}
+
+#[test]
+fn a_request_refused_for_the_runs_state_leaves_the_list_too() {
+    let (mut c, mut vm) = triangle();
+    to_end(&mut c, &mut vm);
+    link_at(&mut vm, None, ("enabled", FieldValue::Boolean(false)));
+    pump(&mut c, &mut vm);
+    assert!(vm.interventions.is_empty(), "{:?}", vm.interventions);
+}
+
+#[test]
+fn a_request_a_move_back_undid_takes_no_later_requests_instant() {
+    // A request for a later tick that a move back dropped is not pending any more: were it left in
+    // the list, the next request of its kind would give it its instant.
+    let (mut c, mut vm) = triangle();
+    link_at(&mut vm, Some(700), ("enabled", FieldValue::Boolean(false)));
+    pump(&mut c, &mut vm);
+    step_to(&mut c, &mut vm, 400);
+    assert!(
+        vm.interventions.is_empty(),
+        "undone by the move back: {:?}",
+        vm.interventions
+    );
+    assert_eq!(vm.undone.len(), 1, "and listed to ask again");
+    step_to(&mut c, &mut vm, 800);
+    link_at(&mut vm, None, ("enabled", FieldValue::Boolean(true)));
+    pump(&mut c, &mut vm);
+    to_end(&mut c, &mut vm);
+    assert_eq!(vm.interventions.len(), 1, "{:?}", vm.interventions);
+    assert_eq!(
+        vm.interventions[0].content,
+        [("enabled".to_string(), "true".to_string())]
+    );
+    // The new request takes the instant it landed at, after the tick the undone one had named.
+    let landed = vm.interventions[0].applied_at.expect("applied");
+    assert!(landed.tick >= 700 && landed.microstep > 0, "{landed:?}");
+}
+
+#[test]
+fn a_kept_node_change_writes_no_identity_beside_its_target() {
+    // The `actor` a `node` request may carry is its target again; a scenario names the target.
+    let (mut c, mut vm) = triangle();
+    vm.intervene(
+        2,
+        "node",
+        vec![
+            ("actor".into(), FieldValue::Integer(2)),
+            ("up".into(), FieldValue::Boolean(false)),
+        ],
+        None,
+    );
+    pump(&mut c, &mut vm);
+    to_end(&mut c, &mut vm);
+    offered(&mut c, &mut vm);
+    vm.keep_as_changes();
+    assert!(vm.kept.is_empty(), "{:?}", vm.kept);
+    let text = vm.draft.to_toml();
+    assert!(!text.contains("actor = 2"), "{text}");
+    reloaded(&mut c, &mut vm);
+    to_end(&mut c, &mut vm);
+    assert!(vm.topology.node(2).expect("the node").down);
+}
+
+/// The kinds the list of changes shows before a run, in the scenario's order.
+fn listed_kinds(vm: &ViewModel) -> Vec<String> {
+    vm.timeline
+        .entries
+        .iter()
+        .filter(|e| e.kind == florn_ui_model::timeline::Kind::Change)
+        .map(|e| e.code.clone())
+        .collect()
+}
+
+#[test]
+fn the_list_of_changes_before_a_run_names_each_changes_kind() {
+    // A person must see what will happen before they run it (review of PR-61): the kind a change
+    // carries, and for one that names none the kind it is read as.
+    let (_, vm) = opened(&shipped::dv_triangle(100));
+    assert_eq!(listed_kinds(&vm), ["link", "link"]);
+    let (_, vm) = opened(&motor_loop());
+    assert_eq!(listed_kinds(&vm), ["source"]);
+    let s = shipped::dv_triangle(100);
+    let text = s.text(&s.hashes());
+    let node = florn_model::Manifest::parse(&text, &florn_model::HostMaxima::native())
+        .expect("loads")
+        .actor(2)
+        .expect("an actor")
+        .name
+        .clone();
+    let text = format!(
+        "{text}\n[[changes]]\nat = \"2500ns\"\ntarget = \"{node}\"\nkind = \"node\"\n[changes.payload]\nup = false\n"
+    );
+    let mut c = controller();
+    let mut vm = ViewModel::new();
+    vm.connect();
+    pump(&mut c, &mut vm);
+    vm.open_scenario(text.into_bytes());
+    pump(&mut c, &mut vm);
+    assert_eq!(listed_kinds(&vm), ["link", "link", "node"]);
+}
+
+#[test]
+fn only_a_request_the_host_said_it_took_takes_an_instant_or_is_undone_by_a_move_back() {
+    // Before the Host's answer arrives, a request has no claim on an instant the Host reports: that
+    // instant may be another front end's. And a move back the Host reports before it has answered
+    // was made before the request was heard, so the request is not among what it undid.
+    use florn_control::{At, Ends, Message, Notification, Scope, Severity, Value};
+    let (_, mut vm) = triangle();
+    vm.set_link(1001, false);
+    let applied = Notification::new(
+        "intervention.applied",
+        Severity::Info,
+        Scope::run(),
+        Ends::Nothing,
+    )
+    .with(
+        "at",
+        Value::Instant(At {
+            tick: 600,
+            microstep: 1,
+        }),
+    )
+    .with("kind", Value::Name("link".into()));
+    vm.apply(&Message::Notification(applied));
+    assert_eq!(
+        vm.interventions[0].applied_at, None,
+        "{:?}",
+        vm.interventions
+    );
+    assert_eq!(
+        vm.interventions.len(),
+        2,
+        "the instant is listed as its own"
+    );
+    let rewound = Notification::new("run.rewound", Severity::Info, Scope::run(), Ends::Nothing)
+        .with("to", Value::Tick(100))
+        .with("undone", Value::Count(1));
+    vm.apply(&Message::Notification(rewound));
+    assert_eq!(vm.interventions.len(), 1, "{:?}", vm.interventions);
+    assert_eq!(vm.interventions[0].applied_at, None);
+    assert_eq!(vm.undone.len(), 1, "the applied one, after the instant");
 }

@@ -95,6 +95,12 @@ pub fn enum_text(lang: Lang, set: &str, value: &str) -> String {
     lookup(lang, &format!("enum.{set}.{value}")).unwrap_or_else(|| value.replace('-', " "))
 }
 
+/// The kind of a scheduled change in words, so that a person sees what will happen before they
+/// run it; a kind the catalogue has no words for is shown as it is written.
+pub fn change_kind(lang: Lang, kind: &str) -> String {
+    lookup(lang, &format!("change-kind.{kind}")).unwrap_or_else(|| kind.to_string())
+}
+
 /// Digits grouped by thousands, as English and Japanese both write counts.
 pub fn group(n: u64) -> String {
     let s = n.to_string();

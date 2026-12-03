@@ -80,6 +80,12 @@ fn both_catalogues_cover_every_code_and_enumeration_exactly() {
         .filter(|k| k.starts_with("label."))
         .collect();
     assert!(!labels.is_empty());
+    // The words for the kind of a scheduled change, as the list before a run shows it: one for
+    // each kind a domain of the product has, and for the core's `message`.
+    let change_kinds: BTreeSet<String> = ["link", "message", "node", "signal", "source"]
+        .iter()
+        .map(|k| format!("change-kind.{k}"))
+        .collect();
     // The learning labs' stories (`lab.<name>.title`, `.story`, `.try`): the same in both.
     let labs: BTreeSet<String> = keys(&en)
         .into_iter()
@@ -109,10 +115,11 @@ fn both_catalogues_cover_every_code_and_enumeration_exactly() {
     let mut all = expected.clone();
     all.extend(labels.iter().cloned());
     all.extend(labs.iter().cloned());
+    all.extend(change_kinds);
     assert_eq!(
         keys(&en),
         all,
-        "one sentence per code, one text per enumeration value, the labels"
+        "one sentence per code, one text per enumeration value, the labels, the kinds of a change"
     );
     for k in &labels {
         let text = |c: &[(String, String)]| {

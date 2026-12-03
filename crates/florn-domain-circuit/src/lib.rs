@@ -197,9 +197,10 @@ impl Domain for CircuitDomain {
         // A circuit connection takes no scheduled change: only the world does (RFC 012 rule 15;
         // RFC 004 rule 20).
         for (i, c) in scenario.changes.iter().enumerate() {
-            // A change that carries a `kind` is read by the Host as an intervention (RFC 015
-            // finding C-1).
-            if c.kind.is_some() {
+            // A change of a kind it would not be read as without one is read by the Host as an
+            // intervention (RFC 015 finding C-1); one that names the kind it is read as is the
+            // same change as one that names none, and is checked here alike (RFC 004 rule 20).
+            if c.hashed_kind().is_some() {
                 continue;
             }
             if let florn_model::manifest::ChangeTarget::Connection(id) = &c.target
@@ -219,13 +220,21 @@ impl Domain for CircuitDomain {
                 let florn_model::manifest::ChangeTarget::World(n) = &c.target else {
                     continue;
                 };
-                if c.kind.is_some() {
+                if c.hashed_kind().is_some() {
                     continue;
                 }
                 if scenario.domains.get(*n as usize).map(String::as_str) != Some(NAME) {
                     continue;
                 }
                 let field = format!("changes[{i}].payload");
+                // An empty payload does nothing, whatever it lacks (RFC 004 rule 20).
+                if c.payload.is_empty() {
+                    notes.push(florn_host::domain::change_unsupported(
+                        field,
+                        &format!("world:{NAME}"),
+                    ));
+                    continue;
+                }
                 if let Err(fault) = changes::source(plant, &c.payload, &field) {
                     notes.push(fault.at_field(&field));
                 }

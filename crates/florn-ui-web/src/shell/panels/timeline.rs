@@ -110,7 +110,11 @@ pub(super) fn Timeline(shared: Shared) -> impl IntoView {
                             class: vm.timeline.class_name(e.class).unwrap_or("").to_string(),
                             origin: name(e.origin),
                             target: name(e.target),
-                            code: e.code.clone(),
+                            code: if e.kind == Kind::Change {
+                                catalogue::change_kind(lang_of(i18n.get_locale()), &e.code)
+                            } else {
+                                e.code.clone()
+                            },
                             detail: e.detail.clone(),
                             has_send: !e.sends.is_empty(),
                             selected: vm.timeline.selected == Some(i),
