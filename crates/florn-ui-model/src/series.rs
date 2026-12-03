@@ -1,9 +1,9 @@
 //! Series (RFC 014 rules 3 to 5): what a report draws as a line over time, kept with retention.
 //!
-//! A series is one `f64` field of an actor's reports. It arrives as a display `sample` record
-//! (the live path: the index of the field among the actor's declared `f64` fields, counted in
-//! channel order and then field order, the actor's place in id order, the value as a float of 32
-//! bits, the tick) and can be decoded again from a trace window's report payloads (the second
+//! A series is one numeric field of an actor's reports that its domain declares (RFC 015 finding
+//! C-2). It arrives as a display `sample` record (the live path: the index of the field among the
+//! actor's fields of the domain's drawn kinds, counted in channel order and then field order, the
+//! actor's place in id order, the value as a float of 32 bits, the tick) and can be decoded again from a trace window's report payloads (the second
 //! path: the same index, the exact value, taken to the same float). A series keeps **a ring of the
 //! most recent [`RING`] samples** and, for the window it is drawn in, **the minimum and maximum of
 //! each pixel column** ([`Series::columns`]), so that drawing costs the window's width and not the
@@ -17,7 +17,7 @@ use std::collections::VecDeque;
 
 use florn_control::message::{ActorSummary, ModuleSummary, ScenarioSummary, TraceEntry};
 
-use crate::workspace::Drawn;
+use crate::workspace::{ChannelSeries, Drawn, UnitOf, ValueKind};
 
 /// The ring's size (RFC 014 rule 4 and its open question 1): 4,096 samples of a series, 16 bytes
 /// each, 64 KiB; a sensor of one millisecond holds four seconds, and the window the person scrolls
@@ -42,16 +42,17 @@ pub struct Column {
     pub last: f32,
 }
 
-/// Where a series' values come from: the actor, the field's index among the actor's declared `f64`
-/// fields, and so the channel and the field's byte offset in a report's payload.
+/// Where a series' values come from: the actor, the field's index among the actor's fields of the
+/// domain's drawn kinds, and so the channel and the field's byte offset in a report's payload.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
     pub actor: u32,
     pub index: u8,
     pub channel: u32,
-    /// The byte offset of the `f64` in the report's payload.
+    /// The byte offset of the field in the report's payload.
     pub offset: usize,
     pub field: String,
+    pub kind: ValueKind,
 }
 
 /// The pixel columns of a window, kept while the window and the width stay.
@@ -102,6 +103,8 @@ pub struct Series {
     pub label: String,
     /// The unit as text (`rad/s`); `None` is the axis of dimensionless values (rule 5).
     pub unit: Option<String>,
+    /// The catalogue's key for the field's name, when the domain declares one.
+    pub label_key: Option<&'static str>,
     /// A controller's series: off by default in the plots panel (rule 7); a sensor's are on.
     pub controller: bool,
     ring: VecDeque<Sample>,
@@ -123,6 +126,7 @@ impl Series {
             source,
             label,
             unit,
+            label_key: None,
             controller,
             ring: VecDeque::new(),
             older: Vec::new(),
@@ -281,9 +285,8 @@ pub struct SeriesSet {
 }
 
 impl SeriesSet {
-    /// The series a scenario declares: for each actor in id order, each drawn `f64` field of its
-    /// channels (RFC 014 rule 3). A guest module's layouts are in its summary; a built-in's are
-    /// the domain's ([`Drawn`]), as its sensors declare them (RFC 012 rule 24).
+    /// The series of a scenario: for each actor in id order, each field its domain declares
+    /// ([`Drawn`]). A guest module's layouts are in its summary; a built-in's are the domain's.
     pub fn of(s: &ScenarioSummary, drawn: &Drawn) -> Self {
         let mut ids: Vec<u32> = s.actors.iter().map(|a| a.id).collect();
         ids.sort_unstable();
@@ -339,8 +342,8 @@ impl SeriesSet {
     }
 
     /// The samples a window of the trace holds, by series (the second path): the committed
-    /// reports that carry their payloads, each `f64` of a drawn field taken to a float of 32 bits
-    /// as the display does. Entries with no payload give nothing.
+    /// reports that carry their payloads, each drawn field taken to a float of 32 bits as the
+    /// display does. Entries with no payload give nothing.
     pub fn decode(&self, entries: &[TraceEntry]) -> Vec<(usize, Sample)> {
         let mut out = Vec::new();
         for e in entries {
@@ -371,7 +374,7 @@ impl SeriesSet {
                         i,
                         Sample {
                             tick: at.tick,
-                            value: f64::from_le_bytes(bytes) as f32,
+                            value: s.source.kind.sample(bytes),
                         },
                     ));
                 }
@@ -413,9 +416,9 @@ impl SeriesSet {
     }
 }
 
-/// The `f64` fields of a guest's channels that are drawn, with their indexes (RFC 014 rule 3) and
-/// byte offsets (RFC 002 rule 16: a `bool` is one byte, `u64`, `s64` and `f64` eight, a field of
-/// variable size ends the fixed prefix).
+/// The declared fields of a guest's channels, with their indexes (counted over every field of the
+/// domain's drawn kinds) and byte offsets (RFC 002 rule 16: a `bool` is one byte, `u64`, `s64`
+/// and `f64` eight, a field of variable size ends the fixed prefix).
 fn guest_series(a: &ActorSummary, m: &ModuleSummary, drawn: &Drawn, out: &mut Vec<Series>) {
     let mut index = 0usize;
     for c in &m.channels {
@@ -424,39 +427,46 @@ fn guest_series(a: &ActorSummary, m: &ModuleSummary, drawn: &Drawn, out: &mut Ve
             let offset = at;
             at = match (ty.as_str(), at) {
                 ("bool", Some(o)) => Some(o + 1),
-                ("u64" | "s64" | "f64", Some(o)) => Some(o + 8),
+                (_, Some(o)) if ValueKind::of(ty).is_some() => Some(o + 8),
                 _ => None,
             };
-            if ty != "f64" {
+            let Some(kind) = ValueKind::of(ty).filter(|k| drawn.kinds.contains(k)) else {
                 continue;
-            }
+            };
             let i = index;
             index += 1;
             let (Some(offset), Ok(i)) = (offset, u8::try_from(i)) else {
                 continue;
             };
-            if !drawn.channels.iter().any(|d| *d == c.name) {
+            let Some(declared) = drawn
+                .channels
+                .iter()
+                .find(|d| d.channel == c.name && d.field.is_none_or(|f| f == name))
+            else {
                 continue;
-            }
-            out.push(Series::new(
+            };
+            let mut series = Series::new(
                 Source {
                     actor: a.id,
                     index: i,
                     channel: c.channel,
                     offset,
                     field: name.clone(),
+                    kind,
                 },
                 format!("{}.{name}", a.name),
-                control_unit(m, name),
+                unit_of(declared, m, name),
                 true,
-            ));
+            );
+            series.label_key = declared.label;
+            out.push(series);
         }
     }
 }
 
-/// A built-in sensor's series: the domain declares the layouts of what they report ([`Drawn`]);
-/// the label is the actor's name and its `signal-out` port's, and the unit is the signal's own
-/// when the scenario writes one, else the sensor's.
+/// A built-in's series, as its domain declares them. The label is the actor's name and its
+/// `signal-out` port's (the field's when it has none), and the unit is the signal's own when the
+/// scenario writes one, else the declared one.
 fn builtin_series(
     s: &ScenarioSummary,
     a: &ActorSummary,
@@ -464,38 +474,48 @@ fn builtin_series(
     drawn: &Drawn,
     out: &mut Vec<Series>,
 ) {
-    let Some(kind) = drawn.builtins.iter().find(|b| b.builtin == builtin) else {
-        return;
-    };
-    let port = a.ports.iter().find(|p| p.ty.ends_with("signal-out"));
-    let field = port.map_or(kind.field, |p| p.name.as_str());
-    let signal_unit = port.and_then(|p| {
-        s.connections
-            .iter()
-            .find(|c| c.ports.contains(&(a.id, p.id)))
-            .and_then(|c| c.attrs.iter().find(|(k, _)| k == "unit"))
-            .map(|(_, v)| v.clone())
-    });
-    out.push(Series::new(
-        Source {
-            actor: a.id,
-            index: 0,
-            channel: kind.channel,
-            offset: 0,
-            field: field.to_string(),
-        },
-        format!("{}.{field}", a.name),
-        signal_unit.or_else(|| kind.unit.map(str::to_string)),
-        false,
-    ));
+    for declared in drawn.builtins.iter().filter(|b| b.builtin == builtin) {
+        let port = a.ports.iter().find(|p| p.ty.ends_with("signal-out"));
+        let field = port.map_or(declared.field, |p| p.name.as_str());
+        let signal_unit = port.and_then(|p| {
+            s.connections
+                .iter()
+                .find(|c| c.ports.contains(&(a.id, p.id)))
+                .and_then(|c| c.attrs.iter().find(|(k, _)| k == "unit"))
+                .map(|(_, v)| v.clone())
+        });
+        let mut series = Series::new(
+            Source {
+                actor: a.id,
+                index: declared.index,
+                channel: declared.channel,
+                offset: declared.offset,
+                field: field.to_string(),
+                kind: declared.kind,
+            },
+            format!("{}.{field}", a.name),
+            signal_unit.or_else(|| declared.unit.map(str::to_string)),
+            false,
+        );
+        series.label_key = declared.label;
+        out.push(series);
+    }
 }
 
-/// A controller's unit for a field of its `control` report (RFC 012 rule 18's `control-units`), as
-/// the module summary carries it: the domain table's `control-units` entry, a table written as
-/// inline TOML. A field the table leaves out is dimensionless.
-fn control_unit(m: &ModuleSummary, field: &str) -> Option<String> {
-    let (_, table) = m.tables.iter().find(|(name, _)| name == "circuit")?;
-    let (_, units) = table.iter().find(|(k, _)| k == "control-units")?;
+/// A guest series' unit, from where the domain says it comes.
+fn unit_of(declared: &ChannelSeries, m: &ModuleSummary, field: &str) -> Option<String> {
+    match declared.unit {
+        UnitOf::None => None,
+        UnitOf::Fixed(unit) => Some(unit.to_string()),
+        UnitOf::Table(table, key) => table_unit(m, table, key, field),
+    }
+}
+
+/// A unit for a field from a module's domain table, as the module summary carries it: an entry
+/// that is a table written as inline TOML. A field the table leaves out is dimensionless.
+fn table_unit(m: &ModuleSummary, table: &str, key: &str, field: &str) -> Option<String> {
+    let (_, entries) = m.tables.iter().find(|(name, _)| name == table)?;
+    let (_, units) = entries.iter().find(|(k, _)| k == key)?;
     // Inline TOML, `{ input = "rad/s", error = "rad/s" }` (RFC 012 finding F-19).
     let inner = units.trim().strip_prefix('{')?.strip_suffix('}')?;
     inner.split(',').find_map(|pair| {

@@ -21,14 +21,83 @@ pub enum PanelKind {
     Plots,
 }
 
-/// A built-in's report that draws a series: its `<domain>/<name>`, the channel it reports on, the
-/// name of the field and its unit as the sensor declares it (RFC 012 rule 24).
+/// What a field a series is drawn from holds (RFC 015 finding C-2 (b)): a real (`f64`), or an
+/// integer (`s64`, `u64`) whose `sample`, a float of 32 bits, is the integer itself below 2²⁴.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ValueKind {
+    Real,
+    Signed,
+    Unsigned,
+}
+
+impl ValueKind {
+    /// The kind of a field of a report's layout (RFC 002 rule 16), when a series can be drawn from
+    /// one at all.
+    pub fn of(ty: &str) -> Option<Self> {
+        match ty {
+            "f64" => Some(Self::Real),
+            "s64" => Some(Self::Signed),
+            "u64" => Some(Self::Unsigned),
+            _ => None,
+        }
+    }
+
+    pub fn integer(self) -> bool {
+        self != Self::Real
+    }
+
+    /// The value of a field's eight bytes as the display carries it: the same float the Host
+    /// writes, by way of an `f64`.
+    pub fn sample(self, bytes: [u8; 8]) -> f32 {
+        let v = match self {
+            Self::Real => f64::from_le_bytes(bytes),
+            Self::Signed => i64::from_le_bytes(bytes) as f64,
+            Self::Unsigned => u64::from_le_bytes(bytes) as f64,
+        };
+        v as f32
+    }
+}
+
+/// Where a series' unit comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnitOf {
+    /// A value of no unit.
+    None,
+    /// The domain's own.
+    Fixed(&'static str),
+    /// The module's own domain table: `<table>.<key>`, an inline table of a unit for each field
+    /// (the circuit's `control-units`, RFC 012 rule 18).
+    Table(&'static str, &'static str),
+}
+
+/// A built-in's field a domain draws as a series (RFC 015 finding C-2 (a)): the built-in's
+/// `<domain>/<name>`, the channel it reports on, the field, where it stands, its label key and its
+/// unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BuiltinSeries {
     pub builtin: &'static str,
     pub channel: u32,
     pub field: &'static str,
+    pub kind: ValueKind,
+    /// The field's index among the actor's fields of the domain's drawn kinds, in channel order
+    /// and then field order: what a `sample` record says.
+    pub index: u8,
+    /// The byte offset of the field in the report.
+    pub offset: usize,
+    /// The catalogue's key for the field's name; `None` is the field's own name (RFC 014 rule 5).
+    pub label: Option<&'static str>,
     pub unit: Option<&'static str>,
+}
+
+/// A guest's channel a domain draws, by its name (a guest declares its layouts).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChannelSeries {
+    pub channel: &'static str,
+    /// One field of the channel, or `None` for every field of the domain's drawn kinds.
+    pub field: Option<&'static str>,
+    /// The catalogue's key for the field's name; `None` is the field's own name.
+    pub label: Option<&'static str>,
+    pub unit: UnitOf,
 }
 
 /// A built-in with a value a learner can set while the plant runs (RFC 012 rule 15): its
@@ -61,47 +130,73 @@ pub const CIRCUIT_SETTABLE: &[Settable] = &[
     },
 ];
 
-/// What a domain draws as series: the guests' channels by name (a guest declares its layouts; the
-/// domain says which of them it draws) and the built-ins' reports.
+/// The series a domain declares (RFC 015 finding C-2 (a)): a series it did not declare is not
+/// drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Drawn {
-    pub channels: &'static [&'static str],
+    /// The kinds of field its series are drawn from: what a series' index counts, drawn or not.
+    pub kinds: &'static [ValueKind],
+    pub channels: &'static [ChannelSeries],
     pub builtins: &'static [BuiltinSeries],
 }
 
 impl Drawn {
     pub const NONE: Drawn = Drawn {
+        kinds: &[],
         channels: &[],
         builtins: &[],
     };
 
-    /// The circuit domain's (RFC 012 rule 24; RFC 014 rules 2 and 3): a controller's `control`, a
-    /// sensor's `probe` (channel 1) and a detector's `condition` (channel 2).
+    /// The circuit domain's (RFC 012 rule 24; RFC 014 rules 1 to 3 and 5): the `f64` fields of a
+    /// controller's `control`, a sensor's `probe` (channel 1) and a detector's `condition`
+    /// (channel 2).
     pub const CIRCUIT: Drawn = Drawn {
-        channels: &["control"],
+        kinds: &[ValueKind::Real],
+        channels: &[ChannelSeries {
+            channel: "control",
+            field: None,
+            label: None,
+            unit: UnitOf::Table("circuit", "control-units"),
+        }],
         builtins: &[
             BuiltinSeries {
                 builtin: "circuit/voltmeter",
                 channel: 1,
                 field: "v",
+                kind: ValueKind::Real,
+                index: 0,
+                offset: 0,
+                label: None,
                 unit: Some("V"),
             },
             BuiltinSeries {
                 builtin: "circuit/ammeter",
                 channel: 1,
                 field: "i",
+                kind: ValueKind::Real,
+                index: 0,
+                offset: 0,
+                label: None,
                 unit: Some("A"),
             },
             BuiltinSeries {
                 builtin: "circuit/dc-motor",
                 channel: 1,
                 field: "speed",
+                kind: ValueKind::Real,
+                index: 0,
+                offset: 0,
+                label: None,
                 unit: Some("rad/s"),
             },
             BuiltinSeries {
                 builtin: "circuit/comparator",
                 channel: 2,
                 field: "y",
+                kind: ValueKind::Real,
+                index: 0,
+                offset: 0,
+                label: None,
                 unit: None,
             },
         ],

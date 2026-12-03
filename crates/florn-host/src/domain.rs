@@ -513,11 +513,12 @@ pub trait Domain {
         None
     }
     /// The series a committed report of an actor of this domain carries for the display's plots
-    /// (RFC 014 rules 2 and 3; RFC 012 finding F-6): each `f64` field the domain draws, with its
-    /// **index among the actor's declared `f64` fields, counted in channel order and then field
-    /// order** (so that a front end computes it from the channel summaries it holds), and its
-    /// value. The Host writes a `sample` record for each, before the batch's `instant`. The
-    /// default draws nothing.
+    /// (RFC 014 rules 2 and 3; RFC 015 finding C-2): each field the domain declares to draw, with
+    /// its **index among the actor's fields of the kinds the domain draws (`f64`, `s64`, `u64`),
+    /// counted in channel order and then field order** (so that a front end computes it from the
+    /// channel summaries it holds), and its value, an integer's as the `f64` nearest it. The Host
+    /// writes a `sample` record for each, before the batch's `instant`, its value a float of 32
+    /// bits: an integer is itself there below 2²⁴ in magnitude. The default draws nothing.
     fn display_series(&self, _actor: Identity, _channel: u32, _payload: &[u8]) -> Vec<(u8, f64)> {
         Vec::new()
     }

@@ -24,6 +24,13 @@ pub(super) fn number(v: f64) -> String {
     }
 }
 
+/// A row's value as text, in the readout and in the table alike: an integer series' is exact or
+/// marked (RFC 015 finding C-2 (c)), a real's the number.
+fn value_text(r: &florn_ui_model::plot::Row) -> Option<String> {
+    r.integer_text()
+        .or_else(|| r.value.map(|v| number(f64::from(v))))
+}
+
 /// A tick as time in the unit its size calls for.
 fn time_text(tick: u64, seconds_per_tick: f64) -> String {
     seconds_text(tick as f64 * seconds_per_tick)
@@ -142,13 +149,13 @@ pub(super) fn Plots(shared: Shared) -> impl IntoView {
                     .rows(&vm.series, now)
                     .into_iter()
                     .find(|r| r.focused)
-                    .map(|r| match r.value {
+                    .map(|r| match value_text(&r) {
                         Some(v) => catalogue::label(
                             lang_of(i18n.get_locale()),
                             "plots.cursor",
                             &[
                                 ("series", r.label),
-                                ("value", number(f64::from(v))),
+                                ("value", v),
                                 ("unit", r.unit.unwrap_or_default()),
                                 ("time", time_text(at, spt)),
                             ],
@@ -174,11 +181,12 @@ pub(super) fn Plots(shared: Shared) -> impl IntoView {
                     .rows(&vm.series, now)
                     .into_iter()
                     .map(|r| {
+                        let value = value_text(&r).unwrap_or_default();
                         (
                             r.actor,
                             r.index,
                             r.label,
-                            r.value.map(|v| number(f64::from(v))).unwrap_or_default(),
+                            value,
                             r.unit.unwrap_or_default(),
                             r.at.map(|t| time_text(t, spt)).unwrap_or_default(),
                             r.focused,

@@ -18,6 +18,7 @@ fn series(controller: bool) -> Series {
             channel: 1,
             offset: 0,
             field: "speed".into(),
+            kind: crate::workspace::ValueKind::Real,
         },
         "m1.speed".into(),
         None,

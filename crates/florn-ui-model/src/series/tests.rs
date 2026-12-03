@@ -1,5 +1,5 @@
 use super::*;
-use crate::workspace::Drawn;
+use crate::workspace::{BuiltinSeries, ChannelSeries, Drawn, UnitOf, ValueKind};
 use florn_control::message::{
     ActorSummary, ChannelSummary, ConnectionSummary, ModuleSummary, PortSummary, ReportEntry,
 };
@@ -141,6 +141,7 @@ fn series_of(samples: &[(u64, f32)]) -> Series {
             channel: 1,
             offset: 0,
             field: "speed".into(),
+            kind: crate::workspace::ValueKind::Real,
         },
         "m1.speed".into(),
         Some("rad/s".into()),
@@ -795,4 +796,168 @@ fn a_run_that_ends_while_the_plots_follow_it_shows_the_whole_run() {
     vm.apply(&progress(RunState::Running, 3_000_000_000));
     vm.apply(&progress(RunState::Ended, 3_000_000_000));
     assert_eq!(vm.plots.viewport, kept);
+}
+
+/// A test domain's declarations (RFC 015 finding C-2 (a)): integer series of a guest's `tally`
+/// channel, two fields of it, and two fields of a built-in's report.
+const TALLY: Drawn = Drawn {
+    kinds: &[ValueKind::Signed, ValueKind::Unsigned],
+    channels: &[
+        ChannelSeries {
+            channel: "tally",
+            field: Some("price"),
+            label: Some("price"),
+            unit: UnitOf::Fixed("CR"),
+        },
+        ChannelSeries {
+            channel: "tally",
+            field: Some("lots"),
+            label: None,
+            unit: UnitOf::None,
+        },
+    ],
+    builtins: &[
+        BuiltinSeries {
+            builtin: "test/book",
+            channel: 1,
+            field: "high",
+            kind: ValueKind::Signed,
+            index: 1,
+            offset: 8,
+            label: Some("high"),
+            unit: Some("CR"),
+        },
+        BuiltinSeries {
+            builtin: "test/book",
+            channel: 1,
+            field: "volume",
+            kind: ValueKind::Unsigned,
+            index: 2,
+            offset: 16,
+            label: None,
+            unit: None,
+        },
+    ],
+};
+
+fn tally() -> ScenarioSummary {
+    let mut s = scenario();
+    s.modules[0].channels = vec![ChannelSummary {
+        channel: 4,
+        name: "tally".into(),
+        fields: vec![
+            ("mean".into(), "f64".into()),
+            ("open".into(), "bool".into()),
+            ("seen".into(), "u64".into()),
+            ("price".into(), "s64".into()),
+            ("lots".into(), "u64".into()),
+        ],
+    }];
+    s.actors.push(ActorSummary {
+        id: 9,
+        name: "venue".into(),
+        module: None,
+        class: "default".into(),
+        ports: Vec::new(),
+        config: Vec::new(),
+        builtin: Some("test/book".into()),
+    });
+    s
+}
+
+fn indexes(set: &SeriesSet, actor: u32) -> Vec<(u8, usize, &str)> {
+    set.list()
+        .iter()
+        .filter(|x| x.source.actor == actor)
+        .map(|x| (x.source.index, x.source.offset, x.source.field.as_str()))
+        .collect()
+}
+
+#[test]
+fn a_domain_draws_the_series_it_declares_and_no_other() {
+    let mut set = SeriesSet::of(&tally(), &TALLY);
+    // The index counts the fields of the drawn kinds, declared or not (`seen` is index 0): not the
+    // `f64` or the `bool`, though both move the offsets.
+    assert_eq!(indexes(&set, 5), [(1, 17, "price"), (2, 25, "lots")]);
+    assert_eq!(indexes(&set, 9), [(1, 8, "high"), (2, 16, "volume")]);
+    // The motor and the constant are the circuit's: this domain declares nothing of them.
+    assert!(indexes(&set, 2).is_empty() && indexes(&set, 3).is_empty());
+    let price = set.get(5, 1).expect("declared");
+    assert_eq!(
+        (
+            price.label.as_str(),
+            price.label_key,
+            price.unit.as_deref(),
+            price.source.kind
+        ),
+        ("pid.price", Some("price"), Some("CR"), ValueKind::Signed)
+    );
+    assert_eq!(set.get(9, 1).and_then(|s| s.label_key), Some("high"));
+    // A sample of a field the domain did not declare is not kept.
+    let place = |id: u32| {
+        let mut ids: Vec<u32> = tally().actors.iter().map(|a| a.id).collect();
+        ids.sort_unstable();
+        ids.iter().position(|x| *x == id).expect("an actor") as u16
+    };
+    assert!(!set.display(place(5), 0, 1.0, 10), "`seen`");
+    assert!(!set.display(place(2), 0, 1.0, 10), "the motor's speed");
+    assert!(set.display(place(5), 1, 1.0, 10));
+}
+
+#[test]
+fn an_integer_series_from_the_trace_is_the_float_the_display_carries() {
+    let set = SeriesSet::of(&tally(), &TALLY);
+    let mut payload = 0.5f64.to_le_bytes().to_vec();
+    payload.push(1);
+    payload.extend_from_slice(&7u64.to_le_bytes());
+    payload.extend_from_slice(&(-12_345i64).to_le_bytes());
+    payload.extend_from_slice(&16_777_217u64.to_le_bytes());
+    let mut entry = report(5, 4, 40, &[]);
+    if let TraceEntry::Handled { reports, .. } = &mut entry {
+        reports[0].len = payload.len() as u32;
+        reports[0].payload = Some(payload);
+    }
+    let entries = [entry];
+    let got: Vec<(&str, f32)> = set
+        .decode(&entries)
+        .into_iter()
+        .map(|(i, s)| (set.list()[i].source.field.as_str(), s.value))
+        .collect();
+    assert_eq!(got, [("price", -12_345.0), ("lots", 16_777_216.0)]);
+}
+
+#[test]
+fn an_integers_text_is_exact_below_2_to_the_24_and_marked_at_or_above_it() {
+    let text = |value: f32| {
+        let mut set = SeriesSet::of(&tally(), &TALLY);
+        set.list_mut()
+            .iter_mut()
+            .for_each(|s| s.push(sample(1, value)));
+        let mut plots = crate::plot::Plots::default();
+        plots.toggle(5, 1);
+        let rows = plots.rows(&set, 10);
+        let row = rows
+            .iter()
+            .find(|r| (r.actor, r.index) == (5, 1))
+            .expect("shown");
+        row.integer_text().expect("an integer series")
+    };
+    assert_eq!(text(0.0), "0");
+    assert_eq!(text(10_050.0), "10050");
+    assert_eq!(text(16_777_215.0), "16777215");
+    assert_eq!(text(-16_777_215.0), "-16777215");
+    assert_eq!(text(16_777_216.0), "≈16777216");
+    assert_eq!(text(-16_777_216.0), "≈-16777216");
+    // 2²⁴ + 1 is not a float of 32 bits: the mark says the digits are the nearest one's.
+    assert_eq!(
+        text(ValueKind::Unsigned.sample(16_777_217u64.to_le_bytes())),
+        "≈16777216"
+    );
+    // A real series keeps the front end's writing of a real.
+    let mut real = set();
+    real.list_mut()
+        .iter_mut()
+        .for_each(|s| s.push(sample(1, 16_777_216.0)));
+    let rows = crate::plot::Plots::default().rows(&real, 10);
+    assert!(!rows.is_empty() && rows.iter().all(|r| r.integer_text().is_none()));
 }

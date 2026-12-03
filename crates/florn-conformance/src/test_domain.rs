@@ -118,6 +118,9 @@ pub struct TestDomain {
     /// `[test] accept-message = true`: the `test/sink` built-in takes a `message` intervention
     /// (RFC 015 finding C-7).
     accept_message: bool,
+    /// `[test] integer-series = true`: a report of 8 bytes on channel 1 (a probe's, or the
+    /// sink's count) is an `s64` series, index 0 (RFC 015 finding C-2 (b)).
+    integer_series: bool,
 }
 
 fn decimal_f64(v: &DomainValue) -> Option<f64> {
@@ -512,12 +515,12 @@ impl Domain for TestDomain {
                     }
                     (
                         "builtin-fault" | "hear-faults" | "notice-on-deliver" | "notice-on-builtin"
-                        | "echo" | "accept-message",
+                        | "echo" | "accept-message" | "integer-series",
                         DomainValue::Boolean(_),
                     ) => {}
                     (
                         "builtin-fault" | "hear-faults" | "notice-on-deliver" | "notice-on-builtin"
-                        | "echo" | "accept-message",
+                        | "echo" | "accept-message" | "integer-series",
                         _,
                     ) => out.push(wrong(field, "boolean")),
                     ("builtin-effects", DomainValue::Integer(n)) if *n >= 1 => {}
@@ -583,6 +586,7 @@ impl Domain for TestDomain {
             self.notice_on_builtin = on("notice-on-builtin");
             self.echo = on("echo");
             self.accept_message = on("accept-message");
+            self.integer_series = on("integer-series");
             self.tolerance = match (table.get("atol"), table.get("rtol")) {
                 (Some(a), Some(r)) => decimal_f64(a)
                     .zip(decimal_f64(r))
@@ -860,8 +864,14 @@ impl Domain for TestDomain {
     }
 
     /// A report of 16 bytes on channel 1 is a `level` (an `f64`, the first and only `f64` field of
-    /// the test domain's reports): one series, index 0.
+    /// the test domain's reports): one series, index 0. With `integer-series`, a report of 8
+    /// bytes is an `s64` series.
     fn display_series(&self, _: Identity, channel: u32, payload: &[u8]) -> Vec<(u8, f64)> {
+        if self.integer_series && channel == 1 {
+            return <[u8; 8]>::try_from(payload)
+                .map(|b| vec![(0, i64::from_le_bytes(b) as f64)])
+                .unwrap_or_default();
+        }
         match (channel, <[u8; 16]>::try_from(payload)) {
             (1, Ok(b)) if self.tolerance.is_some() => {
                 vec![(

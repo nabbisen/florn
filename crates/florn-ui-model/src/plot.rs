@@ -123,13 +123,31 @@ pub struct Row {
     pub actor: u32,
     pub index: u8,
     pub label: String,
+    /// The catalogue's key for the field's name, when the domain declares one.
+    pub label_key: Option<&'static str>,
     pub unit: Option<String>,
+    /// Drawn from an integer field: its text is exact or marked ([`Row::integer_text`]).
+    pub integer: bool,
     /// The value held at the cursor: the last sample at or before it; `None` before the first.
     pub value: Option<f32>,
     /// The tick of that sample.
     pub at: Option<u64>,
     /// The series the arrow keys move the cursor along.
     pub focused: bool,
+}
+
+/// The first magnitude at which a float of 32 bits is no longer every integer: 2²⁴.
+const EXACT_BELOW: f32 = 16_777_216.0;
+
+impl Row {
+    /// An integer series' value as text (RFC 015 finding C-2 (c)): the integer itself below 2²⁴
+    /// in magnitude, where the sample is exact, and marked "≈" at or above it. `None` for a real
+    /// series, whose number the front end writes as it writes any real, and before a value.
+    pub fn integer_text(&self) -> Option<String> {
+        let v = self.value.filter(|_| self.integer)?;
+        let mark = if v.abs() < EXACT_BELOW { "" } else { "≈" };
+        Some(format!("{mark}{v:.0}"))
+    }
 }
 
 /// What the plots show: the window, the toggles and the cursor.
@@ -286,7 +304,9 @@ impl Plots {
                     actor: s.source.actor,
                     index: s.source.index,
                     label: s.label.clone(),
+                    label_key: s.label_key,
                     unit: s.unit.clone(),
+                    integer: s.source.kind.integer(),
                     value: held.map(|p| p.value),
                     at: held.map(|p| p.tick),
                     focused: focused == Some((s.source.actor, s.source.index)),

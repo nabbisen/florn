@@ -552,7 +552,7 @@ fn the_view_models_table_of_the_circuits_series_is_the_domains_own() {
     // (`workspace::Drawn::CIRCUIT`: the channel, the field and the unit of each built-in sensor);
     // this is the control that the two cannot drift (RFC 014 rule 15, item 3; PR-52's review).
     use florn_domain_circuit::kinds::{KINDS, Role};
-    use florn_ui_model::workspace::Drawn;
+    use florn_ui_model::workspace::{Drawn, ValueKind};
     let d = CircuitDomain::new(Limits::native());
     // The unit the sensor's signal has when the scenario writes none (RFC 012 rule 4).
     let unit_of = |dimension: Option<&str>| match dimension {
@@ -586,6 +586,12 @@ fn the_view_models_table_of_the_circuits_series_is_the_domains_own() {
             "{name}: the field is its signal-out port's name"
         );
         assert_eq!(unit_of(out.dimension), entry.unit, "{name}: the unit");
+        // The first `f64` of the report, which is the actor's first drawable field.
+        assert_eq!(
+            (entry.kind, entry.index, entry.offset, entry.label),
+            (ValueKind::Real, 0, 0, None),
+            "{name}"
+        );
     }
     assert_eq!(
         seen.len(),
@@ -603,8 +609,15 @@ fn the_view_models_table_of_the_circuits_series_is_the_domains_own() {
         let (_, fields) = layouts.iter().find(|(n, _)| *n == name).expect(name);
         assert_eq!(fields[0].1, "f64", "{name}'s first field");
     }
-    // What a guest draws is its `control` channel.
-    assert_eq!(Drawn::CIRCUIT.channels, ["control"]);
+    // What a guest draws is every `f64` field of its `control` channel, and the circuit's index
+    // counts `f64` fields only, as before integer series existed.
+    assert_eq!(Drawn::CIRCUIT.kinds, [ValueKind::Real]);
+    let drawn: Vec<(&str, Option<&str>)> = Drawn::CIRCUIT
+        .channels
+        .iter()
+        .map(|c| (c.channel, c.field))
+        .collect();
+    assert_eq!(drawn, [("control", None)]);
     assert!(layouts.iter().any(|(n, _)| *n == "control"));
 }
 

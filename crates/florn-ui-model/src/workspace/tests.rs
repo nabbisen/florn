@@ -45,7 +45,9 @@ fn the_circuits_built_in_series_are_its_sensors_and_its_detector() {
             "circuit/comparator"
         ]
     );
-    assert_eq!(Drawn::CIRCUIT.channels, ["control"]);
+    assert_eq!(Drawn::CIRCUIT.kinds, [ValueKind::Real]);
+    let channels: Vec<&str> = Drawn::CIRCUIT.channels.iter().map(|c| c.channel).collect();
+    assert_eq!(channels, ["control"]);
 }
 
 #[test]

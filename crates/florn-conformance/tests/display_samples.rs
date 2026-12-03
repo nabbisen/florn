@@ -6,8 +6,12 @@
 use florn_conformance::host;
 use florn_conformance::test_domain as td;
 use florn_control::display::{Record, Reduced, decode_all, encode_all};
+use florn_control::message::{ActorSummary, ScenarioSummary};
 use florn_host::world::Intervention;
 use florn_host::{Advance, Options};
+use florn_ui_model::plot::Plots;
+use florn_ui_model::series::SeriesSet;
+use florn_ui_model::workspace::{BuiltinSeries, Drawn, ValueKind};
 
 fn scenario(continuous: bool) -> String {
     let table = if continuous {
@@ -160,4 +164,96 @@ fn samples_are_sixteen_bytes_round_trip_and_are_kept_by_the_reduction() {
     }
     assert_eq!(all.len(), 3);
     assert_eq!(reduced.samples, all, "every sample is kept, in order");
+}
+
+/// The kit's test domain with an integer series (RFC 015 finding C-2 (b), (c)): what the Host
+/// writes for an `s64` is the integer itself below 2²⁴, and the table's and the readout's text is
+/// exact there and marked at or above.
+#[test]
+fn an_integer_series_is_exact_below_2_to_the_24_and_marked_from_there_on() {
+    const DRAWN: Drawn = Drawn {
+        kinds: &[ValueKind::Signed],
+        channels: &[],
+        builtins: &[BuiltinSeries {
+            builtin: "test/probe",
+            channel: 1,
+            field: "lots",
+            kind: ValueKind::Signed,
+            index: 0,
+            offset: 0,
+            label: None,
+            unit: Some("lots"),
+        }],
+    };
+    let text = scenario(false) + "\n[test]\ninteger-series = true\n";
+    let mut run = td::try_start(
+        &text,
+        Options {
+            display: true,
+            ..host::options()
+        },
+    )
+    .expect("starts");
+    // The view's series of the two probes, as of a built-in that reports them.
+    let probe = |id: u32| ActorSummary {
+        id,
+        name: format!("p{id}"),
+        module: None,
+        class: "default".into(),
+        ports: Vec::new(),
+        config: Vec::new(),
+        builtin: Some("test/probe".into()),
+    };
+    let summary = ScenarioSummary {
+        name: "samples".into(),
+        sha256: String::new(),
+        tick: "1ms".into(),
+        end: 400,
+        tie: "by-identity".into(),
+        seed: 3,
+        actors: vec![probe(1), probe(7)],
+        connections: Vec::new(),
+        modules: Vec::new(),
+        missing_modules: Vec::new(),
+        domains: Vec::new(),
+        changes: Vec::new(),
+        classes: Vec::new(),
+        limits: Vec::new(),
+        tables: Vec::new(),
+        views: String::new(),
+    };
+    let mut set = SeriesSet::of(&summary, &DRAWN);
+    let plots = Plots::default();
+    let mut texts = Vec::new();
+    for (tick, value) in [
+        (50u64, (1i64 << 24) - 1),
+        (100, 1 << 24),
+        (150, -(1 << 24) + 1),
+        (200, (1 << 24) + 1),
+    ] {
+        run.intervene(
+            Some(tick),
+            &Intervention::Message {
+                actor: 1,
+                port: 0,
+                payload: value.to_le_bytes().to_vec(),
+            },
+        );
+        run.advance(Advance::ToTick(tick + 20));
+        for r in samples(&run.take_display()) {
+            let Record::Sample {
+                index,
+                actor,
+                value,
+                tick,
+            } = r
+            else {
+                unreachable!()
+            };
+            assert!(set.display(actor, index, value, tick), "declared");
+        }
+        let rows = plots.rows(&set, run.reached());
+        texts.push(rows[0].integer_text().expect("an integer series"));
+    }
+    assert_eq!(texts, ["16777215", "≈16777216", "-16777215", "≈16777216"]);
 }

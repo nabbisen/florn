@@ -5,6 +5,7 @@ All notable changes to florn are recorded here. The format follows [Keep a Chang
 ## [Unreleased]
 
 ### Added
+- A domain declares the series it draws, and an integer (`s64`, `u64`) field may be one: the plots' table and readout show it exactly below 2²⁴ and marked "≈" from there on. The circuit's series, indexes and display records are unchanged (RFC 015 finding C-2; PR-62).
 - RFC 015, 016 and 017, accepted 2026-12-02: the market domain, the venue and the market workspace, for 0.5.0.
 - The requirements, revision 4 (the market's words in the glossary), and the external design, revision 4 proposed (the market workspace, journey J8, the decisions of §10.2).
 - The Phase 5 handoff package `rfcs/handoffs/015-market-domain/`: eighteen units (PR-58 to PR-75) in four milestones, the checks per unit, and the brief for a verifier session.
@@ -18,7 +19,7 @@ All notable changes to florn are recorded here. The format follows [Keep a Chang
 - The timeline's list of a scenario's changes, before a run, shows each change's kind in words, in both languages (PR-61a).
 
 ### Changed
-- Rust API changes of PR-61a, for a front end that builds on these crates: `Command::Intervene` has the new field `reference` (`None` for the old behaviour) and `Answer` the new variant `Intervened`; `florn_ui_model::InterventionView` has private fields and can no longer be built outside the crate; `florn_ui_model::timeline::Timeline::push_changes` takes a second argument, whether a target is a connection.
+- Rust API changes of PR-61a, for a front end that builds on these crates: `Command::Intervene` has the new field `reference` (`None` for the old behaviour) and `Answer` the new variant `Intervened`; `florn_ui_model::InterventionView` has private fields and can no longer be built outside the crate; `florn_ui_model::timeline::Timeline::push_changes` takes a second argument, whether a target is a connection. Of PR-62: `florn_ui_model::workspace::Drawn` has the new field `kinds`, its `channels` are of the new type `ChannelSeries`, and `BuiltinSeries` has the new fields `kind`, `index`, `offset` and `label`; `series::Source` has `kind`, `series::Series` has `label_key`, and `plot::Row` has `label_key` and `integer`.
 - The question before a move back names every intervention the move undoes, one asked and not yet applied included, each with where it stands, and follows what changes while it is open; it named only those already applied (RFC 009 rules 8 and 19; PR-62).
 - **An `intervene` request with an empty content is refused** with `control.invalid` naming `content`, whatever its kind: an empty `link` request was accepted and did nothing (RFC 004 rule 20; PR-61a). An empty scheduled change of `world:circuit` is `change.unsupported` (it was `reference.unresolved`).
 - A kept change writes names, not identities: a `source`'s actor by name, and no `actor` or `connection` beside the target of a `node` or a `signal` (RFC 004 rule 11; PR-61a).
