@@ -434,6 +434,9 @@ pub struct ChangeSummary {
     pub target: u32,
     /// The payload's fields as text.
     pub payload: Vec<(String, String)>,
+    /// The kind of intervention the change is (RFC 015 finding C-1), when it names one; carried
+    /// by the answer's trailing section, so a reader of 0.4 does not see it.
+    pub kind: Option<String>,
 }
 
 /// A committed `send` of a handled event (0.2): the payload by digest, for the inspector.

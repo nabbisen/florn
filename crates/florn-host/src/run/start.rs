@@ -401,6 +401,15 @@ impl<E: Engine> Run<E> {
             Err(what) => return Err(Box::new((HostError::Malformed(what), engine, admission))),
         };
         world.set_display(options.display);
+        // The scheduled changes that carry a kind, checked as a request is (RFC 015 finding C-1).
+        let refusals: Vec<Notification> = world
+            .check_changes(&scenario)
+            .into_iter()
+            .filter(|n| n.severity == Severity::Error)
+            .collect();
+        if !refusals.is_empty() {
+            return Err(Box::new((HostError::Domain(refusals), engine, admission)));
+        }
         let mut worlds: BTreeMap<String, Arc<WorldSigs>> = BTreeMap::new();
         let core_sigs = WorldSigs::core();
         worlds.insert(core_sigs.name.clone(), Arc::new(core_sigs));
@@ -630,10 +639,9 @@ impl<E: Engine> Run<E> {
             return Err(Box::new((errors.into(), engine, admission)));
         }
         for c in &run.scenario.changes {
-            let mut e = florn_model::canonical::Encoder::default();
-            florn_model::canonical::domain_map(&mut e, &c.payload);
+            let payload = crate::domain::change_payload(&run.scenario, c);
             run.kernel
-                .schedule_change(c.at, c.target.identity(), e.finish());
+                .schedule_change(c.at, c.target.identity(), payload);
         }
         Ok(run)
     }

@@ -162,6 +162,7 @@ fn scenario_r(d: &mut Decoder) -> Option<ScenarioSummary> {
                 at: d.u64()?,
                 target: d.u32()?,
                 payload: pairs_r(d)?,
+                kind: None,
             })
         })?,
         classes: d.list(|d| Some((d.u8()?, d.text()?)))?,
@@ -528,20 +529,26 @@ fn extension_w(e: &mut Encoder, a: &Answer) -> bool {
         Answer::Scenario(Some(s))
             if s.actors.iter().any(|x| x.builtin.is_some())
                 || !s.tables.is_empty()
-                || !s.views.is_empty() =>
+                || !s.views.is_empty()
+                || s.changes.iter().any(|c| c.kind.is_some()) =>
         {
             e.list(&s.actors, |e, x| opt_text_w(e, &x.builtin));
-            // After the built-ins' names, the domains' tables (finding F-19) and then the views'
-            // text; a reader of the block as first written stops after the names and does not look
-            // further.
-            if !s.tables.is_empty() || !s.views.is_empty() {
+            // After the built-ins' names, the domains' tables (finding F-19), then the views'
+            // text, then the kind of each change (RFC 015 finding C-1); a reader of the block as
+            // first written stops after the names and does not look further, and each part is
+            // written only when a later one is.
+            let kinds = s.changes.iter().any(|c| c.kind.is_some());
+            if !s.tables.is_empty() || !s.views.is_empty() || kinds {
                 e.list(&s.tables, |e, (domain, body)| {
                     e.text(domain);
                     e.text(body);
                 });
             }
-            if !s.views.is_empty() {
+            if !s.views.is_empty() || kinds {
                 e.text(&s.views);
+            }
+            if kinds {
+                e.list(&s.changes, |e, c| opt_text_w(e, &c.kind));
             }
             true
         }
@@ -589,6 +596,15 @@ fn extension_r(d: &mut Decoder, a: &mut Answer) -> Option<()> {
             }
             if !d.done() {
                 s.views = d.text()?;
+            }
+            if !d.done() {
+                let kinds = d.list(opt_text_r)?;
+                if kinds.len() != s.changes.len() {
+                    return None;
+                }
+                for (change, kind) in s.changes.iter_mut().zip(kinds) {
+                    change.kind = kind;
+                }
             }
         }
         Answer::Actor(Some(i)) => i.summary.builtin = opt_text_r(d)?,

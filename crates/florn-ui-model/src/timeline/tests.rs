@@ -40,6 +40,8 @@ fn entries_are_ordered_by_instant_and_filtered() {
         at: 2,
         target: 100,
         payload: vec![("enabled".into(), "false".into())],
+
+        kind: None,
     }]);
     assert_eq!(t.visible(), vec![2, 0, 1]);
     assert_eq!(t.entries[2].detail, "enabled=false");

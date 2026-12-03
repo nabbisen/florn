@@ -282,19 +282,20 @@ impl Manifest {
         // §3.8 scheduled changes, in written order
         e.list(&self.changes, |e, c| {
             e.u64(c.at);
-            match c.target {
-                ChangeTarget::Actor(i) => {
-                    e.u8(0);
-                    e.u32(i);
-                }
-                ChangeTarget::Connection(i) => {
-                    e.u8(1);
-                    e.u32(i);
-                }
-                ChangeTarget::World(n) => {
-                    e.u8(2);
-                    e.u32(n);
-                }
+            // A change with a `kind` is written with 16 added to its target's tag and the kind
+            // after the identity; one without, and one that names the kind it is read as, are
+            // the bytes of 0.4 (RFC 015 finding C-1 and section 10: the two forms load to one
+            // digest, and a scenario of 0.4 keeps its hash).
+            let (tag, id) = match c.target {
+                ChangeTarget::Actor(i) => (0, i),
+                ChangeTarget::Connection(i) => (1, i),
+                ChangeTarget::World(n) => (2, n),
+            };
+            let kind = c.hashed_kind();
+            e.u8(if kind.is_some() { 16 + tag } else { tag });
+            e.u32(id);
+            if let Some(kind) = kind {
+                e.text(kind);
             }
             domain_map(e, &c.payload);
         });

@@ -184,6 +184,13 @@ impl<E: Engine> Run<E> {
             EventKind::ScheduledChange { payload } => {
                 // The core gives a change no meaning for an actor; a domain's connection or
                 // world takes it (RFC 004 rule 20; RFC 008 rule 1, `change`).
+                // A change that carries a `kind` is an intervention scheduled in the scenario
+                // (RFC 015 finding C-1): it acts at its instant by the path an intervention does,
+                // and is a change, not an intervention, in the trace and the log.
+                if let Some((kind, Some(target), content)) = decode_intervention(payload) {
+                    self.apply_intervention(ev, &kind, target, &content, false);
+                    return;
+                }
                 let map = florn_model::canonical::Decoder::new(payload).domain_map();
                 if let Some(map) = map
                     && let Some(d) = self.world.of_target(ev.target)
@@ -224,48 +231,78 @@ impl<E: Engine> Run<E> {
     }
 
     fn handle_intervention(&mut self, ev: &Event, payload: &[u8]) {
-        let now = ev.key.tick;
         let instant = ev.key.instant();
-        let applied = |kind: &str, scope: Scope| {
-            Notification::new("intervention.applied", Severity::Info, scope, Ends::Nothing)
-                .with("at", Value::Instant(at(instant)))
-                .with("kind", Value::Name(kind.into()))
-        };
         if let Some(Intervention::Message {
             actor,
             port,
             payload,
         }) = Intervention::decode(payload)
         {
-            self.notify(applied("message", Scope::actor(actor)));
-            if self.builtins.contains_key(&actor) {
-                self.activate_builtin(
-                    actor,
-                    ev.clone(),
-                    &BuiltinEvent::Message {
-                        port,
-                        payload: &payload,
-                    },
-                );
-            } else {
-                let vals = vec![Val::U64(now), Val::U32(port), Val::bytes(&payload)];
-                self.activate(actor, ev.clone(), ON_MESSAGE, &vals);
-            }
+            self.notify(self.applied("message", Scope::actor(actor), instant));
+            self.deliver_message(ev, actor, port, &payload);
             return;
         }
         // The kernel addresses every intervention event to the interventions' origin; a
         // domain kind's target travels in the content (`encode_targeted`).
         let decoded = decode_intervention(payload);
         let Some((kind, Some(target), map)) = decoded else {
-            self.notify(applied("unknown", Scope::run()));
+            self.notify(self.applied("unknown", Scope::run(), instant));
             return;
         };
-        let Some(d) = self.world.of_kind_mut(&kind) else {
-            self.notify(applied("unknown", Scope::run()));
+        self.apply_intervention(ev, &kind, target, &map, true);
+    }
+
+    fn applied(&self, kind: &str, scope: Scope, instant: Instant) -> Notification {
+        Notification::new("intervention.applied", Severity::Info, scope, Ends::Nothing)
+            .with("at", Value::Instant(at(instant)))
+            .with("kind", Value::Name(kind.into()))
+    }
+
+    /// A `message` to an actor: a built-in takes it as an event, a guest by `on-message`.
+    fn deliver_message(&mut self, ev: &Event, actor: Identity, port: u32, payload: &[u8]) {
+        if self.builtins.contains_key(&actor) {
+            self.activate_builtin(actor, ev.clone(), &BuiltinEvent::Message { port, payload });
+        } else {
+            let vals = vec![Val::U64(ev.key.tick), Val::U32(port), Val::bytes(payload)];
+            self.activate(actor, ev.clone(), ON_MESSAGE, &vals);
+        }
+    }
+
+    /// An intervention of a kind of a domain, or a scheduled change that carries one: the domain
+    /// is asked, and what it asks for is applied. `report` is whether it is told as
+    /// `intervention.applied` (a request is; a change of the scenario is not).
+    fn apply_intervention(
+        &mut self,
+        ev: &Event,
+        kind: &str,
+        target: Identity,
+        content: &DomainMap,
+        report: bool,
+    ) {
+        let instant = ev.key.instant();
+        if kind == florn_model::manifest::KIND_MESSAGE {
+            // A scheduled `message`: the port by its identity and the bytes as hexadecimal text,
+            // read at load (`Composite::check_changes`).
+            use florn_model::manifest::DomainValue;
+            if let (Some(DomainValue::Integer(port)), Some(DomainValue::Text(hex))) =
+                (content.get("port"), content.get("payload"))
+                && let (Ok(port), Some(bytes)) =
+                    (u32::try_from(*port), florn_model::manifest::hex_bytes(hex))
+            {
+                self.deliver_message(ev, target, port, &bytes);
+            }
+            return;
+        }
+        let Some(d) = self.world.of_kind_mut(kind) else {
+            if report {
+                self.notify(self.applied("unknown", Scope::run(), instant));
+            }
             return;
         };
-        let actions = d.intervene(instant, target, &kind, &map);
-        self.notify(applied(&kind, Scope::run()));
+        let actions = d.intervene(instant, target, kind, content);
+        if report {
+            self.notify(self.applied(kind, Scope::run(), instant));
+        }
         self.apply(instant, ev, actions);
     }
 

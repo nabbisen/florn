@@ -89,6 +89,7 @@ impl<E: Engine> Controller<E> {
                             at: c.at,
                             target: c.target.identity(),
                             payload: domain_map_text(&c.payload),
+                            kind: c.kind.clone(),
                         })
                         .collect(),
                     classes,

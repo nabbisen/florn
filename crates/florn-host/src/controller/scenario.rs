@@ -48,7 +48,20 @@ impl<E: Engine> Controller<E> {
         // The domains' validation (RFC 008 rule 1) follows the core's, at load.
         let loaded = loaded.and_then(|l| {
             let notes = match self.domains.instantiate(&l.manifest) {
-                Ok(d) => domain::validate(&d, &l.manifest),
+                Ok(d) => {
+                    let mut notes = domain::validate(&d, &l.manifest);
+                    // The changes that carry a `kind` are read by the domains composed, as a
+                    // request is (RFC 015 finding C-1); only for a scenario that is valid so far.
+                    if notes
+                        .iter()
+                        .all(|n| n.severity != florn_control::Severity::Error)
+                        && l.manifest.changes.iter().any(|c| c.kind.is_some())
+                        && let Ok(mut world) = domain::Composite::new(&l.manifest, d, 0)
+                    {
+                        notes.extend(world.check_changes(&l.manifest));
+                    }
+                    notes
+                }
                 Err(n) => vec![*n],
             };
             // The validation returns every note; only an error refuses (RFC 012 finding F-18).

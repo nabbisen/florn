@@ -212,6 +212,8 @@ fn every_message_round_trips() {
                 at: 1000,
                 target: 100,
                 payload: vec![("enabled".into(), "false".into())],
+
+                kind: None,
             }],
             classes: vec![(2, "message".into()), (4, "frame".into())],
             limits: vec![("default".into(), vec![("memory".into(), "2097152B".into())])],

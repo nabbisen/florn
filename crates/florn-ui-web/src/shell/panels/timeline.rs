@@ -233,9 +233,6 @@ pub(super) fn Interventions(shared: Shared) -> impl IntoView {
                             // Why a kept one cannot be kept as a change (§3.5 item 5).
                             let reason = match i.keep(&vm.draft) {
                                 Ok(()) => String::new(),
-                                Err(florn_ui_model::NotKept::Kind) => {
-                                    t_string!(i18n, interventions.not_kept_kind).to_string()
-                                }
                                 Err(florn_ui_model::NotKept::Pending) => {
                                     t_string!(i18n, interventions.not_kept_pending).to_string()
                                 }
@@ -264,6 +261,7 @@ pub(super) fn Interventions(shared: Shared) -> impl IntoView {
                                 florn_ui_model::timeline::pairs(&i.content),
                                 applied,
                                 reason,
+                                i.moves_when_kept(),
                             )
                         })
                         .collect::<Vec<_>>()
@@ -278,18 +276,18 @@ pub(super) fn Interventions(shared: Shared) -> impl IntoView {
         <section class="interventions" aria-labelledby="interventions-title">
             <h2 id="interventions-title">{t!(i18n, interventions.title)}</h2>
             <p class="help">{t!(i18n, interventions.help)}</p>
-            <ul id="interventions">{move || items().0.into_iter().map(|(kind, target, content, applied, _)| view! { <li class="intervention">{kind}" "{target}" "{content}" — "{applied}</li> }).collect_view()}</ul>
+            <ul id="interventions">{move || items().0.into_iter().map(|(kind, target, content, applied, _, _)| view! { <li class="intervention">{kind}" "{target}" "{content}" — "{applied}</li> }).collect_view()}</ul>
             {move || { let undone = items().2; if undone.is_empty() { view! { <div></div> }.into_any() } else { view! {
                 <div>
                     <h3 id="undone-title">{t!(i18n, interventions.undone)}</h3>
-                    <ul class="undone list" id="undone" on:keydown=roving>{undone.into_iter().enumerate().map(|(i, (kind, target, content, applied, _))| view! { <li>{kind}" "{target}" "{content}" — "{applied}<button type="button" class="reapply" tabindex=tabindex(undone_focus, i) on:focus=move |_| undone_focus.set(i) on:click=move |_| sv.with_value(|s| s.update(|vm| vm.reapply(i)))>{t!(i18n, interventions.reapply)}</button><button type="button" class="discard-undone" tabindex=tabindex(undone_focus, i) on:click=move |_| sv.with_value(|s| s.update(|vm| vm.discard_undone(i)))>{t!(i18n, interventions.discard)}</button></li> }).collect_view()}</ul>
+                    <ul class="undone list" id="undone" on:keydown=roving>{undone.into_iter().enumerate().map(|(i, (kind, target, content, applied, _, _))| view! { <li>{kind}" "{target}" "{content}" — "{applied}<button type="button" class="reapply" tabindex=tabindex(undone_focus, i) on:focus=move |_| undone_focus.set(i) on:click=move |_| sv.with_value(|s| s.update(|vm| vm.reapply(i)))>{t!(i18n, interventions.reapply)}</button><button type="button" class="discard-undone" tabindex=tabindex(undone_focus, i) on:click=move |_| sv.with_value(|s| s.update(|vm| vm.discard_undone(i)))>{t!(i18n, interventions.discard)}</button></li> }).collect_view()}</ul>
                 </div>
             }.into_any() } }}
             {move || { let kept = items().1; if kept.is_empty() { view! { <div></div> }.into_any() } else { view! {
                 <div>
                     <h3>{t!(i18n, interventions.kept)}</h3>
                     <p class="help">{t!(i18n, interventions.keep_help)}</p>
-                    <ul id="kept">{kept.iter().map(|(kind, target, content, applied, reason)| view! { <li class="kept-item">{kind.clone()}" "{target.clone()}" "{content.clone()}" — "{applied.clone()}<span class="reason">{if reason.is_empty() { String::new() } else { format!(" — {reason}") }}</span></li> }).collect_view()}</ul>
+                    <ul id="kept">{kept.iter().map(|(kind, target, content, applied, reason, moves)| view! { <li class="kept-item">{kind.clone()}" "{target.clone()}" "{content.clone()}" — "{applied.clone()}<span class="reason">{if reason.is_empty() { String::new() } else { format!(" — {reason}") }}</span>{if *moves && reason.is_empty() { view! { <span class="keep-moves">" — "{t!(i18n, interventions.keep_moves)}</span> }.into_any() } else { view! { <span></span> }.into_any() }}</li> }).collect_view()}</ul>
                     {if kept.iter().any(|k| k.4.is_empty()) { view! { <button type="button" id="keep-as-changes" on:click=keep>{t!(i18n, interventions.keep_as_changes)}</button> }.into_any() } else { view! { <span></span> }.into_any() }}
                 </div>
             }.into_any() } }}

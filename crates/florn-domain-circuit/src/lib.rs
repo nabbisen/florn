@@ -197,6 +197,11 @@ impl Domain for CircuitDomain {
         // A circuit connection takes no scheduled change: only the world does (RFC 012 rule 15;
         // RFC 004 rule 20).
         for (i, c) in scenario.changes.iter().enumerate() {
+            // A change that carries a `kind` is read by the Host as an intervention (RFC 015
+            // finding C-1).
+            if c.kind.is_some() {
+                continue;
+            }
             if let florn_model::manifest::ChangeTarget::Connection(id) = &c.target
                 && let Some(k) = scenario
                     .connection(*id)
@@ -214,6 +219,9 @@ impl Domain for CircuitDomain {
                 let florn_model::manifest::ChangeTarget::World(n) = &c.target else {
                     continue;
                 };
+                if c.kind.is_some() {
+                    continue;
+                }
                 if scenario.domains.get(*n as usize).map(String::as_str) != Some(NAME) {
                     continue;
                 }

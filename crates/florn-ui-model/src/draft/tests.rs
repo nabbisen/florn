@@ -171,6 +171,8 @@ fn builtin_scenario() -> ScenarioSummary {
             at: 1_000,
             target: WORLD_IDENTITY_BASE + 1,
             payload: vec![("actor".into(), "1".into()), ("value".into(), "3V".into())],
+
+            kind: None,
         }],
         classes: Vec::new(),
         limits: Vec::new(),

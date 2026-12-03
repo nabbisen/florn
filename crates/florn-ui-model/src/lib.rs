@@ -156,32 +156,26 @@ pub struct InterventionView {
 }
 
 /// Why an intervention cannot become a scheduled change of the scenario (§3.5 item 5; RFC 004
-/// rule 20: a change is applied or refused, never ignored).
+/// rule 20: a change is applied or refused, never ignored). Every kind of intervention can, since
+/// a change carries its `kind` (RFC 015 finding C-1): what is left is what this view does not have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotKept {
-    /// A scheduled change is addressed to a connection or to a domain's world, so only the kinds
-    /// that the domains read the same way as a change are kept (`KEPT_KINDS`): a message, a node
-    /// taken down and a frozen signal are addressed to an actor.
-    Kind,
     /// It was never applied, so it has no instant.
     Pending,
     /// This view does not know what it changed: a replay applied it, and its record names the
     /// kind and the instant but not the content.
     Content,
-    /// Its target is not in the scenario's draft.
+    /// Its target (or, for a `message`, its port) is not in the scenario's draft.
     Target,
 }
 
-/// The kinds of intervention that a scheduled change expresses with the same content: a link's
-/// attributes (a connection of the network) and a circuit source's value (the circuit's world).
-pub const KEPT_KINDS: [&str; 2] = ["link", "source"];
+/// The core's own intervention kind, a frame sent to an actor's port (RFC 001 rule 33); this crate
+/// depends on `florn-control` only, so it spells the name the model's `KIND_MESSAGE` has.
+const KIND_MESSAGE: &str = "message";
 
 impl InterventionView {
     /// Whether it can be kept as a scheduled change of `draft`, or why not.
     pub fn keep(&self, draft: &draft::Draft) -> Result<(), NotKept> {
-        if !KEPT_KINDS.contains(&self.kind.as_str()) {
-            return Err(NotKept::Kind);
-        }
         if self.applied_at.is_none() {
             return Err(NotKept::Pending);
         }
@@ -191,7 +185,67 @@ impl InterventionView {
         if draft.target_name(self.target).is_none() {
             return Err(NotKept::Target);
         }
+        if self.kind == KIND_MESSAGE && self.message_port(draft).is_none() {
+            return Err(NotKept::Target);
+        }
         Ok(())
+    }
+
+    /// Whether keeping it moves it: an intervention applied at once landed at the next microstep
+    /// of its instant, and a change acts at the start of its tick, before that tick's arrivals
+    /// (RFC 015 finding C-1). One placed at a later tick is at microstep 0 there already
+    /// (RFC 001 rule 34), so keeping it changes nothing. It is told by where it landed: a request
+    /// that named the current tick was applied at once too.
+    pub fn moves_when_kept(&self) -> bool {
+        self.applied_at.is_some_and(|a| a.microstep > 0)
+    }
+
+    /// Whether the instant `at` the Host reports can be this request's: at microstep 0 only one
+    /// that named that tick when it was later than now; at a later microstep only one applied at
+    /// once, which named no tick or one that had come (RFC 001 rule 34).
+    fn may_have_landed(&self, at: At) -> bool {
+        if at.microstep == 0 {
+            self.requested_at == Some(at.tick)
+        } else {
+            self.requested_at.is_none_or(|t| t <= at.tick)
+        }
+    }
+
+    /// The content of the change that keeps it: the fields as they were asked, and for a `message`
+    /// its port by name, since a scenario names a port (the identity is the Host's).
+    fn change_payload(&self, draft: &draft::Draft) -> Vec<(String, String)> {
+        if self.kind != KIND_MESSAGE {
+            return self.content.clone();
+        }
+        let field = |k: &str| {
+            self.content
+                .iter()
+                .find(|(n, _)| n == k)
+                .map(|(_, v)| v.clone())
+        };
+        vec![
+            ("port".into(), self.message_port(draft).unwrap_or_default()),
+            ("payload".into(), field("payload").unwrap_or_default()),
+        ]
+    }
+
+    /// The name of the port a `message` was sent to, in `draft`.
+    fn message_port(&self, draft: &draft::Draft) -> Option<String> {
+        let port: u32 = self
+            .content
+            .iter()
+            .find(|(k, _)| k == "port")?
+            .1
+            .parse()
+            .ok()?;
+        draft
+            .actors
+            .iter()
+            .find(|a| a.id == self.target)?
+            .ports
+            .iter()
+            .find(|(id, _, _)| *id == port)
+            .map(|(_, name, _)| name.clone())
     }
 }
 
@@ -554,10 +608,10 @@ impl ViewModel {
             at,
         });
     }
-    /// Turn the ended run's interventions into scheduled changes of the draft (§3.5 item 5): those
-    /// a change expresses (`InterventionView::keep`) become changes at their instants and leave the
-    /// list; the others stay in it, and the shell says why. Nothing is saved as a change that
-    /// would do nothing (RFC 004 rule 20).
+    /// Turn the ended run's interventions into scheduled changes of the draft (§3.5 item 5): each
+    /// (`InterventionView::keep`) becomes a change that carries its `kind`, at its instant, and
+    /// leaves the list; the others stay in it, and the shell says why. Nothing is saved as a change
+    /// that would do nothing (RFC 004 rule 20).
     pub fn keep_as_changes(&mut self) {
         let unit = self
             .scenario
@@ -569,12 +623,13 @@ impl ViewModel {
             match (k.keep(&self.draft), k.applied_at) {
                 (Ok(()), Some(at)) => {
                     let at = format!("{}{unit}", at.tick);
-                    let payload: Vec<(&str, &str)> = k
-                        .content
+                    let content = k.change_payload(&self.draft);
+                    let payload: Vec<(&str, &str)> = content
                         .iter()
                         .map(|(a, b)| (a.as_str(), b.as_str()))
                         .collect();
-                    self.draft.schedule(&at, k.target, &payload);
+                    self.draft
+                        .schedule_kind(&at, k.target, Some(&k.kind), &payload);
                 }
                 _ => stay.push(k),
             }
@@ -1395,11 +1450,16 @@ impl ViewModel {
             }
             "intervention.applied" => {
                 if let Some(Value::Instant(at)) = get("at") {
-                    match self
-                        .interventions
-                        .iter_mut()
-                        .find(|i| i.applied_at.is_none())
-                    {
+                    // The Host applies them in the order of their instants, not of the requests.
+                    let kind = match get("kind") {
+                        Some(Value::Name(k)) => Some(k.as_str()),
+                        _ => None,
+                    };
+                    match self.interventions.iter_mut().find(|i| {
+                        i.applied_at.is_none()
+                            && kind.is_none_or(|k| k == i.kind)
+                            && i.may_have_landed(*at)
+                    }) {
                         Some(i) => i.applied_at = Some(*at),
                         // Applied without a request of this view: a replay's (§3.10), or
                         // another front end's.

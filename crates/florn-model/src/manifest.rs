@@ -156,7 +156,46 @@ pub struct Change {
     /// In ticks.
     pub at: u64,
     pub target: ChangeTarget,
+    /// The kind of intervention this change is (RFC 015 finding C-1; RFC 004 rule 20): with it the
+    /// change **is an intervention scheduled in the scenario**, its `payload` the intervention's
+    /// content, checked at load by the kind's domain as a request is. Without it, the form of
+    /// 0.4, the change is read as the `link` or `source` intervention of its target's domain.
+    pub kind: Option<String>,
     pub payload: DomainMap,
+}
+
+impl Change {
+    /// The kind this change is hashed with: none when it names none, and none when it names the
+    /// one a change without `kind` is read as (`link` for a connection, `source` for a domain's
+    /// world), so that the two forms are one scenario (RFC 015 finding C-1).
+    pub fn hashed_kind(&self) -> Option<&str> {
+        let read_as = match self.target {
+            ChangeTarget::Connection(_) => Some("link"),
+            ChangeTarget::World(_) => Some("source"),
+            ChangeTarget::Actor(_) => None,
+        };
+        self.kind.as_deref().filter(|k| Some(*k) != read_as)
+    }
+}
+
+/// The kind of the core's own intervention that a change may carry: a frame sent to a guest through
+/// one of its ports. Its payload is `port` (the port's name) and `payload` (the bytes as
+/// hexadecimal text).
+pub const KIND_MESSAGE: &str = "message";
+
+/// Bytes read from hexadecimal text: an even number of digits `0-9`, `a-f` or `A-F`, nothing else
+/// (no prefix, no space). The reader of a `message` change's payload; fuzzed with the manifest.
+pub fn hex_bytes(text: &str) -> Option<Vec<u8>> {
+    let b = text.as_bytes();
+    if !b.len().is_multiple_of(2) {
+        return None;
+    }
+    let digit = |c: u8| char::from(c).to_digit(16).map(|d| d as u8);
+    let (pairs, _) = b.as_chunks::<2>();
+    pairs
+        .iter()
+        .map(|[hi, lo]| Some(digit(*hi)? << 4 | digit(*lo)?))
+        .collect()
 }
 
 /// The reserved identities of RFC 004 rule 8.

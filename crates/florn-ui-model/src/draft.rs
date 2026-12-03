@@ -54,6 +54,9 @@ pub struct DraftConnection {
 pub struct DraftChange {
     pub at: Field,
     pub target: u32,
+    /// The kind of intervention the change is (RFC 015 finding C-1), written as `kind`; `None` for
+    /// a change of 0.4 that names none.
+    pub kind: Option<String>,
     pub payload: Vec<Field>,
 }
 
@@ -215,6 +218,7 @@ impl Draft {
                     &format!("{}{}", c.at, unit_of(&s.tick)),
                 ),
                 target: c.target,
+                kind: c.kind.clone(),
                 payload: c
                     .payload
                     .iter()
@@ -317,9 +321,21 @@ impl Draft {
 
     /// Schedule a change (RFC 004 rule 20): "at 30 s, take this link down".
     pub fn schedule(&mut self, at: &str, target: u32, payload: &[(&str, &str)]) {
+        self.schedule_kind(at, target, None, payload);
+    }
+
+    /// Schedule a change that carries the kind of intervention it is (RFC 015 finding C-1).
+    pub fn schedule_kind(
+        &mut self,
+        at: &str,
+        target: u32,
+        kind: Option<&str>,
+        payload: &[(&str, &str)],
+    ) {
         self.changes.push(DraftChange {
             at: Field::new("at", Kind::Quantity, at),
             target,
+            kind: kind.map(str::to_string),
             payload: payload
                 .iter()
                 .map(|(k, v)| Field::new(k, kind_of_text(v), v))
@@ -592,12 +608,24 @@ impl Draft {
         for c in &self.changes {
             let target = self.target_name(c.target).unwrap_or_default();
             t.push_str(&format!(
-                "\n[[changes]]\nat = {}\ntarget = {}\n[changes.payload]\n",
+                "\n[[changes]]\nat = {}\ntarget = {}\n",
                 quote(&c.at.committed),
                 quote(&target)
             ));
+            if let Some(kind) = &c.kind {
+                t.push_str(&format!("kind = {}\n", quote(kind)));
+            }
+            t.push_str("[changes.payload]\n");
+            // A `message`'s port is a name and its bytes are hexadecimal text: both are text, even
+            // when they look like a number (`0010` is not the integer ten).
+            let text_only = c.kind.as_deref() == Some("message");
             for f in &c.payload {
-                t.push_str(&format!("{} = {}\n", f.name, toml_value(&f.committed)));
+                let value = if text_only {
+                    quote(&f.committed)
+                } else {
+                    toml_value(&f.committed)
+                };
+                t.push_str(&format!("{} = {value}\n", f.name));
             }
         }
         t

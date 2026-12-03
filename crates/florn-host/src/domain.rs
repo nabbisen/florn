@@ -25,7 +25,9 @@ use florn_control::display::Record as DisplayRecord;
 use florn_control::message::InspectField;
 use florn_control::{Ends, Notification};
 use florn_kernel::{Delivery, EventKey, Identity, Instant, Sink, Tick, World};
-use florn_model::manifest::{ActorKind, ChangeTarget, DomainMap, Port, domain_of};
+use florn_model::manifest::{
+    ActorKind, Change, ChangeTarget, DomainMap, DomainValue, KIND_MESSAGE, Port, domain_of,
+};
 use florn_model::{Manifest, Param};
 
 use crate::compound::{CallIn, Compound};
@@ -878,7 +880,10 @@ pub fn validate(domains: &[Box<dyn Domain>], scenario: &Manifest) -> Vec<Notific
     // connection that no registered domain owns. Each domain checks the rest in its `validate`.
     for (i, c) in scenario.changes.iter().enumerate() {
         let target = match &c.target {
-            ChangeTarget::Actor(id) => scenario.actor(*id).map(|a| a.name.as_str()),
+            ChangeTarget::Actor(id) => scenario
+                .actor(*id)
+                .filter(|_| c.kind.is_none())
+                .map(|a| a.name.as_str()),
             ChangeTarget::Connection(id) => scenario
                 .connection(*id)
                 .filter(|k| {
@@ -896,6 +901,41 @@ pub fn validate(domains: &[Box<dyn Domain>], scenario: &Manifest) -> Vec<Notific
         out.extend(d.validate(scenario));
     }
     out
+}
+
+/// The kinds a change without `kind` is read as, and so the kinds whose change is queued as the
+/// plain payload it always was (RFC 015 finding C-1; RFC 004 rule 20): the network's `link` for a
+/// connection and the circuit's `source` for its world. A change that names one of them and one
+/// that names none are the same change in the run and its digest.
+pub const PLAIN_CHANGE_KINDS: [&str; 2] = ["link", "source"];
+
+/// The payload a scheduled change is queued with. A change of a plain kind (or none) is its
+/// payload, as in 0.4; any other is the content of the intervention it is, with its `kind` and
+/// its `target` as a request's recorded content has them (`decode_intervention`), and for a
+/// `message` the port by its identity.
+pub fn change_payload(scenario: &Manifest, c: &Change) -> Vec<u8> {
+    let mut map = c.payload.clone();
+    if let Some(kind) = c.kind.as_deref()
+        && !PLAIN_CHANGE_KINDS.contains(&kind)
+    {
+        if kind == KIND_MESSAGE
+            && let ChangeTarget::Actor(id) = &c.target
+            && let Some(DomainValue::Text(name)) = map.get("port")
+            && let Some(port) = scenario
+                .actor(*id)
+                .and_then(|a| a.ports.iter().find(|p| &p.name == name))
+        {
+            map.insert("port".into(), DomainValue::Integer(i64::from(port.id)));
+        }
+        map.insert("kind".into(), DomainValue::Text(kind.into()));
+        map.insert(
+            "target".into(),
+            DomainValue::Integer(i64::from(c.target.identity())),
+        );
+    }
+    let mut e = florn_model::canonical::Encoder::default();
+    florn_model::canonical::domain_map(&mut e, &map);
+    e.finish()
 }
 
 /// The signatures of one world as the Host calls and answers them: exports in the order the
@@ -1113,6 +1153,93 @@ impl Composite {
             display_index,
             display: None,
         })
+    }
+
+    /// The scheduled changes that carry a `kind` (RFC 015 finding C-1), checked as a request is
+    /// (RFC 005 rule 26) once the domains are composed: the kind's domain reads the content
+    /// against the target (`check_intervention`), a `message` goes to an actor and, to a
+    /// built-in, only if its domain accepts one (finding C-7). Every refusal is reported, with the
+    /// field of the scenario that is at fault.
+    pub fn check_changes(&mut self, scenario: &Manifest) -> Vec<Notification> {
+        let mut out = Vec::new();
+        for (i, c) in scenario.changes.iter().enumerate() {
+            let Some(kind) = c.kind.as_deref() else {
+                continue;
+            };
+            let at = |what: &str| format!("changes[{i}].{what}");
+            let invalid = |field: String| {
+                refusal(
+                    "control.invalid",
+                    field.clone(),
+                    vec![
+                        ("command", Param::Name("load-scenario".into())),
+                        ("reason", Param::Enum("wrong-type")),
+                        ("field", Param::Text(field)),
+                    ],
+                )
+            };
+            if kind == KIND_MESSAGE {
+                let ChangeTarget::Actor(id) = &c.target else {
+                    out.push(invalid(at("target")));
+                    continue;
+                };
+                if let Some((d, _)) = self.builtin(*id)
+                    && !d.accepts_message(*id)
+                {
+                    out.push(invalid(at("target")));
+                }
+                continue;
+            }
+            let Some(d) = self.of_kind(kind) else {
+                out.push(invalid(at("kind")));
+                continue;
+            };
+            // A change that would do nothing is refused (RFC 004 rule 20), with a `kind` too.
+            if c.payload.is_empty() {
+                let target = match &c.target {
+                    ChangeTarget::Actor(id) => scenario.actor(*id).map(|a| a.name.clone()),
+                    ChangeTarget::Connection(id) => {
+                        scenario.connection(*id).map(|k| k.name.clone())
+                    }
+                    ChangeTarget::World(n) => scenario
+                        .domains
+                        .get(*n as usize)
+                        .map(|d| format!("world:{d}")),
+                };
+                out.push(change_unsupported(
+                    at("payload"),
+                    &target.unwrap_or_default(),
+                ));
+                continue;
+            }
+            if let Err(n) = d.check_intervention(c.target.identity(), kind, &c.payload) {
+                // The refusal as a request gets it, with the field this scenario spells.
+                let field = n.params.iter().find_map(|(k, v)| match (k.as_str(), v) {
+                    ("field", florn_control::Value::Text(t)) => Some(t.clone()),
+                    _ => None,
+                });
+                let at_field = match field.as_deref() {
+                    Some("kind") => at("kind"),
+                    Some("target") => at("target"),
+                    Some(f) => match f.strip_prefix("content.") {
+                        Some(key) => at(&format!("payload.{key}")),
+                        None => at("payload"),
+                    },
+                    None => at("payload"),
+                };
+                let mut n = *n;
+                n.scope = florn_control::Scope::field(at_field.clone());
+                for (k, v) in &mut n.params {
+                    match k.as_str() {
+                        "command" => *v = florn_control::Value::Name("load-scenario".into()),
+                        "field" => *v = florn_control::Value::Text(at_field.clone()),
+                        _ => {}
+                    }
+                }
+                out.push(n);
+            }
+        }
+        out
     }
 
     /// A guest faulted: it is dead for `deliver`, and its domains are to be told (RFC 015 finding

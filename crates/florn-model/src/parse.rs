@@ -83,7 +83,7 @@ const ACTOR_KEYS: &[&str] = &[
 ];
 const PORT_KEYS: &[&str] = &["id", "name", "type"];
 const CONNECTION_KEYS: &[&str] = &["id", "name", "type", "ports", "attrs"];
-const CHANGE_KEYS: &[&str] = &["at", "target", "payload"];
+const CHANGE_KEYS: &[&str] = &["at", "target", "kind", "payload"];
 
 impl Parser {
     fn err(&mut self, kind: Kind, field: &str) {
@@ -99,6 +99,75 @@ impl Parser {
                 };
                 self.err(Kind::ManifestUnknownKey { key: field.clone() }, &field);
             }
+        }
+    }
+    /// A `message` change (RFC 015 finding C-1): `port` names one of the actor's ports and `payload`
+    /// is hexadecimal text of at most the Host's `payload` maximum, and nothing else is in it. What
+    /// the target is (a guest, or a built-in that takes one) the Host decides.
+    fn message_change(
+        &mut self,
+        path: &str,
+        target: Option<&ChangeTarget>,
+        payload: &DomainMap,
+        actors: &[Actor],
+    ) {
+        let field = |k: &str| format!("{path}.payload.{k}");
+        for key in payload.keys() {
+            if key != "port" && key != "payload" {
+                self.err(Kind::ManifestUnknownKey { key: field(key) }, &field(key));
+            }
+        }
+        match payload.get("port") {
+            Some(DomainValue::Text(name)) => {
+                if let Some(ChangeTarget::Actor(id)) = target
+                    && let Some(a) = actors.iter().find(|a| a.id == *id)
+                    && !a.ports.iter().any(|p| &p.name == name)
+                {
+                    self.err(
+                        Kind::ReferenceUnresolved {
+                            reference: name.clone(),
+                            kind: "port",
+                        },
+                        &field("port"),
+                    );
+                }
+            }
+            Some(_) => self.err(
+                Kind::ManifestType {
+                    field: field("port"),
+                    expected: "text",
+                },
+                &field("port"),
+            ),
+            None => self.missing(&field("port")),
+        }
+        match payload.get("payload") {
+            Some(DomainValue::Text(hex)) => match hex_bytes(hex) {
+                Some(bytes) if bytes.len() as u64 > self.host.payload_bytes => self.err(
+                    Kind::ManifestTooLarge {
+                        what: "text-bytes",
+                        found: bytes.len() as u64,
+                        maximum: self.host.payload_bytes,
+                    },
+                    &field("payload"),
+                ),
+                Some(_) => {}
+                None => self.err(
+                    Kind::ManifestType {
+                        field: field("payload"),
+                        expected: "hexadecimal-text",
+                    },
+                    &field("payload"),
+                ),
+            },
+            Some(_) => self.err(
+                Kind::ManifestType {
+                    field: field("payload"),
+                    expected: "text",
+                },
+                &field("payload"),
+            ),
+            None => self.missing(&field("payload")),
         }
     }
     fn missing(&mut self, field: &str) {
@@ -1098,6 +1167,36 @@ impl Parser {
                     Some(v) => domain_map(v, &mut self.errors, &format!("{path}.payload")),
                     None => BTreeMap::new(),
                 };
+                let kind = match ct.get("kind") {
+                    None => None,
+                    Some(_) => self
+                        .string(ct.get("kind"), &format!("{path}.kind"), false)
+                        .filter(|k| {
+                            let named = !k.is_empty();
+                            if !named {
+                                self.err(
+                                    Kind::ManifestType {
+                                        field: format!("{path}.kind"),
+                                        expected: "name",
+                                    },
+                                    &format!("{path}.kind"),
+                                );
+                            }
+                            named
+                        }),
+                };
+                if kind.is_some() {
+                    // The Host frames a scheduled intervention with these two keys.
+                    for key in ["kind", "target"] {
+                        if payload.contains_key(key) {
+                            let field = format!("{path}.payload.{key}");
+                            self.err(Kind::ManifestUnknownKey { key: field.clone() }, &field);
+                        }
+                    }
+                }
+                if kind.as_deref() == Some(KIND_MESSAGE) {
+                    self.message_change(&path, target.as_ref(), &payload, &actors);
+                }
                 if let (Some(at), Some(target)) = (at, target) {
                     if at >= end {
                         self.err(
@@ -1112,6 +1211,7 @@ impl Parser {
                     changes.push(Change {
                         at,
                         target,
+                        kind,
                         payload,
                     });
                 }

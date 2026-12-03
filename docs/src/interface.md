@@ -31,10 +31,26 @@ Each release ships the built application as `florn-app-<version>.tar.gz`. To put
 | Topology | The actors and connections; messages in flight; a link down is dashed and a faulted actor is a cross; drag, wheel and keys pan and zoom; a click selects |
 | Inspector | The selected actor, connection, message or world (for a circuit: a pin's voltages and current, a net, a signal's held value, and for the world the solver's step, iterations and rejections; a source's value can be set while the plant runs, as an intervention); an actor's configuration as fields; the latest telemetry decoded by the module's layouts; the link and actor interventions, each saying when it applies; for the world, the kept checkpoints with their instants and memory, "Take a checkpoint now", "Export", "Branch from here", and the parent of a branch |
 | Timeline | The run's record from the trace and the Host's events, filtered by actor and kind; a row with a send opens the message inspector; "Step to here", backward too |
-| Interventions | What was asked and when it applied; those undone by going back, to re-apply at their instants or discard; the ended run's, to keep as scheduled changes: a link or a source intervention becomes a change at its instant; a message, a node taken down or a frozen signal is addressed to an actor and stays in the list with its reason, because a change that would do nothing is refused, never saved |
+| Interventions | What was asked and when it applied; those undone by going back, to re-apply at their instants or discard; the ended run's, to keep as scheduled changes: every kind of intervention (a link, a source, a node taken down, a message, a frozen signal) becomes a change that carries its `kind`, at its instant, and acts at the start of its tick; one asked for a later tick keeps its place, and one applied at once moves before that tick's other events, which the list says for that kind only; one this view does not know the content of, or whose target is not in the draft, stays with its reason, because a change that would do nothing is refused, never saved |
 | States | Every notification as a sentence in the chosen language, with its code |
 
 Replay and playback are two words for two things: the application replays (executes again from the inputs, applying the recorded interventions at their instants); it does not play back a trace in this release.
+
+## Scheduled changes
+
+A scheduled change is an intervention written into the scenario: when, to what, which kind, and its content.
+
+```toml
+[[changes]]
+at = "30s"
+target = "r3"          # an actor, a connection, or "world:<domain>"
+kind = "node"          # an intervention's kind: link, node, source, signal, message
+
+[changes.payload]      # the intervention's content
+up = false
+```
+
+A `message` names the actor's port and writes its bytes as hexadecimal text: `port = "setpoint"`, `payload = "0000000000004440"`. A change is applied at the start of its tick, before that tick's other events. "Keep as scheduled changes" writes this form for every intervention of the ended run. One you asked for a later tick was placed at the start of that tick already, so keeping it changes nothing for the actors; one applied at once landed after the arrivals of its instant, and kept it acts before them. The trace records a change as a change, not as an intervention, so the run's digest differs from the run you intervened in. A change without `kind`, as written before 0.5, is still read: the `link` of a connection or the `source` of the circuit's world.
 
 ## Going back, branching and checkpoints
 

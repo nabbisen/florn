@@ -402,6 +402,11 @@ impl NetworkDomain {
     fn validate_changes(&self, scenario: &Manifest, out: &mut Vec<Notification>) {
         let tick = scenario.time.tick;
         for (i, ch) in scenario.changes.iter().enumerate() {
+            // A change that carries a `kind` is an intervention: the Host has its kind's domain
+            // read it as a request is (RFC 015 finding C-1).
+            if ch.kind.is_some() {
+                continue;
+            }
             match &ch.target {
                 ChangeTarget::World(n) => {
                     if scenario.domains.get(*n as usize).map(String::as_str) == Some(NAME) {
