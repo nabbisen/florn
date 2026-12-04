@@ -195,6 +195,22 @@ pub struct KernelSnapshot {
     pub trace: TraceSnapshot,
 }
 
+impl KernelSnapshot {
+    /// Forget the interventions at an instant after `instant`: a state kept from before a move
+    /// back undid them must not bring them with it (RFC 009 rule 8). They are the last in the
+    /// order of RFC 001 rule 35, so none that stays changes its number. How many went.
+    pub fn forget_interventions_after(&mut self, instant: Instant) -> usize {
+        self.queue.retain(|e| {
+            !(matches!(e.kind, EventKind::Intervention { .. }) && e.key.instant() > instant)
+        });
+        let held = self.applied_interventions.len();
+        self.applied_interventions.retain(|i| i.instant <= instant);
+        let gone = held - self.applied_interventions.len();
+        self.intervention_seq = self.intervention_seq.saturating_sub(gone as u64);
+        gone
+    }
+}
+
 pub struct Kernel {
     config: Config,
     tie: TieHasher,
@@ -282,16 +298,16 @@ impl Kernel {
             .into_iter()
             .partition(|i| i.instant <= instant);
         self.applied_interventions = keep;
-        // The sequence numbers they took are free again: the next intervention's key is the one
-        // a replay of the inputs gives it (RFC 001 rule 40).
+        // Those that go are the last in the order of rule 35, so their numbers are the highest:
+        // none that stays changes its number.
         self.intervention_seq = self.intervention_seq.saturating_sub(gone.len() as u64);
         gone
     }
     /// Inputs of the run again, after a restore of a state taken before they were applied: each
-    /// placed at its recorded instant, **in the order given, which is the order they were
-    /// applied**, so that each takes the number it had (RFC 001 rules 35, 36 and 40). They are
-    /// inputs from here on, in a checkpoint, a branch and a record, whether or not the run has
-    /// reached them again. This is what a move back does not undo (RFC 009 rule 8).
+    /// placed at its recorded instant, in the order given, which is that of RFC 001 rule 35, so
+    /// that those at one instant keep their order. They are inputs from here on, in a
+    /// checkpoint, a branch and a record, whether or not the run has reached them again. This is
+    /// what a move back does not undo (RFC 009 rule 8).
     pub fn apply_again(&mut self, interventions: Vec<AppliedIntervention>) {
         for i in interventions {
             self.apply_intervention_at(i.instant, i.content);
@@ -389,7 +405,8 @@ impl Kernel {
         self.pending_interventions.push((at, content));
     }
 
-    /// Replay: the interventions to apply at their recorded instants (rule 36).
+    /// Replay: the interventions to apply at their recorded instants (rule 36), in the order of
+    /// rule 35; those at one instant keep the order given.
     pub fn set_replay(&mut self, interventions: Vec<AppliedIntervention>) {
         self.replay = interventions;
         self.replay.sort_by_key(|i| i.instant);
@@ -421,18 +438,36 @@ impl Kernel {
         applied
     }
 
+    /// The interventions are ordered by their instants, and at one instant by the order they
+    /// were requested; a number is a place in that order, from 1 (rule 35). So a new one stands
+    /// after every one at its instant or before, and those after it move along. None of those
+    /// has been handled, since the new one's instant is still to come: their numbers have
+    /// reached no record.
     fn apply_intervention_at(&mut self, instant: Instant, content: Vec<u8>) {
+        let place = self
+            .applied_interventions
+            .partition_point(|i| i.instant <= instant);
+        let number = place as u64 + 1;
+        if place < self.applied_interventions.len() {
+            self.queue = std::mem::take(&mut self.queue)
+                .into_iter()
+                .map(|Reverse(mut e)| {
+                    if matches!(e.kind, EventKind::Intervention { .. }) && e.key.seq >= number {
+                        e.key.seq += 1;
+                    }
+                    Reverse(e)
+                })
+                .collect();
+        }
         self.intervention_seq += 1;
-        let key = self.key(
-            instant,
-            CLASS_CONTROL,
-            ORIGIN_INTERVENTIONS,
-            self.intervention_seq,
+        let key = self.key(instant, CLASS_CONTROL, ORIGIN_INTERVENTIONS, number);
+        self.applied_interventions.insert(
+            place,
+            AppliedIntervention {
+                instant,
+                content: content.clone(),
+            },
         );
-        self.applied_interventions.push(AppliedIntervention {
-            instant,
-            content: content.clone(),
-        });
         // The event's target is the world: the Host routes interventions by their content.
         self.queue.push(Reverse(Event {
             key,

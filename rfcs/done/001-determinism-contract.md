@@ -1,6 +1,6 @@
 # RFC 001 — Determinism contract
 
-**Status.** Implemented (0.1.0, 2026-10-20); accepted 2026-10-13. Open questions 1 to 5 are deferred as stated in their table; none blocks implementation. Open questions 3 and 4 resolved 2026-10-20 by PR-13. Amended 2026-10-29 by PR-23 (RFC 009): rule 17's order among events with one key, the several deliveries of one send (a lan's frame reaches every other port), is by the target's identity; the queue's own order had decided it, which stepping and restoring exposed; the shipped `net-lan` digest, recorded from a run straight through, stands under the rule. Rules 53 and 55 implemented 2026-10-29 by PR-25 (RFC 009 rules 7 and 9); rule 54 implemented 2026-10-29 by PR-26 (RFC 009 rules 10 to 12); the phasing table's later row is 0.3.0. Amended 2026-11-29 by PR-55 (RFC 012 section 11): rule 15 lists the circuit's classes 6 to 8, section 4.1's "Total" is read as the key being unique, rule 24 has a third outcome for a domain's rejected compound activation (`discarded`, finding F-2, `Kernel::discard` since PR-38), rule 37's outage has the circuit's form, rule 50's "faithful" is read with RFC 013 rule 20 for a continuous class, and rule 21 is unchanged.
+**Status.** Implemented (0.1.0, 2026-10-20); accepted 2026-10-13. Open questions 1 to 5 are deferred as stated in their table; none blocks implementation. Open questions 3 and 4 resolved 2026-10-20 by PR-13. Amended 2026-10-29 by PR-23 (RFC 009): rule 17's order among events with one key, the several deliveries of one send (a lan's frame reaches every other port), is by the target's identity; the queue's own order had decided it, which stepping and restoring exposed; the shipped `net-lan` digest, recorded from a run straight through, stands under the rule. Rules 53 and 55 implemented 2026-10-29 by PR-25 (RFC 009 rules 7 and 9); rule 54 implemented 2026-10-29 by PR-26 (RFC 009 rules 10 to 12); the phasing table's later row is 0.3.0. Amended 2026-11-29 by PR-55 (RFC 012 section 11): rule 15 lists the circuit's classes 6 to 8, section 4.1's "Total" is read as the key being unique, rule 24 has a third outcome for a domain's rejected compound activation (`discarded`, finding F-2, `Kernel::discard` since PR-38), rule 37's outage has the circuit's form, rule 50's "faithful" is read with RFC 013 rule 20 for a continuous class, and rule 21 is unchanged. Amended 2026-12-04 (release 0.5.0, and 0.4.2 if the owner authorises it): the order and the numbers of interventions.
 **Tracks.** Requirements DES-001 to DES-010, BUS-002, BUS-004, BUS-007, FIN-004, FIN-006, NUM-002, NUM-006, NFR-001, NFR-011, DATA-002, DATA-005, AUTO-003, AUTO-004, AUTO-006. Requirement IDs refer to the florn requirements specification, which will be published under `docs/`.
 **Touches.** The kernel, every guest contract, the scenario format, replay, and the conformance tests.
 
@@ -225,7 +225,7 @@ An activation has a third outcome besides commit and fault, which only a domain'
 
 **Rule 34.** An applied intervention becomes an event of class 0. If the requester names a later tick, the event is placed at that tick, microstep zero. Otherwise it is placed at the current tick and the next microstep.
 
-**Rule 35.** Every applied intervention is added to the run inputs, with its instant and its content.
+**Rule 35.** Every applied intervention is added to the run inputs, with its instant and its content. The interventions are ordered by their instants, and at one instant by the order they were requested; an intervention's sequence number (rule 17) is its place in that order, counted from 1.
 
 **Rule 36.** Replay applies the recorded interventions at their recorded instants.
 
@@ -265,7 +265,7 @@ This rule has three parts.
 | 3 | The version and parameters of module admission. |
 | 4 | The versions of the contracts. |
 | 5 | The root seed. |
-| 6 | The interventions, in order. |
+| 6 | The interventions, in the order of rule 35. |
 | 7 | The names of the generator, the derivation, and the digest. |
 
 **Rule 41.** The run identity is the run inputs together with the environment: florn version, Host build, engine and version, and CPU architecture. The environment decides which tier applies when two runs are compared.

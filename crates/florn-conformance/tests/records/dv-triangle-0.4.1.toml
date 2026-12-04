@@ -1,0 +1,59 @@
+florn-run = 1
+
+[chain]
+interval = "1000"
+records = "272"
+
+[[chain.stored]]
+digest = "bfae6996eb773eb84e1164ba03f8cabe8891e29d36115eb352be9d2701f024a8"
+records = "272"
+
+[identity]
+arch = "x86_64"
+engine = "wasmtime"
+engine-version = "48.0.9"
+florn = "0.4.1"
+host = "native"
+
+[inputs]
+admission = 1
+contracts = ["florn:network/router@0.1.0"]
+cost-model = 2
+cost-table = """
+cost-model = 2
+pass = "florn-admission meter"
+instruction = 1          # units per instruction, every instruction alike; end and else 0
+memory-grow = 1          # units per memory.grow call; nothing per page
+charge = 0               # units for the charge itself
+blocks = "the metered blocks of cost-model 1, charged into a local of the function"
+checks = "before call and call_indirect, before a branch to a loop, before return, at the end"
+stack-unit = "max operand stack and locals of a function, summed along the call chain"
+budget-global = "env.gas_counter"
+height-global = "florn.stack"
+"""
+derivation = "blake3-derive-key"
+digest = "blake3"
+generator = "chacha8"
+scenario = "ce5607f91a19f8f2e3fb936fa0aaaeb54deb7a26ab4165623d28b350c0d4b41d"
+seed = "1"
+
+[[inputs.interventions]]
+content = "0300000007000000656e61626c65640300040000006b696e6402040000006c696e6b0600000074617267657400e903000000000000"
+microstep = 1
+tick = "402"
+
+[[inputs.interventions]]
+content = "0300000007000000656e61626c65640301040000006b696e6402040000006c696e6b0600000074617267657400e903000000000000"
+microstep = 0
+tick = "1500"
+
+[[inputs.modules]]
+admitted = "9a97afaf1fb5a5d66bc9c7eb85268364ba49e7de7e1a0ff783dd6a936f706569"
+name = "distance_vector"
+source = "e72efa77629c40c1d1cc186f572bcd8afb2e4d50214a582a3c6cbe2aa7e1db05"
+
+[metadata]
+created-ms = "0"
+ended = "end-reached"
+reproducible = true
+run-id = "0-1"

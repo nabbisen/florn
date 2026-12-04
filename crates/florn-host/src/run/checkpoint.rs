@@ -30,6 +30,13 @@ struct UndoPoint {
     actors: BTreeMap<Identity, Option<ActorState>>,
 }
 
+/// The last instant whose interventions stay when `checkpoint` is restored (RFC 009 rule 8): for
+/// a move to a tick, every instant of that tick or before; for a restore to the checkpoint
+/// itself, its own instant.
+fn bound_of(checkpoint: &Checkpoint, to: Option<u64>) -> Instant {
+    to.map_or(checkpoint.kernel.now, |t| Instant::new(t, u32::MAX))
+}
+
 /// What the replacing half of a restore found, for the half that follows.
 struct Applied {
     undone: Vec<AppliedIntervention>,
@@ -471,7 +478,7 @@ impl<E: Engine> Run<E> {
         if index >= self.kept.len() {
             return Err(HostError::Malformed("no such checkpoint"));
         }
-        let k = self.kept.remove(index);
+        let mut k = self.kept.remove(index);
         let result = self.restore_with(&k.checkpoint, false, to);
         if result.is_err() {
             // A refused restore leaves the run as it was, the kept set with it.
@@ -481,6 +488,16 @@ impl<E: Engine> Run<E> {
         // The restored one is kept again at its place; those after it belong to a future that is
         // executed again (rule 7).
         self.kept.truncate(index);
+        // What the move undid has left the inputs (RFC 009 rule 8): no kept checkpoint, taken
+        // while it was pending, brings it back. A replay's are still to come.
+        if result.is_ok() && self.replay_against.is_none() {
+            let bound = bound_of(&k.checkpoint, to);
+            for kept in self.kept.iter_mut().chain([&mut k]) {
+                if kept.checkpoint.kernel.forget_interventions_after(bound) > 0 {
+                    kept.bytes = size_of_checkpoint(&kept.checkpoint);
+                }
+            }
+        }
         self.kept.push(k);
         result
     }
@@ -608,11 +625,22 @@ impl<E: Engine> Run<E> {
         detail: bool,
         undo: &mut UndoPoint,
     ) -> Result<Applied, HostError> {
-        let applied_before = self.kernel.applied_interventions().to_vec();
-        let undone: Vec<AppliedIntervention> = applied_before
-            .get(checkpoint.kernel.applied_interventions.len()..)
-            .map(|s| s.to_vec())
-            .unwrap_or_default();
+        // What the run has and the checkpoint does not: asked since it was taken, wherever its
+        // place in the order (RFC 001 rule 35).
+        let mut held = checkpoint.kernel.applied_interventions.clone();
+        let undone: Vec<AppliedIntervention> = self
+            .kernel
+            .applied_interventions()
+            .iter()
+            .filter(|i| match held.iter().position(|h| h == *i) {
+                Some(n) => {
+                    held.remove(n);
+                    false
+                }
+                None => true,
+            })
+            .cloned()
+            .collect();
         let replay_pending = self.kernel.replay_pending().to_vec();
         let watched = self.kernel.trace.watched().to_vec();
         // The kept records before the checkpoint's instant stay; the kept list may begin after
@@ -677,10 +705,8 @@ impl<E: Engine> Run<E> {
             self.kernel.set_replay(again);
         } else {
             // Rule 8: what was applied after the instant moved to leaves the inputs, and only
-            // that. For a move to a tick, every instant of that tick or before stays; for a
-            // restore to the checkpoint itself, its own instant is the bound. What stays and the
-            // checkpoint does not hold is applied again below.
-            let bound = to.map_or(checkpoint.kernel.now, |t| Instant::new(t, u32::MAX));
+            // that. What stays and the checkpoint does not hold is applied again below.
+            let bound = bound_of(checkpoint, to);
             let (stays, mut undone): (Vec<_>, Vec<_>) =
                 undone.into_iter().partition(|i| i.instant <= bound);
             again_applied = stays;

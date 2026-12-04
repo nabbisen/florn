@@ -364,9 +364,9 @@ fn what_was_applied_before_stays_and_what_was_applied_after_goes() {
 }
 
 #[test]
-fn interventions_kept_come_back_in_the_order_they_were_applied() {
-    // Scheduled for later first, then one at once: the order they were applied is not the order
-    // of their instants, and each keeps its place.
+fn interventions_kept_come_back_in_the_order_of_their_instants() {
+    // Scheduled for later first, then one at once: they are kept, and run again, in the order of
+    // their instants (RFC 001 rule 35), not of the requests.
     let twice = |r: &mut Run| {
         link(r, Some(1_400), true);
         link(r, None, false);
@@ -376,8 +376,12 @@ fn interventions_kept_come_back_in_the_order_they_were_applied() {
     let mut r = at_500(twice);
     r.advance(Advance::ToTick(2_200));
     r.go_back(1_500).unwrap();
-    assert_eq!(ticks(&r)[0], 1_400, "the first applied");
     assert_eq!(ticks(&r).len(), 2);
+    assert!(
+        ticks(&r)[0] < 600 && ticks(&r)[1] == 1_400,
+        "{:?}",
+        ticks(&r)
+    );
     r.run_to_end();
     assert_eq!(r.chain_hex(), never.chain_hex());
 }
