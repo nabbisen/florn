@@ -15,6 +15,7 @@ use crate::compare::Reading;
 use crate::domain::Domains;
 use crate::identity::{EndReason, RunToml};
 
+use super::condition::MachineCondition;
 use super::{HostError, Options, Run, at, cost_table};
 
 impl<E: Engine> Run<E> {
@@ -149,6 +150,33 @@ impl<E: Engine> Run<E> {
         } else if let Some(r) = asked {
             self.end(r.reason());
         }
+    }
+
+    /// A re-execution that could not give the present back (RFC 009 rule 9; RFC 001 rule 65).
+    /// A domain accepts what it exported, so this is a defect: the run does not go on from the
+    /// window's end as if that were the present. It ends with `host-fault` and says why.
+    pub(super) fn present_not_restored(&mut self, error: &HostError) {
+        self.present_lost = true;
+        self.reproducible = false;
+        let n = Notification::new(
+            "host.not-reproducible",
+            Severity::Error,
+            Scope::run(),
+            Ends::Run,
+        )
+        .with(
+            "reason",
+            Value::Enum(MachineCondition::HostDefect.as_str().into()),
+        )
+        .with(
+            "text",
+            Value::Text(format!(
+                "trace window: the present could not be restored: {error}"
+            )),
+        )
+        .at(at(self.kernel.now()));
+        self.notify(n);
+        self.end(EndReason::HostFault);
     }
 
     pub(super) fn end(&mut self, reason: EndReason) {

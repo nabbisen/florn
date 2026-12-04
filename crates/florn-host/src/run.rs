@@ -403,6 +403,9 @@ pub struct Run<E: Engine> {
     checkpoint_requested: bool,
     /// Detail by replay in progress (rule 9): nothing is logged, kept or displayed meanwhile.
     detail: bool,
+    /// A re-execution could not give the present back: the domains or the actors hold another
+    /// instant's state, of which nothing is made until a restore replaces it.
+    present_lost: bool,
     /// The parent, when this run is a branch (RFC 009 rule 12).
     parent: Option<crate::identity::Parent>,
     /// The resident set's size when swapping (RFC 009 rule 13); `None` for a resident run.
@@ -462,6 +465,10 @@ impl<E: Engine> Run<E> {
 
     pub fn ended(&self) -> Option<EndReason> {
         self.ended
+    }
+
+    pub(crate) fn present_lost(&self) -> bool {
+        self.present_lost
     }
 
     pub fn reproducible(&self) -> bool {

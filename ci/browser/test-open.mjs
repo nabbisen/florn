@@ -35,9 +35,12 @@ function context(script, opened) {
           }
         },
         async waitForSelector() {
+          handlers.console && handlers.console({ type: () => "log", text: () => `said at ${step}` });
           if (step === "work-timeout") throw new Timeout("page.waitForSelector: Timeout 900000ms exceeded.");
         },
         async textContent() {
+          if (step === "no-run") return JSON.stringify({ chain: null, records: 0 });
+          if (step === "error") return JSON.stringify({ error: "boom" });
           return JSON.stringify({ chain: "abc" });
         },
         async close() {},
@@ -54,7 +57,7 @@ async function scenario(first, second) {
   const logs = [];
   const fresh = [];
   const firstContext = context(first, opened);
-  const { open, stats } = makeOpener({
+  const { open, stats, missing } = makeOpener({
     firstContext,
     newContext: async () => {
       const c = context(second, opened);
@@ -64,7 +67,7 @@ async function scenario(first, second) {
     origin: "http://x",
     log: (o) => logs.push(o),
   });
-  return { open, stats, opened, logs, fresh };
+  return { open, stats, missing, opened, logs, fresh };
 }
 
 {
@@ -96,6 +99,23 @@ async function scenario(first, second) {
   let thrown = null;
   await s.open("q", 1000, "http://x", { retry: false }).catch((e) => (thrown = e));
   check(thrown && s.stats.retries === 0 && s.opened.length === 1, "retry: false is honoured");
+}
+{
+  const s = await scenario(["no-run", "ok"], []);
+  await s.open("scenario=x&seed=1");
+  const m = s.missing();
+  check(m && m.query === "scenario=x&seed=1" && m.result.includes('"records":0') && m.said[0] === "log: said at no-run", "a scenario without a chain leaves what the page gave and said");
+  await s.open("scenario=x&seed=1");
+  check(s.missing() === null, "the next open forgets it");
+}
+{
+  const s = await scenario(["error", "no-run", "work-timeout"], []);
+  await s.open("bench=hash");
+  check(s.missing() && s.missing().result.includes("boom"), "a page's error is kept whatever was asked");
+  await s.open("bench=hash");
+  check(s.missing() === null, "a benchmark has no chain to miss");
+  await s.open("scenario=x").catch(() => {});
+  check(s.missing() && s.missing().said[0] === "log: said at work-timeout", "so is what a page that did not finish said");
 }
 check(!isTransient(new Error("some other failure")), "an unrelated error is not transient");
 

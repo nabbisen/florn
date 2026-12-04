@@ -121,6 +121,10 @@ pub struct TestDomain {
     /// `[test] integer-series = true`: a report of 8 bytes on channel 1 (a probe's, or the
     /// sink's count) is an `s64` series, index 0 (RFC 015 finding C-2 (b)).
     integer_series: bool,
+    /// `[test] refuse-restore = N`: the domain refuses its Nth restore, whatever the bytes: a
+    /// domain that will not take back what it exported, which no domain a user runs does.
+    refuse_restore: Option<u64>,
+    restores: u64,
 }
 
 fn decimal_f64(v: &DomainValue) -> Option<f64> {
@@ -523,6 +527,8 @@ impl Domain for TestDomain {
                         | "echo" | "accept-message" | "integer-series",
                         _,
                     ) => out.push(wrong(field, "boolean")),
+                    ("refuse-restore", DomainValue::Integer(n)) if *n >= 1 => {}
+                    ("refuse-restore", _) => out.push(wrong(field, "positive-integer")),
                     ("builtin-effects", DomainValue::Integer(n)) if *n >= 1 => {}
                     ("builtin-effects", _) => out.push(wrong(field, "positive-integer")),
                     ("atol" | "rtol", v) if decimal_f64(v).is_some_and(|x| x >= 0.0) => {}
@@ -587,6 +593,10 @@ impl Domain for TestDomain {
             self.echo = on("echo");
             self.accept_message = on("accept-message");
             self.integer_series = on("integer-series");
+            self.refuse_restore = match table.get("refuse-restore") {
+                Some(DomainValue::Integer(n)) if *n >= 1 => Some(*n as u64),
+                _ => None,
+            };
             self.tolerance = match (table.get("atol"), table.get("rtol")) {
                 (Some(a), Some(r)) => decimal_f64(a)
                     .zip(decimal_f64(r))
@@ -1051,6 +1061,10 @@ impl Domain for TestDomain {
     }
 
     fn restore(&mut self, bytes: &[u8]) -> bool {
+        self.restores += 1;
+        if self.refuse_restore == Some(self.restores) {
+            return false;
+        }
         if bytes.is_empty() {
             return true;
         }

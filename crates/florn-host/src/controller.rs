@@ -153,6 +153,7 @@ impl<E: Engine> Controller<E> {
             )];
         }
         let mut out = Vec::new();
+        let lost = self.run.as_ref().is_some_and(Run::present_lost);
         match env.message {
             Message::Command(c) => self.command(c, &mut out),
             Message::Query(q) => match q.validate() {
@@ -192,6 +193,11 @@ impl<E: Engine> Controller<E> {
                 "unknown-command",
                 "message",
             ))),
+        }
+        // A look at an earlier part of the run may end it (RFC 009 rule 9): the front end hears
+        // with the reply.
+        if !lost && self.run.as_ref().is_some_and(Run::present_lost) {
+            self.after_advance(&mut out, true);
         }
         out
     }

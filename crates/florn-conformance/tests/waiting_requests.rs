@@ -186,6 +186,28 @@ fn looking_at_the_past_moves_no_automatic_checkpoint() {
     assert_eq!(taken(true), unlooked);
 }
 
+/// A branch is a new run with the interventions applied at or before its instant (RFC 009 rule
+/// 10): a request still waiting is not among them, so it is not the parent's, which ends (rule
+/// 11), and follows as the branch's own, once.
+#[test]
+fn a_request_waiting_at_a_branch_is_applied_once_in_the_branch() {
+    let mut r = at_500();
+    let now = r.kernel().now();
+    link(&mut r, false);
+    let parent = r.branch(&mut FixedPlatform::default()).unwrap();
+    let parent = parent.run.expect("the parent's record");
+    assert!(parent.inputs.interventions.is_empty(), "not the parent's");
+    assert_eq!(r.kernel().requests_waiting(), 1);
+    r.advance(Advance::ToTick(600));
+    let first = applied(&r);
+    assert_eq!(first.len(), 1);
+    assert_eq!((first[0].0, first[0].1), (now.tick, now.microstep + 1));
+    r.run_to_end();
+    assert_eq!(applied(&r).len(), 1, "once");
+    assert_eq!(r.run_toml().inputs.interventions.len(), 1);
+    replays(&r, &scenario());
+}
+
 type C = Controller<florn_engine_wasmtime::WasmtimeEngine>;
 
 fn deliver(c: &mut C, vm: &mut ViewModel, replies: Vec<Message>) {
@@ -289,5 +311,14 @@ fn an_export_of_the_record_with_its_trace_keeps_a_waiting_request() {
             confirmed: true,
         }),
     );
+    goes_on_to_be_applied(&mut c, &mut vm);
+}
+
+#[test]
+fn a_branch_over_control_applies_the_waiting_request_once() {
+    let (mut c, mut vm) = asked_over_control();
+    vm.branch();
+    pump(&mut c, &mut vm);
+    assert!(vm.run.parent.is_some(), "branched");
     goes_on_to_be_applied(&mut c, &mut vm);
 }

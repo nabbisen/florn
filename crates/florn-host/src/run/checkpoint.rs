@@ -422,7 +422,10 @@ impl<E: Engine> Run<E> {
                 out = from_kept(records, first);
             }
         }
-        let _ = self.restore_quietly(&present);
+        let returned = self.restore_quietly(&present);
+        if returned.is_err() {
+            self.keep_present_kernel(&present);
+        }
         self.kernel.set_replay(own_replay);
         self.kernel.put_back_requests(waiting);
         self.last_checkpoint_handled = counted;
@@ -434,7 +437,20 @@ impl<E: Engine> Run<E> {
         self.ended = ended;
         self.reached = reached;
         self.detail = false;
+        if let Err(e) = returned {
+            self.present_not_restored(&e);
+        }
         out
+    }
+
+    /// The kernel's part of a checkpoint, which cannot be refused: when the domains or the actors
+    /// do not take the present back, its instant, chain and inputs are still the present's, and
+    /// not those of the window's end.
+    fn keep_present_kernel(&mut self, present: &Checkpoint) {
+        let watched = self.kernel.trace.watched().to_vec();
+        let config = self.kernel.config().clone();
+        self.kernel = Kernel::restore(config, present.kernel.clone());
+        self.kernel.trace.watch(watched);
     }
 
     /// [`trace_window`](Self::trace_window) with the payload bytes of its reports (RFC 014 rule 2):
@@ -703,6 +719,7 @@ impl<E: Engine> Run<E> {
         to: Option<u64>,
         applied: Applied,
     ) -> Result<(), HostError> {
+        self.present_lost = false;
         let Applied {
             undone,
             replay_pending,
@@ -794,6 +811,11 @@ impl<E: Engine> Run<E> {
 
     /// A checkpoint at the boundary (RFC 001 rule 51): the kernel and every actor.
     pub fn checkpoint(&mut self) -> Result<Checkpoint, HostError> {
+        // No state is taken from a run whose present was not restored: no checkpoint, so no
+        // branch and no further window either.
+        if self.present_lost {
+            return Err(HostError::Malformed("the present was not restored"));
+        }
         let ids: Vec<Identity> = self.actors.keys().copied().collect();
         let mut actors = BTreeMap::new();
         for id in ids {
@@ -997,6 +1019,10 @@ impl<E: Engine> Run<E> {
         while from < total {
             let count = (total - from).min(10_000) as u32;
             let window = self.trace_window(from, count);
+            // No trace rather than a part of one passed off as the whole.
+            if self.present_lost {
+                return None;
+            }
             if window.is_empty() {
                 break;
             }

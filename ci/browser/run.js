@@ -74,9 +74,12 @@ const results = (await readdir(join(root, "scenarios/results")))
 const crossEngine = [];
 
 let failures = 0;
+// What the last page said, when it gave no run (open.js): part of the failing check.
+let pageMissing = () => null;
 function check(ok, what, detail) {
   if (!ok) failures += 1;
-  console.log(JSON.stringify({ check: what, ok: Boolean(ok), ...(detail || {}) }));
+  const page = ok ? null : pageMissing();
+  console.log(JSON.stringify({ check: what, ok: Boolean(ok), ...(detail || {}), ...(page ? { page } : {}) }));
 }
 function faultOf(result) {
   const e = (result.events || []).find((x) => x.code === "actor.faulted");
@@ -111,13 +114,14 @@ for (const name of browsers) {
   watchContext(context);
   // A navigation that times out or a page that crashes is opened again once in a fresh context,
   // counted and printed (open.js); the count is printed at the end of the browser's run.
-  const { open, stats: openStats } = makeOpener({
+  const { open, stats: openStats, missing } = makeOpener({
     firstContext: context,
     newContext: () => browser.newContext(),
     origin,
     attachPage: watchPage,
     attachContext: watchContext,
   });
+  pageMissing = missing;
   const t = (ms) => ({ ms: Math.round(ms) });
 
   // Every shipped scenario: the recorded chain, record count and end; the admitted hashes.
