@@ -10,6 +10,7 @@
 //! scene reads it; nothing reactive runs per record.
 #![forbid(unsafe_code)]
 
+pub mod amount;
 pub mod draft;
 pub mod fields;
 pub mod goto;

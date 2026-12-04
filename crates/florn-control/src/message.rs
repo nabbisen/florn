@@ -656,29 +656,6 @@ pub struct ReportEntry {
     pub payload: Option<Vec<u8>>,
 }
 
-/// One named field of an inspection (RFC 012 finding F-12).
-#[derive(Clone, Debug, PartialEq)]
-pub struct InspectField {
-    pub name: String,
-    pub value: InspectValue,
-}
-
-/// A field's value: text, or a real with its unit (empty for a dimensionless field).
-#[derive(Clone, Debug, PartialEq)]
-pub enum InspectValue {
-    Text(String),
-    Real { value: f64, unit: String },
-}
-
-/// What a domain says of one of its elements (RFC 012 finding F-12): the identity asked about, what
-/// kind of element it is (`builtin`, `connection` or `world`) and its fields in the domain's order.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Inspection {
-    pub id: u32,
-    pub kind: String,
-    pub fields: Vec<InspectField>,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CapacityInfo {
     pub instances: u64,
@@ -811,5 +788,9 @@ impl DecodeError {
 
 mod answer;
 mod codec;
+mod inspect;
 
 pub use codec::{decode, encode};
+pub use inspect::{
+    Amount, InspectCell, InspectField, InspectTable, InspectValue, Inspection, Scale,
+};

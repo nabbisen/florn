@@ -3,8 +3,8 @@
 //! section after it that a reader of this release reads, that a reader of another section version
 //! skips by its length, and that an answer of a Host without it simply lacks.
 use florn_control::message::{
-    ActorInfo, ActorSummary, InspectField, InspectValue, Inspection, ReportEntry, ScenarioSummary,
-    TraceEntry,
+    ActorInfo, ActorSummary, Amount, InspectCell, InspectField, InspectTable, InspectValue,
+    Inspection, ReportEntry, Scale, ScenarioSummary, TraceEntry,
 };
 use florn_control::{Answer, At, Command, DecodeError, Envelope, Message, Query, decode, encode};
 
@@ -354,4 +354,244 @@ fn a_requests_reference_and_its_answer_are_trailing_sections() {
     let mut other = taken.clone();
     other[done.len()] = 9;
     assert_eq!(answer(&other).expect("read"), Answer::Done);
+}
+
+// ---- exact amounts and tables in an inspection (RFC 015 finding C-2 (d), (e)) -----------------
+
+fn amount(value: i64) -> Amount {
+    Amount {
+        value,
+        scale: Scale {
+            digits: 1,
+            places: 2,
+        },
+        unit: "CR".into(),
+    }
+}
+
+fn field(name: &str, value: InspectValue) -> InspectField {
+    InspectField {
+        name: name.into(),
+        value,
+    }
+}
+
+fn inspection(fields: Vec<InspectField>) -> Answer {
+    Answer::Inspection(Some(Inspection {
+        id: 7,
+        kind: "world".into(),
+        fields,
+    }))
+}
+
+fn state() -> InspectField {
+    field("state", InspectValue::Text("open".into()))
+}
+
+fn count() -> InspectField {
+    field(
+        "n",
+        InspectValue::Real {
+            value: 2.0,
+            unit: String::new(),
+        },
+    )
+}
+
+/// Text, an amount, a real and a table, in that order.
+fn all_four() -> Answer {
+    inspection(vec![
+        state(),
+        field("cash", InspectValue::Amount(amount(-1))),
+        count(),
+        field(
+            "book",
+            InspectValue::Table(InspectTable {
+                columns: vec!["price".into(), "lots".into()],
+                rows: vec![vec![
+                    InspectCell::Amount(amount(10_050)),
+                    InspectCell::Text("3".into()),
+                ]],
+            }),
+        ),
+    ])
+}
+
+#[derive(Default)]
+struct B(Vec<u8>);
+
+impl B {
+    fn u8(mut self, v: u8) -> Self {
+        self.0.push(v);
+        self
+    }
+    fn u32(mut self, v: u32) -> Self {
+        self.0.extend_from_slice(&v.to_le_bytes());
+        self
+    }
+    fn u64(mut self, v: u64) -> Self {
+        self.0.extend_from_slice(&v.to_le_bytes());
+        self
+    }
+    fn text(mut self, v: &str) -> Self {
+        self = self.u32(v.len() as u32);
+        self.0.extend_from_slice(v.as_bytes());
+        self
+    }
+    /// An amount of the scale `0.01` in `CR`.
+    fn amount(self, value: i64) -> Self {
+        self.u64(value as u64).u64(1).u8(2).text("CR")
+    }
+}
+
+/// The answer's own encoding of text and a real: what release 0.4 wrote.
+fn body_of_the_plain_fields() -> Vec<u8> {
+    B::default()
+        .u8(13)
+        .u8(1)
+        .u32(7)
+        .text("world")
+        .u32(2)
+        .text("state")
+        .u8(0)
+        .text("open")
+        .text("n")
+        .u8(1)
+        .u64(2.0f64.to_bits())
+        .text("")
+        .0
+}
+
+/// The section's block for `all_four`: the amount at place 1, the table at place 3.
+fn block_of_all_four() -> Vec<u8> {
+    B::default()
+        .u32(2)
+        .u32(1)
+        .text("cash")
+        .u8(0)
+        .amount(-1)
+        .u32(3)
+        .text("book")
+        .u8(1)
+        .u32(2)
+        .text("price")
+        .text("lots")
+        .u32(1)
+        .u32(2)
+        .u8(2)
+        .amount(10_050)
+        .u8(0)
+        .text("3")
+        .0
+}
+
+#[test]
+fn an_inspection_of_text_and_reals_is_the_answer_of_0_4() {
+    let a = inspection(vec![state(), count()]);
+    let b = bytes(a.clone());
+    // Nothing follows the answer's own encoding.
+    assert!(b.ends_with(&body_of_the_plain_fields()), "{b:?}");
+    assert_eq!(answer(&b).unwrap(), a);
+}
+
+#[test]
+fn amounts_and_tables_are_in_the_section_with_their_places() {
+    let mut expected = bytes(inspection(vec![state(), count()]));
+    expected.extend(section(1, &block_of_all_four()));
+    assert_eq!(bytes(all_four()), expected);
+    assert_eq!(answer(&expected).unwrap(), all_four());
+    // Nothing but amounts: the answer's own list is empty.
+    let only = inspection(vec![field("cash", InspectValue::Amount(amount(i64::MIN)))]);
+    assert_eq!(answer(&bytes(only.clone())).unwrap(), only);
+    // The plain fields after the last of the section's keep their places.
+    let before_the_text = inspection(vec![
+        field("cash", InspectValue::Amount(amount(1))),
+        state(),
+        count(),
+    ]);
+    assert_eq!(
+        answer(&bytes(before_the_text.clone())).unwrap(),
+        before_the_text
+    );
+    // A table with no row yet keeps its columns.
+    let empty = inspection(vec![field(
+        "book",
+        InspectValue::Table(InspectTable {
+            columns: vec!["price".into()],
+            rows: Vec::new(),
+        }),
+    )]);
+    assert_eq!(answer(&bytes(empty.clone())).unwrap(), empty);
+}
+
+#[test]
+fn a_reader_that_does_not_look_in_the_section_reads_the_plain_fields() {
+    // What a reader skipping the section by its length sees, as release 0.4 does for this answer.
+    let mut b = bytes(inspection(vec![state(), count()]));
+    b.extend(section(2, &block_of_all_four()));
+    assert_eq!(answer(&b).unwrap(), inspection(vec![state(), count()]));
+}
+
+#[test]
+fn a_section_that_does_not_fit_the_inspection_is_malformed() {
+    let refused = |block: Vec<u8>, why: &str| {
+        let mut b = bytes(inspection(vec![state(), count()]));
+        b.extend(section(1, &block));
+        assert!(
+            matches!(answer(&b), Err(DecodeError::Malformed(_))),
+            "{why}"
+        );
+    };
+    let one = |place: u32| B::default().u32(1).u32(place).text("x");
+    refused(one(3).u8(0).amount(1).0, "a place beyond the fields");
+    refused(
+        B::default()
+            .u32(2)
+            .u32(1)
+            .text("x")
+            .u8(0)
+            .amount(1)
+            .u32(1)
+            .text("y")
+            .u8(0)
+            .amount(1)
+            .0,
+        "places that do not rise",
+    );
+    refused(
+        B::default()
+            .u32(2)
+            .u32(0)
+            .text("x")
+            .u8(0)
+            .amount(1)
+            .u32(0)
+            .text("y")
+            .u8(0)
+            .amount(1)
+            .0,
+        "the same place twice",
+    );
+    refused(one(0).u8(2).0, "a kind of field that is not one");
+    refused(
+        one(0)
+            .u8(1)
+            .u32(2)
+            .text("a")
+            .text("b")
+            .u32(1)
+            .u32(1)
+            .u8(0)
+            .text("1")
+            .0,
+        "a row with a cell too few",
+    );
+    refused(
+        one(0).u8(1).u32(1).text("a").u32(1).u32(1).u8(3).0,
+        "a table inside a table",
+    );
+    let whole = block_of_all_four();
+    for cut in 0..whole.len() {
+        refused(whole[..cut].to_vec(), "a block cut short");
+    }
 }

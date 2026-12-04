@@ -333,3 +333,77 @@ fn a_run_that_has_not_started_answers_a_window_with_nothing() {
     });
     assert!(window(&mut c).is_empty());
 }
+
+/// A domain's exact amounts and table reach the front end in the domain's order, through the bytes
+/// of the control answer (RFC 015 finding C-2 (d), (e)).
+#[test]
+fn a_domains_amounts_and_table_reach_the_front_end() {
+    // A prober that sends to the sink over a wire.
+    let text = td::text(
+        "amounts",
+        600,
+        5,
+        &format!(
+            "{}{}{}\n[test]\ninspect-amounts = true\n",
+            td::prober(1, 1),
+            td::sink(3),
+            td::wire(100, &[(1, 0), (3, 0)], "delay = \"2ns\""),
+        ),
+    );
+    let mut c = controller(Options::default());
+    send(
+        &mut c,
+        Message::Command(Command::LoadScenario {
+            bytes: text.into_bytes(),
+        }),
+    );
+    send(
+        &mut c,
+        Message::Command(Command::LoadModule {
+            bytes: td::guest_bytes(),
+        }),
+    );
+    send(
+        &mut c,
+        Message::Command(Command::NewRun {
+            seed: florn_control::SeedChoice::Given(5),
+            residency: florn_control::Residency::Resident,
+        }),
+    );
+    send(
+        &mut c,
+        Message::Command(Command::Advance {
+            unit: Unit::ToTick(300),
+        }),
+    );
+    let found = answer(send(&mut c, Message::Query(Query::Inspect { id: 3 })));
+    let bytes = florn_control::encode(&Envelope::new(Message::Answer(found.clone())));
+    assert_eq!(
+        florn_control::decode(&bytes).unwrap().message,
+        Message::Answer(found.clone())
+    );
+    let Answer::Inspection(Some(i)) = found else {
+        panic!("{found:?}");
+    };
+    let names: Vec<&str> = i.fields.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["owed", "frames", "ledger", "note"]);
+    let InspectValue::Text(frames) = &i.fields[1].value else {
+        panic!("{i:?}");
+    };
+    let frames: u64 = frames.parse().expect("a count");
+    assert!(frames > 0);
+    let InspectValue::Amount(owed) = &i.fields[0].value else {
+        panic!("{i:?}");
+    };
+    // A quarter of a unit for each frame, below zero.
+    let hundredths = frames * 25;
+    assert_eq!(
+        florn_ui_model::amount::amount_text(owed),
+        format!("-{}.{:02} CR", hundredths / 100, hundredths % 100)
+    );
+    let InspectValue::Table(ledger) = &i.fields[2].value else {
+        panic!("{i:?}");
+    };
+    assert_eq!(ledger.columns, ["frames", "owed"]);
+    assert_eq!(ledger.rows.len(), 1);
+}

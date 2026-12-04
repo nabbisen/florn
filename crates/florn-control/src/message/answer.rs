@@ -2,6 +2,7 @@
 //! scenario, an actor, a module, a trace entry. The pieces they share are in `codec`.
 
 use super::codec::*;
+use super::inspect;
 use super::*;
 
 fn actor_summary_w(e: &mut Encoder, a: &ActorSummary) {
@@ -362,20 +363,7 @@ fn answer_body_w(e: &mut Encoder, a: &Answer) {
             e.option(i.as_ref(), |e, i| {
                 e.u32(i.id);
                 e.text(&i.kind);
-                e.list(&i.fields, |e, f| {
-                    e.text(&f.name);
-                    match &f.value {
-                        InspectValue::Text(t) => {
-                            e.u8(0);
-                            e.text(t);
-                        }
-                        InspectValue::Real { value, unit } => {
-                            e.u8(1);
-                            e.u64(value.to_bits());
-                            e.text(unit);
-                        }
-                    }
-                });
+                inspect::body_w(e, &i.fields);
             });
         }
         Answer::Checkpoints(list) => {
@@ -457,19 +445,7 @@ fn answer_body_r(d: &mut Decoder) -> Option<Answer> {
             Some(Inspection {
                 id: d.u32()?,
                 kind: d.text()?,
-                fields: d.list(|d| {
-                    Some(InspectField {
-                        name: d.text()?,
-                        value: match d.u8()? {
-                            0 => InspectValue::Text(d.text()?),
-                            1 => InspectValue::Real {
-                                value: f64::from_bits(d.u64()?),
-                                unit: d.text()?,
-                            },
-                            _ => return None,
-                        },
-                    })
-                })?,
+                fields: inspect::body_r(d)?,
             })
         })?),
         12 => Answer::Checkpoints(d.list(|d| {
@@ -493,8 +469,9 @@ fn answer_body_r(d: &mut Decoder) -> Option<Answer> {
 // release 0.3; a reader that finds nothing after the answer reads the additions as absent; a
 // reader that finds a section of a version it does not know skips it by its length. The block of
 // version 1 depends on the answer: a scenario carries each actor's built-in name, an actor's own
-// answer its built-in name, a trace window each entry's reports, and `Done` the reference of the
-// `intervene` it answers and whether that was taken.
+// answer its built-in name, a trace window each entry's reports, an inspection its exact amounts
+// and tables with their places, and `Done` the reference of the `intervene` it answers and whether
+// that was taken.
 
 /// The version of the trailing section this release writes and reads.
 const EXTENSION_VERSION: u8 = 1;
@@ -578,6 +555,7 @@ fn extension_w(e: &mut Encoder, a: &Answer) -> bool {
             });
             true
         }
+        Answer::Inspection(Some(i)) => inspect::section_w(e, &i.fields),
         Answer::Intervened {
             reference,
             accepted,
@@ -646,6 +624,7 @@ fn extension_r(d: &mut Decoder, a: &mut Answer) -> Option<()> {
                 accepted: bool_r(d)?,
             };
         }
+        Answer::Inspection(Some(i)) => inspect::section_r(d, &mut i.fields)?,
         // A section for an answer that has none to read: skipped.
         _ => {}
     }

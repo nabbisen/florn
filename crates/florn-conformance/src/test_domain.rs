@@ -14,7 +14,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use florn_abi::Ty;
 use florn_abi::core_world::Signature;
 use florn_admission::Admission;
-use florn_control::message::{InspectField, InspectValue};
+use florn_control::message::{
+    Amount, InspectCell, InspectField, InspectTable, InspectValue, Scale,
+};
 use florn_control::{Ends, Notification, Scope, Severity, Value};
 use florn_engine_wasmtime::WasmtimeEngine;
 use florn_host::compound::CallIn;
@@ -125,6 +127,9 @@ pub struct TestDomain {
     /// domain that will not take back what it exported, which no domain a user runs does.
     refuse_restore: Option<u64>,
     restores: u64,
+    /// `[test] inspect-amounts = true`: the `test/sink` built-in's inspection carries an exact
+    /// amount and a table beside its text (RFC 015 finding C-2 (d), (e)).
+    inspect_amounts: bool,
 }
 
 fn decimal_f64(v: &DomainValue) -> Option<f64> {
@@ -511,10 +516,10 @@ impl Domain for TestDomain {
                     ("end-from-tick", DomainValue::Integer(n)) if *n >= 0 => {}
                     ("end-from-tick", _) => out.push(wrong(field, "unsigned-integer")),
                     (
-                        "inspect-guests" | "list-guests" | "warn-validate",
+                        "inspect-guests" | "list-guests" | "warn-validate" | "inspect-amounts",
                         DomainValue::Boolean(_),
                     ) => {}
-                    ("inspect-guests" | "list-guests" | "warn-validate", _) => {
+                    ("inspect-guests" | "list-guests" | "warn-validate" | "inspect-amounts", _) => {
                         out.push(wrong(field, "boolean"));
                     }
                     (
@@ -593,6 +598,7 @@ impl Domain for TestDomain {
             self.echo = on("echo");
             self.accept_message = on("accept-message");
             self.integer_series = on("integer-series");
+            self.inspect_amounts = on("inspect-amounts");
             self.refuse_restore = match table.get("refuse-restore") {
                 Some(DomainValue::Integer(n)) if *n >= 1 => Some(*n as u64),
                 _ => None,
@@ -913,7 +919,37 @@ impl Domain for TestDomain {
             ]);
         }
         if let Some(frames) = self.sinks.get(&target) {
-            return Some(vec![text("frames", frames.to_string())]);
+            let mut fields = vec![text("frames", frames.to_string())];
+            if self.inspect_amounts {
+                // A quarter of a unit for each frame, owed: below zero and exact.
+                let owed = Amount {
+                    value: -(*frames as i64),
+                    scale: Scale {
+                        digits: 25,
+                        places: 2,
+                    },
+                    unit: "CR".into(),
+                };
+                fields.insert(
+                    0,
+                    InspectField {
+                        name: "owed".into(),
+                        value: InspectValue::Amount(owed.clone()),
+                    },
+                );
+                fields.push(InspectField {
+                    name: "ledger".into(),
+                    value: InspectValue::Table(InspectTable {
+                        columns: vec!["frames".into(), "owed".into()],
+                        rows: vec![vec![
+                            InspectCell::Text(frames.to_string()),
+                            InspectCell::Amount(owed),
+                        ]],
+                    }),
+                });
+                fields.push(text("note", "after the table".into()));
+            }
+            return Some(fields);
         }
         // The domain's world has an identity beyond the reserved one (RFC 004 rule 8).
         (self.inspect_guests || target >= florn_model::manifest::IDENTITY_RESERVED_FROM).then(

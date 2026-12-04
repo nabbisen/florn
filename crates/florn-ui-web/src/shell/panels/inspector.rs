@@ -3,13 +3,37 @@ use super::plots::{number, seconds_text};
 use super::{roving, tabindex};
 use crate::shell::i18n_gen::i18n::*;
 use crate::shell::{Shared, catalogue, lang_of};
+use florn_ui_model::amount::amount_text;
 use florn_ui_model::fields::{Field, Problem};
+use florn_ui_model::florn_control::message::{InspectCell, InspectValue};
 use florn_ui_model::florn_control::{ExportKind, Value};
 use florn_ui_model::{Inspector, Selection, ViewModel};
 use leptos::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
 use wasm_bindgen::JsCast;
+
+/// What an inspected field shows: a line of text, or a table with its column headings.
+enum Shown {
+    Text(String),
+    Table {
+        columns: Vec<String>,
+        rows: Vec<Vec<String>>,
+    },
+}
+
+fn shown(name: String, value: Shown) -> AnyView {
+    match value {
+        Shown::Text(t) => t.into_any(),
+        Shown::Table { columns, rows } => view! {
+            <table class="inspection-table" aria-label=name>
+                <thead><tr>{columns.into_iter().map(|c| view! { <th scope="col">{c}</th> }).collect_view()}</tr></thead>
+                <tbody>{rows.into_iter().map(|row| view! { <tr>{row.into_iter().map(|c| view! { <td>{c}</td> }).collect_view()}</tr> }).collect_view()}</tbody>
+            </table>
+        }
+        .into_any(),
+    }
+}
 
 /// A field's problem as the catalogue says it.
 pub(super) fn problem_text(p: Problem) -> String {
@@ -301,9 +325,40 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
             .unwrap_or_default()
         })
     };
+    // The catalogue's name of an inspected field or of a table's column; one it has not is the
+    // scenario's or the domain's, as written.
+    let field_name = move |name: &str| -> String {
+        match name {
+            "status" => t_string!(i18n, inspect.status).to_string(),
+            "method" => t_string!(i18n, inspect.method).to_string(),
+            "control" => t_string!(i18n, inspect.control).to_string(),
+            "solved" => t_string!(i18n, inspect.solved).to_string(),
+            "proposal" => t_string!(i18n, inspect.proposal).to_string(),
+            "steps" => t_string!(i18n, inspect.steps).to_string(),
+            "iterations" => t_string!(i18n, inspect.iterations).to_string(),
+            "rejected" => t_string!(i18n, inspect.rejected).to_string(),
+            "rejections" => t_string!(i18n, inspect.rejections).to_string(),
+            "at-minimum" => t_string!(i18n, inspect.at_minimum).to_string(),
+            "pending-breakpoints" => t_string!(i18n, inspect.pending_breakpoints).to_string(),
+            "next-advance" => t_string!(i18n, inspect.next_advance).to_string(),
+            "operating-point" => t_string!(i18n, inspect.operating_point).to_string(),
+            "unknowns" => t_string!(i18n, inspect.unknowns).to_string(),
+            "kind" => t_string!(i18n, inspect.kind).to_string(),
+            "voltage" => t_string!(i18n, inspect.voltage).to_string(),
+            "held" => t_string!(i18n, inspect.held).to_string(),
+            "frozen" => t_string!(i18n, inspect.frozen).to_string(),
+            "unit" => t_string!(i18n, inspect.unit).to_string(),
+            "producer" => t_string!(i18n, inspect.producer).to_string(),
+            "current" => t_string!(i18n, inspect.current).to_string(),
+            "speed" => t_string!(i18n, inspect.speed).to_string(),
+            // A pin's or a port's name is the scenario's, as written.
+            other => other.to_string(),
+        }
+    };
     // What the domain says of the selected element or of its world (RFC 014 rule 9): the fields as
-    // the Host answered, a real with its unit; the names are the catalogue's where it has them.
-    let inspection = move || -> Vec<(String, String)> {
+    // the Host answered, a real with its unit, an exact amount written by decimal arithmetic and a
+    // table with its columns (RFC 015 finding C-2 (d), (e)).
+    let inspection = move || -> Vec<(String, Shown)> {
         rev.track();
         sv.with_value(|s| {
             s.read(|vm| {
@@ -315,62 +370,47 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
                 let Some(i) = id.and_then(|id| vm.inspections.get(&id)) else {
                     return Vec::new();
                 };
+                let real = |value: f64, unit: &str| {
+                    if unit.is_empty() {
+                        number(value)
+                    } else if unit == "ticks" {
+                        // A time in ticks is also said in seconds (RFC 014 rule 9).
+                        format!(
+                            "{} {unit} ({})",
+                            number(value),
+                            seconds_text(value * vm.plots.seconds_per_tick)
+                        )
+                    } else {
+                        format!("{} {unit}", number(value))
+                    }
+                };
                 i.fields
                     .iter()
                     .map(|f| {
-                        let name = match f.name.as_str() {
-                            "status" => t_string!(i18n, inspect.status).to_string(),
-                            "method" => t_string!(i18n, inspect.method).to_string(),
-                            "control" => t_string!(i18n, inspect.control).to_string(),
-                            "solved" => t_string!(i18n, inspect.solved).to_string(),
-                            "proposal" => t_string!(i18n, inspect.proposal).to_string(),
-                            "steps" => t_string!(i18n, inspect.steps).to_string(),
-                            "iterations" => t_string!(i18n, inspect.iterations).to_string(),
-                            "rejected" => t_string!(i18n, inspect.rejected).to_string(),
-                            "rejections" => t_string!(i18n, inspect.rejections).to_string(),
-                            "at-minimum" => t_string!(i18n, inspect.at_minimum).to_string(),
-                            "pending-breakpoints" => {
-                                t_string!(i18n, inspect.pending_breakpoints).to_string()
-                            }
-                            "next-advance" => t_string!(i18n, inspect.next_advance).to_string(),
-                            "operating-point" => {
-                                t_string!(i18n, inspect.operating_point).to_string()
-                            }
-                            "unknowns" => t_string!(i18n, inspect.unknowns).to_string(),
-                            "kind" => t_string!(i18n, inspect.kind).to_string(),
-                            "voltage" => t_string!(i18n, inspect.voltage).to_string(),
-                            "held" => t_string!(i18n, inspect.held).to_string(),
-                            "frozen" => t_string!(i18n, inspect.frozen).to_string(),
-                            "unit" => t_string!(i18n, inspect.unit).to_string(),
-                            "producer" => t_string!(i18n, inspect.producer).to_string(),
-                            "current" => t_string!(i18n, inspect.current).to_string(),
-                            "speed" => t_string!(i18n, inspect.speed).to_string(),
-                            // A pin's or a port's name is the scenario's, as written.
-                            other => other.to_string(),
-                        };
                         let value = match &f.value {
-                            florn_ui_model::florn_control::message::InspectValue::Text(t) => {
-                                t.clone()
-                            }
-                            florn_ui_model::florn_control::message::InspectValue::Real {
-                                value,
-                                unit,
-                            } => {
-                                if unit.is_empty() {
-                                    number(*value)
-                                } else if unit == "ticks" {
-                                    // A time in ticks is also said in seconds (RFC 014 rule 9).
-                                    format!(
-                                        "{} {unit} ({})",
-                                        number(*value),
-                                        seconds_text(*value * vm.plots.seconds_per_tick)
-                                    )
-                                } else {
-                                    format!("{} {unit}", number(*value))
-                                }
-                            }
+                            InspectValue::Text(t) => Shown::Text(t.clone()),
+                            InspectValue::Real { value, unit } => Shown::Text(real(*value, unit)),
+                            InspectValue::Amount(a) => Shown::Text(amount_text(a)),
+                            InspectValue::Table(t) => Shown::Table {
+                                columns: t.columns.iter().map(|c| field_name(c)).collect(),
+                                rows: t
+                                    .rows
+                                    .iter()
+                                    .map(|row| {
+                                        row.iter()
+                                            .map(|cell| match cell {
+                                                InspectCell::Text(t) => t.clone(),
+                                                InspectCell::Real { value, unit } => {
+                                                    real(*value, unit)
+                                                }
+                                                InspectCell::Amount(a) => amount_text(a),
+                                            })
+                                            .collect()
+                                    })
+                                    .collect(),
+                            },
                         };
-                        (name, value)
+                        (field_name(&f.name), value)
                     })
                     .collect()
             })
@@ -554,7 +594,7 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
                     </ul>
                 </div>
             })}
-            <dl id="inspector-inspection" class="inspection">{move || inspection().into_iter().map(|(k, v)| view! { <dt>{k.clone()}</dt><dd data-inspect=k>{v}</dd> }).collect_view()}</dl>
+            <dl id="inspector-inspection" class="inspection">{move || inspection().into_iter().map(|(k, v)| view! { <dt>{k.clone()}</dt><dd data-inspect=k.clone()>{shown(k.clone(), v)}</dd> }).collect_view()}</dl>
             <form id="inspector-fields" on:submit=|ev| ev.prevent_default()>
                 {move || fields().into_iter().map(|(prefix, i, f)| view! { <FieldInput shared=sv.with_value(|s| s.clone()) prefix=prefix index=i field=f on_type=on_type on_commit=on_commit/> }).collect_view()}
             </form>
