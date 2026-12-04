@@ -361,9 +361,10 @@ impl<E: Engine> Run<E> {
     /// they hold it, else by re-execution through this run's own instances: the present is
     /// checkpointed, the nearest kept checkpoint at or before the window is restored with
     /// recording on, the run executes to the window's end, and the present is restored. The
-    /// run's instant, inputs, trace and kept set are as before; nothing of the way is logged,
-    /// kept or displayed. Needs a boundary (RFC 001 rule 51); mid-instant, the kept records
-    /// alone answer.
+    /// run's instant, inputs, trace and kept set are as before, a request not yet applied still
+    /// waits (RFC 009 rule 9), and the next automatic checkpoint is due when it was. Nothing of
+    /// the way is logged, kept or displayed. Needs a boundary (RFC 001 rule 51); mid-instant,
+    /// the kept records alone answer.
     pub fn trace_window(&mut self, from: u64, count: u32) -> Vec<florn_kernel::Record> {
         let end = from.saturating_add(u64::from(count));
         let from_kept =
@@ -403,6 +404,10 @@ impl<E: Engine> Run<E> {
         let own_replay = self.kernel.replay_pending().to_vec();
         let ended = self.ended;
         let reached = self.reached;
+        // What waits stays waiting (rule 9): the requests not yet applied, which no checkpoint
+        // holds, and the count towards the next automatic checkpoint.
+        let waiting = self.kernel.take_requests();
+        let counted = self.last_checkpoint_handled;
         self.detail = true;
         let start = self.kept[index].checkpoint.clone();
         let mut out = Vec::new();
@@ -419,6 +424,8 @@ impl<E: Engine> Run<E> {
         }
         let _ = self.restore_quietly(&present);
         self.kernel.set_replay(own_replay);
+        self.kernel.put_back_requests(waiting);
+        self.last_checkpoint_handled = counted;
         // The Host's own kept records, as they were; none when it kept none.
         match own_records {
             Some(records) => self.kernel.trace.set_kept(records),

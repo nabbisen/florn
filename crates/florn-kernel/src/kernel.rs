@@ -234,6 +234,12 @@ impl KernelSnapshot {
     }
 }
 
+/// Requests received and not yet applied, held outside a kernel while another state stands in
+/// its place ([`Kernel::take_requests`]).
+#[derive(Debug, Default)]
+#[must_use = "requests taken out are lost unless put back"]
+pub struct Requests(Vec<(Option<Tick>, Vec<u8>)>);
+
 pub struct Kernel {
     config: Config,
     tie: TieHasher,
@@ -426,6 +432,18 @@ impl Kernel {
     /// the current tick's next microstep or at `at` if later.
     pub fn intervene(&mut self, at: Option<Tick>, content: Vec<u8>) {
         self.pending_interventions.push((at, content));
+    }
+
+    /// Take the requests not yet applied out, for a re-execution that returns to this present: a
+    /// snapshot holds none and a restored kernel begins with none (RFC 009 rule 9).
+    pub fn take_requests(&mut self) -> Requests {
+        Requests(std::mem::take(&mut self.pending_interventions))
+    }
+
+    /// Put back what [`take_requests`](Self::take_requests) took, in their order and ahead of any
+    /// received since.
+    pub fn put_back_requests(&mut self, requests: Requests) {
+        self.pending_interventions.splice(0..0, requests.0);
     }
 
     /// How many requests are taken and not yet applied. A restore drops them.
