@@ -822,37 +822,30 @@ for (const name of browsers) {
 
   // P1b (RFC 009 rules 7 and 8): an intervention applied before the instant moved to is still
   // applied there, listed once, and the run goes on as one that never moved back. The lab's run
-  // keeps only its start, so the way back passes the intervention again.
+  // keeps only its start, so the way back passes the intervention again. One page, and the run
+  // compared with itself: where a pause lands, and so the intervention's instant, differs from
+  // page to page.
   try {
-    const cutAt1000 = async () => {
-      const { page, errors } = await openApp(context, `?lab=${LAB}`);
-      await until(page, (s) => s.state === "ready" && s.nodes === 4, 30000, "lab ready");
-      await runTo(page, 1000);
-      await selectLink(page, 3, 4);
-      await page.click("#link-down");
-      await page.click("#step");
-      await until(page, (x) => x.applied >= 1, 20000, "intervention applied");
-      return { page, errors };
-    };
-    const never = await cutAt1000();
-    // The lab takes links down itself: what is down at the instant is this run's to say.
-    await runTo(never.page, 2000);
-    await sleep(600);
-    const downThere = (await state(never.page)).links_down;
-    await runToEnd(never.page);
-    const expected = (await settledState(never.page)).chain;
-    await never.page.close();
-    const { page, errors } = await cutAt1000();
-    await runTo(page, 2500);
+    const { page, errors } = await openApp(context, `?lab=${LAB}`);
+    await until(page, (s) => s.state === "ready" && s.nodes === 4, 30000, "lab ready");
+    await runTo(page, 1000);
+    await selectLink(page, 3, 4);
+    await page.click("#link-down");
+    await page.click("#step");
+    await until(page, (x) => x.applied >= 1, 20000, "intervention applied");
+    await runToEnd(page);
+    const expected = (await settledState(page)).chain;
+    // Back from the end to an instant after the intervention. Two links are down there: the one
+    // taken down here, and the one the lab itself takes down at tick 1500.
     await page.fill("#goto-tick", "2000");
     await page.click("#goto");
-    let s = await until(page, (x) => x.state === "paused" && x.now !== null && x.now <= 2000, 60000, "went back");
+    await until(page, (x) => x.state === "paused" && x.now !== null && x.now <= 2000, 60000, "went back");
     await sleep(600);
-    s = await state(page);
-    check(s.go_back === null && s.interventions === 1 && s.applied === 1 && s.undone === 0 && downThere >= 1 && s.links_down === downThere, `${name}: P1b an intervention before the instant survives a move back: nothing asked, listed once, the link still down`, { go_back: s.go_back, interventions: s.interventions, applied: s.applied, undone: s.undone, links_down: s.links_down, down_there: downThere });
+    let s = await state(page);
+    check(s.go_back === null && s.interventions === 1 && s.applied === 1 && s.undone === 0 && s.links_down === 2, `${name}: P1b an intervention before the instant survives a move back: nothing asked, listed once, the link still down`, { go_back: s.go_back, interventions: s.interventions, applied: s.applied, undone: s.undone, links_down: s.links_down });
     await runToEnd(page);
     s = await settledState(page);
-    check(s.chain === expected && s.chain !== lab.chain && s.interventions === 1, `${name}: P1b and the run ends as one that never moved back`, { chain: s.chain, expected });
+    check(s.chain === expected && s.chain !== lab.chain && s.interventions === 1, `${name}: P1b and the run ends as before it moved back`, { chain: s.chain, expected });
     await consoleCheck(page, errors, `${name}: P1b no error of the application in the console`);
     await page.close();
   } catch (err) {
