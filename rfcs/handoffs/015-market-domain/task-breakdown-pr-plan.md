@@ -54,5 +54,5 @@ Entry point: [`README.md`](./README.md). One unit per change, in this order; a u
 | PR-61 | Accepted 2026-12-03 | `3fc09a8`, `66021c0`, `bf17aa2` | Every intervention can be kept; the 0.4 form keeps its hash and digest; the view's applied instants fixed. WebKit green on `main` |
 | PR-61a | Accepted 2026-12-03 | `6ca2d5c` | One refusal in either form at load; the encoding pinned; a request's reference, so a refused or undone request is never kept; names in kept changes; kinds in the list. PR-62's first commit: the move-back question names every undone intervention; "Re-apply" keeps each field's type |
 | PR-62 | Accepted 2026-12-04 | `edf6c22`, `c9128f7` | Series declared per domain, integer series exact or marked "≈"; the move-back question names every undone intervention. PR-71 composes every drawing domain's declarations |
-| PR-62a | Next | — | — |
+| PR-62a | Changes requested 2026-12-04 | `bd2e14a`, `5a43945`, `02ffbf8` | The move back and the order of interventions accepted. To finish: the 0.4.1 record test must replay against committed module bytes (red on macOS and ARM: guests built on each machine differ); a request during a replay goes after the recorded ones at its instant; a 0.4.x checkpoint restores in rule 35 order; `run.rewound` counts what the question named |
 | PR-63 to PR-75 | Not started | — | — |
