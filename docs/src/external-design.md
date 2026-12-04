@@ -386,7 +386,7 @@ Proposed 2026-12-02; each was taken in RFC 015 to 017, accepted by the owner tha
 | # | Decision | Recommendation |
 |---|---|---|
 | 10 | A candle is drawn in one neutral ink, hollow for a rise and filled for a fall; buy and sell get neutral hues with no red–green convention (§3.2; RFC 017 rules 6 and 7) | Accept |
-| 11 | A position and a profit and loss always carry a sign and a word: `+12 lots (long)`, `−12.50 CR (loss)`, `0.00 CR (even)` (§3.6; RFC 017 rule 4) | Accept |
+| 11 | A position and a profit and loss always carry a sign and a word: `+12 lots (long)`, `-12.50 CR (loss)`, `0.00 CR (even)` (§3.6; RFC 017 rule 4) | Accept |
 | 12 | Profit and loss before the first trade reads "no price yet", never zero (§3.6; RFC 017 rule 5) | Accept |
 | 13 | The market is stated to be a model in four places: the lab's story, the guide's market chapter, the lab list's line, the venue's and the flow's inspectors (§7; RFC 017 rule 9) | Accept |
 | 14 | A market run's timeline shows by default the changes, interventions, warnings, faults and rejections; the orders and the venue's reports are a filter away (RFC 017 rule 6) | Accept |
