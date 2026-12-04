@@ -287,6 +287,16 @@ impl Kernel {
         self.intervention_seq = self.intervention_seq.saturating_sub(gone.len() as u64);
         gone
     }
+    /// Inputs of the run again, after a restore of a state taken before they were applied: each
+    /// placed at its recorded instant, **in the order given, which is the order they were
+    /// applied**, so that each takes the number it had (RFC 001 rules 35, 36 and 40). They are
+    /// inputs from here on, in a checkpoint, a branch and a record, whether or not the run has
+    /// reached them again. This is what a move back does not undo (RFC 009 rule 8).
+    pub fn apply_again(&mut self, interventions: Vec<AppliedIntervention>) {
+        for i in interventions {
+            self.apply_intervention_at(i.instant, i.content);
+        }
+    }
     /// The replayed interventions not yet applied (rule 36), in order.
     pub fn replay_pending(&self) -> &[AppliedIntervention] {
         &self.replay

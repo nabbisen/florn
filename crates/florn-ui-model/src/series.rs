@@ -112,6 +112,9 @@ pub struct Series {
     older: Vec<Sample>,
     /// The samples this series produced in the run, the ring's and those it let go.
     count: u64,
+    /// After a move back, the tick of the newest sample kept: the way forward is told again, and
+    /// what the series has is not taken twice.
+    heard: Option<u64>,
     columns: Option<Columns>,
 }
 
@@ -131,12 +134,19 @@ impl Series {
             ring: VecDeque::new(),
             older: Vec::new(),
             count: 0,
+            heard: None,
             columns: None,
         }
     }
 
     /// A sample of the run, in time order. The oldest of a full ring goes.
     pub fn push(&mut self, s: Sample) {
+        // A series is in time order: an earlier tick is the run told again.
+        if self.heard.is_some_and(|t| s.tick <= t)
+            || self.ring.back().is_some_and(|l| s.tick < l.tick)
+        {
+            return;
+        }
         if self.ring.len() == RING
             && let Some(gone) = self.ring.pop_front()
             && self.columns.as_ref().is_some_and(|c| gone.tick >= c.from)
@@ -260,6 +270,7 @@ impl Series {
             self.ring.pop_back();
         }
         self.older.retain(|s| s.tick < tick);
+        self.heard = self.ring.back().or(self.older.last()).map(|s| s.tick);
         let gone = before - self.ring.len() - self.older.len();
         self.count = self.count.saturating_sub(gone as u64);
         if gone > 0 {
@@ -272,6 +283,7 @@ impl Series {
         self.ring.clear();
         self.older.clear();
         self.count = 0;
+        self.heard = None;
         self.columns = None;
     }
 }

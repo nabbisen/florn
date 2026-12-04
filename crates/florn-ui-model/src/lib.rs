@@ -115,6 +115,34 @@ pub struct Status {
     pub swapping: Option<(u64, u64)>,
 }
 
+/// The events and the timeline's lines from notifications, as they stood when the run moved
+/// back.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Aside {
+    events: Vec<(At, u32, String, String)>,
+    entries: Vec<timeline::Entry>,
+}
+
+/// What stands after a move back: what was set aside and the run has passed, less what has been
+/// said again, then what has been said.
+fn merged<T: PartialEq>(before: Vec<T>, heard: Vec<T>, passed: impl Fn(&T) -> bool) -> Vec<T> {
+    let mut again: Vec<&T> = heard.iter().collect();
+    let mut out: Vec<T> = before
+        .into_iter()
+        .filter(|b| passed(b))
+        .filter(|b| match again.iter().position(|h| *h == b) {
+            Some(i) => {
+                again.swap_remove(i);
+                false
+            }
+            None => true,
+        })
+        .collect();
+    drop(again);
+    out.extend(heard);
+    out
+}
+
 /// A backward move waiting for the person's word (RFC 009 rule 19): the tick, and every
 /// intervention the move would undo (rule 8): those applied after it and those asked and not yet
 /// applied. The list follows the view while the question stands.
@@ -161,6 +189,9 @@ pub struct InterventionView {
     reference: u64,
     /// The Host has taken the request: only then can an instant it reports be this one's.
     accepted: bool,
+    /// Applied, and the run moved back since: the Host says it again if the way forward passes
+    /// it, and that is this one.
+    awaits_again: bool,
 }
 
 /// Why an intervention cannot become a scheduled change of the scenario (§3.5 item 5; RFC 004
@@ -381,6 +412,8 @@ pub struct ViewModel {
     branching: Option<String>,
     /// The instant a move backward reached, said by `run.rewound`, until the state follows.
     rewound_to: Option<u64>,
+    /// What the views had from notifications when the run moved back, until the state follows.
+    aside: Option<Aside>,
 }
 
 impl ViewModel {
@@ -608,6 +641,7 @@ impl ViewModel {
             fields: fields.clone(),
             reference,
             accepted: false,
+            awaits_again: false,
             target,
             kind: kind.into(),
             content: fields
@@ -1219,7 +1253,7 @@ impl ViewModel {
         if r.run_id.is_some() && !same_id && self.branching.is_some() {
             self.branching = None;
         } else if r.run_id.is_some() && same_id && self.rewound_to.is_some() {
-            self.rewind(r.records);
+            self.rewind(r.records, r.now.unwrap_or_default());
         } else if r.run_id.is_some()
             && (!same_id || r.records < self.run.records || r.handled < self.run.handled)
         {
@@ -1253,17 +1287,41 @@ impl ViewModel {
         self.refresh_inspections();
     }
 
-    /// The run moved backward (RFC 009 rule 7): what the trace held after the instant is gone
-    /// from the views; the world is shown as it stood there.
-    fn rewind(&mut self, records: u64) {
-        let to = self.rewound_to.take().unwrap_or(0);
-        self.timeline.entries.retain(|e| {
-            e.record.is_none_or(|r| r < records) && (e.record.is_some() || e.at.tick <= to)
-        });
+    /// What the views hold from notifications is set aside when the run moves back: the Host says
+    /// again what it passes on the way forward, and each thing is listed once. Records come
+    /// again from the trace and scheduled changes are the scenario's, so both stay.
+    fn set_aside(&mut self) {
+        let aside = self.aside.get_or_insert_with(Aside::default);
+        aside.events.append(&mut self.events);
+        let (notes, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.timeline.entries)
+            .into_iter()
+            .partition(|e| e.record.is_none() && e.kind != timeline::Kind::Change);
+        aside.entries.extend(notes);
+        self.timeline.entries = rest;
+    }
+
+    /// The run moved backward (RFC 009 rule 7), and stands at `now`: what the trace held after
+    /// it is gone from the views; the world is shown as it stood there.
+    fn rewind(&mut self, records: u64, now: At) {
+        self.rewound_to = None;
+        let reached = |at: At| (at.tick, at.microstep) <= (now.tick, now.microstep);
+        self.timeline
+            .entries
+            .retain(|e| e.record.is_none_or(|r| r < records));
+        if let Some(aside) = self.aside.take() {
+            self.events = merged(aside.events, std::mem::take(&mut self.events), |e| {
+                reached(e.0)
+            });
+            let (heard, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.timeline.entries)
+                .into_iter()
+                .partition(|e| e.record.is_none() && e.kind != timeline::Kind::Change);
+            self.timeline.entries = rest;
+            self.timeline
+                .entries
+                .extend(merged(aside.entries, heard, |e| reached(e.at)));
+        }
         self.timeline.selected = None;
-        self.events.retain(|(at, ..)| at.tick <= to);
         self.topology.reset_run();
-        self.series.truncate_from(to);
         self.plots.cursor = None;
         let events = self.events.clone();
         for (_, target, event, detail) in &events {
@@ -1316,6 +1374,7 @@ impl ViewModel {
         }
         self.reports.clear();
         self.events.clear();
+        self.aside = None;
         self.trace_seen = 0;
         self.window_pending = false;
         self.records_available = 0;
@@ -1367,7 +1426,7 @@ impl ViewModel {
     fn progress(&mut self, p: &Progress) {
         if p.records < self.run.records || p.handled < self.run.handled {
             if self.rewound_to.is_some() {
-                self.rewind(p.records);
+                self.rewind(p.records, p.now);
             } else {
                 self.forget_run();
             }
@@ -1482,6 +1541,11 @@ impl ViewModel {
                         .partition(|i| i.applied_at.map_or(!i.accepted, |a| a.tick <= to));
                     self.interventions = kept;
                     self.undone.extend(undone);
+                    for i in &mut self.interventions {
+                        i.awaits_again = i.applied_at.is_some();
+                    }
+                    self.set_aside();
+                    self.series.truncate_from(to);
                 }
             }
             "run.branched" => {
@@ -1525,6 +1589,15 @@ impl ViewModel {
                         Some(Value::Name(k)) => Some(k.as_str()),
                         _ => None,
                     };
+                    // Said again on the way forward after a move back: listed once.
+                    if let Some(i) = self.interventions.iter_mut().find(|i| {
+                        i.awaits_again
+                            && i.applied_at == Some(*at)
+                            && kind.is_none_or(|k| k == i.kind)
+                    }) {
+                        i.awaits_again = false;
+                        return;
+                    }
                     match self.interventions.iter_mut().find(|i| {
                         i.accepted
                             && i.applied_at.is_none()
@@ -1546,6 +1619,7 @@ impl ViewModel {
                             applied_at: Some(*at),
                             reference: 0,
                             accepted: true,
+                            awaits_again: false,
                         }),
                     }
                 }

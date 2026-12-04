@@ -153,16 +153,7 @@ impl<E: Engine> Controller<E> {
                         return self.notify(out, control_invalid(name, "out-of-range", "tick"));
                     }
                     let paced = matches!(self.pacing, Pacing::TicksPerSecond(_));
-                    let result = if paced {
-                        let index = run
-                            .kept()
-                            .iter()
-                            .rposition(|k| k.instant.tick <= t)
-                            .expect("the start is kept");
-                        run.restore_kept(index)
-                    } else {
-                        run.go_back(t)
-                    };
+                    let result = if paced { run.rewind(t) } else { run.go_back(t) };
                     if let Err(e) = result {
                         self.drain_log(out);
                         return self.notify(

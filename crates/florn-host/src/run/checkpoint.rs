@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use florn_admission::{ADMISSION_VERSION, Admission, STACK_EXPORT};
 use florn_control::{Ends, Notification, Scope, Severity, Value};
 use florn_engine::{Engine, EngineError, GlobalValue};
-use florn_kernel::{Advance, AppliedIntervention, Digest, Identity, Kernel};
+use florn_kernel::{Advance, AppliedIntervention, Digest, Identity, Instant, Kernel};
 use florn_model::Manifest;
 use florn_platform::Platform;
 
@@ -324,19 +324,28 @@ impl<E: Engine> Run<E> {
     }
 
     /// Move to an earlier tick (RFC 001 rule 53; RFC 009 rule 7): restore the nearest kept
-    /// checkpoint at or before it, then execute forward to it. The interventions after it leave
-    /// the inputs and are said (`run.rewound`); a replay re-applies them at their instants.
+    /// checkpoint at or before it, then execute forward to it. What was applied at an instant of
+    /// a later tick leaves the inputs and is said (`run.rewound`); what was applied at or before
+    /// the tick stays (rule 8). A replay re-applies the record's at their instants.
     pub fn go_back(&mut self, to: u64) -> Result<(), HostError> {
+        self.rewind(to)?;
+        if self.kernel.now().tick < to {
+            self.advance(Advance::ToTick(to));
+        }
+        Ok(())
+    }
+
+    /// The first half of [`go_back`](Self::go_back): the restore for a move to `to`, without
+    /// executing forward (a paced front end does that). The interventions applied at an instant
+    /// `(t, microstep)` with `t <= to` are inputs from here on, those the checkpoint does not
+    /// hold placed again; those with `t > to` are undone.
+    pub fn rewind(&mut self, to: u64) -> Result<(), HostError> {
         let index = self
             .kept
             .iter()
             .rposition(|k| k.instant.tick <= to)
             .ok_or(HostError::Malformed("no checkpoint at or before the tick"))?;
-        self.restore_kept(index)?;
-        if self.kernel.now().tick < to {
-            self.advance(Advance::ToTick(to));
-        }
-        Ok(())
+        self.restore_to(index, Some(to))
     }
 
     /// The records of a window (RFC 001 rule 55; RFC 009 rule 9): from the kept records when
@@ -448,16 +457,22 @@ impl<E: Engine> Run<E> {
     /// A restore for detail by replay (rule 9): the undone interventions are re-applied at their
     /// instants whatever the run, nothing is said, and the kept set is untouched.
     fn restore_quietly(&mut self, checkpoint: &Checkpoint) -> Result<(), HostError> {
-        self.restore_with(checkpoint, true)
+        self.restore_with(checkpoint, true, None)
     }
 
     /// Restore a kept checkpoint in this run (RFC 009 rules 5 and 7).
     pub fn restore_kept(&mut self, index: usize) -> Result<(), HostError> {
+        self.restore_to(index, None)
+    }
+
+    /// Restore a kept checkpoint, on the way to the tick `to` when it is a move there, else to
+    /// stay at the checkpoint's own instant.
+    fn restore_to(&mut self, index: usize, to: Option<u64>) -> Result<(), HostError> {
         if index >= self.kept.len() {
             return Err(HostError::Malformed("no such checkpoint"));
         }
         let k = self.kept.remove(index);
-        let result = self.restore_in_place(&k.checkpoint);
+        let result = self.restore_with(&k.checkpoint, false, to);
         if result.is_err() {
             // A refused restore leaves the run as it was, the kept set with it.
             self.kept.insert(index, k);
@@ -475,14 +490,19 @@ impl<E: Engine> Run<E> {
     /// and everything after the checkpoint's instant discarded, and the interventions applied
     /// after it leave the inputs (rule 8; a replay re-applies them at their instants).
     pub fn restore_in_place(&mut self, checkpoint: &Checkpoint) -> Result<(), HostError> {
-        self.restore_with(checkpoint, false)
+        self.restore_with(checkpoint, false, None)
     }
 
     /// An in-place restore. **A refused restore leaves the run as it was** (RFC 009 rule 7 and the
     /// refusal of a corrupt or mismatched checkpoint; RFC 015 rule 20): what can be checked is
     /// checked before anything is replaced; what can only be found by applying (a domain's state,
     /// an actor's) is applied with what is needed to put it back kept, and put back on any error.
-    fn restore_with(&mut self, checkpoint: &Checkpoint, detail: bool) -> Result<(), HostError> {
+    fn restore_with(
+        &mut self,
+        checkpoint: &Checkpoint,
+        detail: bool,
+        to: Option<u64>,
+    ) -> Result<(), HostError> {
         self.check_identity(&checkpoint.identity)?;
         let scenario_actors = self.actors.len() + self.builtins.len();
         if checkpoint.actors.len() > scenario_actors
@@ -508,7 +528,7 @@ impl<E: Engine> Run<E> {
                 return Err(e);
             }
         };
-        self.restore_finished(checkpoint, detail, applied)
+        self.restore_finished(checkpoint, detail, to, applied)
     }
 
     /// What an actor's state must fit before it is written (RFC 006 section 7): a checkpoint's
@@ -635,18 +655,20 @@ impl<E: Engine> Run<E> {
         })
     }
 
-    /// What is done once the state is restored and cannot be refused: the interventions after the
-    /// checkpoint's instant, the notice, and the run's own bookkeeping.
+    /// What is done once the state is restored and cannot be refused: what stays and what is
+    /// undone of the interventions applied since, the notice, and the run's own bookkeeping.
     fn restore_finished(
         &mut self,
         checkpoint: &Checkpoint,
         detail: bool,
+        to: Option<u64>,
         applied: Applied,
     ) -> Result<(), HostError> {
         let Applied {
             undone,
             replay_pending,
         } = applied;
+        let mut again_applied = Vec::new();
         if self.replay_against.is_some() || detail {
             // A replay, or detail by replay: what was undone is still to come at its instant
             // (RFC 001 rule 36).
@@ -654,17 +676,21 @@ impl<E: Engine> Run<E> {
             again.extend(replay_pending);
             self.kernel.set_replay(again);
         } else {
-            // An intervention the checkpoint holds as scheduled for an instant after its own
-            // (requested before, applied after) is undone with the rest (rule 8).
-            let mut undone = undone;
-            undone.extend(
-                self.kernel
-                    .unschedule_interventions_after(checkpoint.kernel.now),
-            );
+            // Rule 8: what was applied after the instant moved to leaves the inputs, and only
+            // that. For a move to a tick, every instant of that tick or before stays; for a
+            // restore to the checkpoint itself, its own instant is the bound. What stays and the
+            // checkpoint does not hold is applied again below.
+            let bound = to.map_or(checkpoint.kernel.now, |t| Instant::new(t, u32::MAX));
+            let (stays, mut undone): (Vec<_>, Vec<_>) =
+                undone.into_iter().partition(|i| i.instant <= bound);
+            again_applied = stays;
+            // One the checkpoint holds as scheduled (requested before it) for an instant after
+            // the bound is undone with the rest.
+            undone.extend(self.kernel.unschedule_interventions_after(bound));
             // Said at every move back (rule 8: how many were undone, none included), so that a
             // front end knows the run went back rather than began again.
             let n = Notification::new("run.rewound", Severity::Info, Scope::run(), Ends::Nothing)
-                .with("to", Value::Tick(checkpoint.kernel.now.tick))
+                .with("to", Value::Tick(to.unwrap_or(checkpoint.kernel.now.tick)))
                 .with("undone", Value::Count(undone.len() as u64))
                 .at(at(self.kernel.now()));
             self.notify(n);
@@ -675,6 +701,8 @@ impl<E: Engine> Run<E> {
         if checkpoint.kernel.handled == 0 && checkpoint.kernel.trace.records == 0 {
             self.init_and_start()?;
         }
+        // After the start, as they were: a request is applied once the run has begun.
+        self.kernel.apply_again(again_applied);
         self.telemetry.clear();
         if let Some(a) = &mut self.activity {
             a.clear();
