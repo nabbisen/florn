@@ -56,5 +56,6 @@ Entry point: [`README.md`](./README.md). One unit per change, in this order; a u
 | PR-61a | Accepted 2026-12-03 | `6ca2d5c` | One refusal in either form at load; the encoding pinned; a request's reference, so a refused or undone request is never kept; names in kept changes; kinds in the list. PR-62's first commit: the move-back question names every undone intervention; "Re-apply" keeps each field's type |
 | PR-62 | Accepted 2026-12-04 | `edf6c22`, `c9128f7` | Series declared per domain, integer series exact or marked "≈"; the move-back question names every undone intervention. PR-71 composes every drawing domain's declarations |
 | PR-62a | Accepted 2026-12-04 | `bd2e14a`, `5a43945`, `02ffbf8`, `68db6d9` | A move back keeps what was applied at or before `T`; interventions numbered by instant, then request (RFC 001 rule 35), so a record replays whatever order they were asked in; kept checkpoints forget what a move undid; 0.4.x checkpoints restore in that order. Defects of 0.1.0 to 0.4.1 |
-| PR-62b | Next | — | — |
-| PR-63 to PR-75 | Not started | — | — |
+| PR-62b | Accepted 2026-12-04 | `008eb0b` | A trace window keeps the requests waiting and the count towards the next automatic checkpoint (RFC 009 rules 8, 9). A defect of 0.3.0 to 0.4.1. PR-63's first commit: a branch with a request waiting tested; a failed restore of the present ends the run with `host-fault`; the kit prints the page's errors when a run is missing |
+| PR-63 | Next | — | — |
+| PR-64 to PR-75 | Not started | — | — |
