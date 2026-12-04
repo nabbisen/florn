@@ -41,6 +41,8 @@ fn bound_of(checkpoint: &Checkpoint, to: Option<u64>) -> Instant {
 struct Applied {
     undone: Vec<AppliedIntervention>,
     replay_pending: Vec<AppliedIntervention>,
+    /// Requests taken and not yet applied, which the restore dropped.
+    requests: usize,
 }
 
 impl<E: Engine> Run<E> {
@@ -642,6 +644,7 @@ impl<E: Engine> Run<E> {
             .cloned()
             .collect();
         let replay_pending = self.kernel.replay_pending().to_vec();
+        let requests = self.kernel.requests_waiting();
         let watched = self.kernel.trace.watched().to_vec();
         // The kept records before the checkpoint's instant stay; the kept list may begin after
         // the start (DATA-008: the records since the last checkpoint), so its offset counts.
@@ -680,6 +683,7 @@ impl<E: Engine> Run<E> {
         Ok(Applied {
             undone,
             replay_pending,
+            requests,
         })
     }
 
@@ -695,6 +699,7 @@ impl<E: Engine> Run<E> {
         let Applied {
             undone,
             replay_pending,
+            requests,
         } = applied;
         let mut again_applied = Vec::new();
         if self.replay_against.is_some() || detail {
@@ -714,10 +719,11 @@ impl<E: Engine> Run<E> {
             // the bound is undone with the rest.
             undone.extend(self.kernel.unschedule_interventions_after(bound));
             // Said at every move back (rule 8: how many were undone, none included), so that a
-            // front end knows the run went back rather than began again.
+            // front end knows the run went back rather than began again. A request not yet
+            // applied goes too, and the question before the move named it (rule 19).
             let n = Notification::new("run.rewound", Severity::Info, Scope::run(), Ends::Nothing)
                 .with("to", Value::Tick(to.unwrap_or(checkpoint.kernel.now.tick)))
-                .with("undone", Value::Count(undone.len() as u64))
+                .with("undone", Value::Count((undone.len() + requests) as u64))
                 .at(at(self.kernel.now()));
             self.notify(n);
         }

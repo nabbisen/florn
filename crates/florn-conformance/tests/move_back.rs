@@ -8,7 +8,7 @@ use florn_conformance::host;
 use florn_conformance::scenario::Scenario;
 use florn_conformance::shipped;
 use florn_control::display::Record;
-use florn_control::{Envelope, Pacing, RunState, Unit};
+use florn_control::{Envelope, Message, Pacing, RunState, Unit, Value};
 use florn_host::{Controller, Options};
 use florn_platform::FixedPlatform;
 use florn_ui_model::{Selection, ViewModel, inspector::Inspector, timeline};
@@ -233,4 +233,32 @@ fn a_scheduled_change_stays_listed_and_a_series_is_not_taken_twice_after_a_move_
     }
     pump(&mut c, &mut vm);
     assert_eq!(samples(&vm), first);
+}
+
+#[test]
+fn the_questions_list_and_the_notices_count_agree_with_a_request_not_yet_applied() {
+    let (mut c, mut vm) = cut_at_500();
+    step_to(&mut c, &mut vm, 2_500);
+    // Taken and not applied: the run is paused.
+    vm.set_link(1001, true);
+    pump(&mut c, &mut vm);
+    assert!(!vm.goto(1_500), "asked first");
+    let named = vm.go_back.as_ref().expect("the question").undone.len();
+    vm.confirm_go_back();
+    let mut counted = None;
+    for m in vm.take_outbox() {
+        let replies = c.handle(Envelope::new(m));
+        for reply in &replies {
+            if let Message::Notification(n) = reply
+                && n.code == "run.rewound"
+            {
+                counted = n.params.iter().find(|(k, _)| k == "undone").cloned();
+            }
+        }
+        deliver(&mut c, &mut vm, replies);
+    }
+    pump(&mut c, &mut vm);
+    assert_eq!(named, 1);
+    assert_eq!(counted, Some(("undone".into(), Value::Count(named as u64))));
+    assert_eq!(vm.undone.len(), named);
 }

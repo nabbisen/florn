@@ -196,9 +196,11 @@ pub struct KernelSnapshot {
 }
 
 impl KernelSnapshot {
-    /// Forget the interventions at an instant after `instant`: a state kept from before a move
-    /// back undid them must not bring them with it (RFC 009 rule 8). They are the last in the
-    /// order of RFC 001 rule 35, so none that stays changes its number. How many went.
+    /// Forget the interventions at an instant after `instant`, which a move back has undone
+    /// (RFC 009 rule 8). **A kept checkpoint's pending interventions are always the run's
+    /// inputs after its instant**: a Host that keeps states calls this on each at every move,
+    /// so that none brings back what was undone. Those that go are the last in the order of
+    /// RFC 001 rule 35, so none that stays changes its number. How many went.
     pub fn forget_interventions_after(&mut self, instant: Instant) -> usize {
         self.queue.retain(|e| {
             !(matches!(e.kind, EventKind::Intervention { .. }) && e.key.instant() > instant)
@@ -208,6 +210,27 @@ impl KernelSnapshot {
         let gone = held - self.applied_interventions.len();
         self.intervention_seq = self.intervention_seq.saturating_sub(gone as u64);
         gone
+    }
+
+    /// The interventions in the order and with the numbers of RFC 001 rule 35. A state that
+    /// 0.4.x exported holds them, and numbers them, in the order requested: the instants decide,
+    /// and at one instant the order held, which was that of the requests. The pending ones are
+    /// the last of the order. One already handled keeps the number its record has.
+    fn order_interventions(&mut self) {
+        self.applied_interventions.sort_by_key(|i| i.instant);
+        let mut pending: Vec<&mut Event> = self
+            .queue
+            .iter_mut()
+            .filter(|e| matches!(e.kind, EventKind::Intervention { .. }))
+            .collect();
+        pending.sort_by_key(|e| (e.key.instant(), e.key.seq));
+        let handled = self
+            .applied_interventions
+            .len()
+            .saturating_sub(pending.len());
+        for (n, e) in pending.into_iter().enumerate() {
+            e.key.seq = (handled + n) as u64 + 1;
+        }
     }
 }
 
@@ -405,6 +428,11 @@ impl Kernel {
         self.pending_interventions.push((at, content));
     }
 
+    /// How many requests are taken and not yet applied. A restore drops them.
+    pub fn requests_waiting(&self) -> usize {
+        self.pending_interventions.len()
+    }
+
     /// Replay: the interventions to apply at their recorded instants (rule 36), in the order of
     /// rule 35; those at one instant keep the order given.
     pub fn set_replay(&mut self, interventions: Vec<AppliedIntervention>) {
@@ -423,6 +451,13 @@ impl Kernel {
                 Some(t) if t > self.now.tick => Instant::new(t, 0),
                 _ => Instant::new(self.now.tick, self.now.microstep + 1),
             };
+            // A replay's recorded interventions are inputs from its start, so they were
+            // requested before this one: those at its instant or before take their places
+            // first (rule 35).
+            while self.replay.first().is_some_and(|r| r.instant <= instant) {
+                let r = self.replay.remove(0);
+                self.apply_intervention_at(r.instant, r.content);
+            }
             self.apply_intervention_at(instant, content);
         }
         // Replayed interventions whose instant has come (rule 36).
@@ -832,7 +867,8 @@ impl Kernel {
     }
 
     /// A kernel continuing from a snapshot under the same configuration (RFC 001 rule 52).
-    pub fn restore(config: Config, s: KernelSnapshot) -> Self {
+    pub fn restore(config: Config, mut s: KernelSnapshot) -> Self {
+        s.order_interventions();
         let mut k = Self::new(config);
         k.queue = s.queue.into_iter().map(Reverse).collect();
         k.actors = s.actors;

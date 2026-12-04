@@ -6,10 +6,11 @@ use florn_conformance::host::{self, options};
 use florn_conformance::scenario::Scenario;
 use florn_conformance::shipped;
 use florn_host::identity::RunToml;
-use florn_host::{Advance, Options, Run};
-use florn_kernel::Record;
+use florn_host::run::sha256_hex;
+use florn_host::{Advance, Checkpoint, Options, Run};
 use florn_kernel::trace::Comparison;
-use florn_model::canonical::Encoder;
+use florn_kernel::{EventKind, Record};
+use florn_model::canonical::{Encoder, hex};
 use florn_model::manifest::{DomainMap, DomainValue};
 use florn_platform::FixedPlatform;
 
@@ -67,7 +68,10 @@ fn numbers(r: &Host) -> Vec<(u64, u64)> {
 }
 
 fn replay(record: &RunToml) -> Comparison {
-    let s = scenario();
+    replay_over(&scenario(), record)
+}
+
+fn replay_over(s: &Scenario, record: &RunToml) -> Comparison {
     let mut r = Run::replay(
         host::engine(),
         host::admission(),
@@ -237,13 +241,25 @@ fn what_a_move_back_undid_does_not_come_back_from_a_checkpoint() {
 }
 
 /// A record 0.4.1 wrote, its two requests in the order of their instants: the records that
-/// replayed before the rule keep their numbers and their digests.
+/// replayed before the rule keep their numbers and their digests. It names its module by its
+/// bytes, so it is replayed over the committed ones, which 0.4.1 shipped: a guest built from
+/// source need not have the same bytes on another machine (RFC 002 rule 1).
 #[test]
 fn a_record_of_0_4_1_replays() {
     let record = RunToml::parse(include_str!("records/dv-triangle-0.4.1.toml")).expect("0.4.1's");
     assert_eq!(record.environment.florn_version, "0.4.1");
     assert_eq!(record.inputs.interventions.len(), 2);
-    let c = replay(&record);
+    let s = scenario().shipped();
+    let modules = s.modules();
+    for m in &record.inputs.modules {
+        assert_eq!(
+            sha256_hex(&modules[&m.name]),
+            hex(&m.source_sha256),
+            "scenarios/modules/{}.wasm is not the module the record was made with",
+            m.name
+        );
+    }
+    let c = replay_over(&s, &record);
     assert!(matches!(c, Comparison::Matched { .. }), "{c:?}");
 }
 
@@ -277,4 +293,77 @@ fn nor_from_an_older_checkpoint_once_the_budget_has_dropped_the_one_restored() {
     assert_eq!(ticks(&r), [] as [u64; 0]);
     r.run_to_end();
     assert_eq!(r.chain_hex(), plain.chain_hex());
+}
+
+/// A replay's recorded interventions are its inputs from the start, so they were requested
+/// before any asked of the replay: a new one at a recorded one's instant goes after it.
+#[test]
+fn a_request_during_a_replay_goes_after_the_recorded_one_at_its_instant() {
+    let mut r = start_at(100);
+    link(&mut r, Some(1_500), true);
+    r.run_to_end();
+    let record = r.run_toml();
+    let s = scenario();
+    let mut again = Run::replay(
+        host::engine(),
+        host::admission(),
+        &mut FixedPlatform::default(),
+        &host::domains(),
+        s.manifest(),
+        &s.modules(),
+        &record,
+        kept(),
+    )
+    .unwrap();
+    again.advance(Advance::ToTick(300));
+    link(&mut again, Some(1_500), false);
+    again.run_to_end();
+    let applied = again.kernel().applied_interventions();
+    assert_eq!(ticks(&again), [1_500, 1_500]);
+    assert_eq!(
+        applied[0], record.inputs.interventions[0],
+        "the record's first"
+    );
+    assert_ne!(applied[1].content, applied[0].content);
+    matches(&again.run_toml());
+}
+
+/// What 0.4.x could export: pending interventions held, and numbered, in the order requested.
+/// Here one is already handled, then one asked for tick 1,700, then two for tick 1,500.
+#[test]
+fn a_checkpoint_of_0_4_x_holding_a_later_request_first_restores_in_the_order_of_the_instants() {
+    let mut r = start_at(100);
+    link(&mut r, None, true);
+    link(&mut r, Some(1_700), true);
+    link(&mut r, Some(1_500), false);
+    link(&mut r, Some(1_500), true);
+    r.advance(Advance::ToTick(300));
+    let mut c = r.checkpoint().unwrap();
+    let in_order = c.kernel.applied_interventions.clone();
+    // As 0.4.x held and numbered them: by request.
+    c.kernel.applied_interventions[1..].rotate_right(1);
+    for e in &mut c.kernel.queue {
+        if matches!(e.kind, EventKind::Intervention { .. }) {
+            e.key.seq = if e.key.seq == 4 { 2 } else { e.key.seq + 1 };
+        }
+    }
+    let c = Checkpoint::decode_file(&c.encode(), u64::MAX).expect("the same format");
+    assert_eq!(c.kernel.applied_interventions[1].instant.tick, 1_700);
+    let s = scenario();
+    let mut restored = Run::from_checkpoint(
+        host::engine(),
+        host::admission(),
+        &mut FixedPlatform::default(),
+        &host::domains(),
+        s.manifest(),
+        &s.modules(),
+        &c,
+        kept(),
+    )
+    .unwrap();
+    assert_eq!(restored.kernel().applied_interventions(), &in_order[..]);
+    restored.run_to_end();
+    // The records from the checkpoint on: the three that were pending.
+    assert_eq!(numbers(&restored), [(2, 1_500), (3, 1_500), (4, 1_700)]);
+    matches(&restored.run_toml());
 }

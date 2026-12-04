@@ -9,7 +9,7 @@ use florn_conformance::host::{self, options};
 use florn_conformance::scenario::Scenario;
 use florn_conformance::shipped;
 use florn_host::{Advance, Options};
-use florn_kernel::Record;
+use florn_kernel::{EventKind, Record};
 use florn_model::canonical::Encoder;
 use florn_model::manifest::{DomainMap, DomainValue};
 
@@ -61,14 +61,14 @@ fn back_to_every_stored_point_and_on_to_the_end_gives_the_recorded_digest() {
                 .collect()
         };
         for &t in ticks.iter().take(6) {
-            r.go_back(t).unwrap();
+            back(&mut r, t);
             assert!(r.kernel().now().tick <= t, "{}: at or before {t}", s.name);
             assert!(r.ended().is_none());
             r.run_to_end();
             assert_eq!(r.chain(), reference.chain(), "{}: back to {t}", s.name);
         }
         // Back to the very start.
-        r.go_back(0).unwrap();
+        back(&mut r, 0);
         assert_eq!(r.kernel().handled(), 0);
         r.run_to_end();
         assert_eq!(r.chain(), reference.chain(), "{}: from the start", s.name);
@@ -90,7 +90,7 @@ fn the_start_survives_any_budget() {
     assert!(r.kept().len() >= 9);
     assert_eq!(r.kept()[0].handled, 0, "the start");
     let chain = r.chain();
-    r.go_back(0).unwrap();
+    back(&mut r, 0);
     r.run_to_end();
     assert_eq!(r.chain(), chain);
 }
@@ -121,7 +121,7 @@ fn an_intervention_after_the_instant_is_undone_and_re_applied_by_going_back() {
     r.intervene_map(Some(1_500), 1001, &cut(false)).unwrap();
     r.advance(Advance::ToTick(2_200));
     // Back to 1,000: between two checkpoints, forward from the earlier one; the cut is undone.
-    r.go_back(1_000).unwrap();
+    back(&mut r, 1_000);
     // The kernel's clock stands at the last event handled; the tick reached is 1,000.
     assert!(r.kernel().now().tick <= 1_000 && r.reached() >= 1_000);
     assert!(r.kernel().applied_interventions().is_empty());
@@ -133,7 +133,7 @@ fn an_intervention_after_the_instant_is_undone_and_re_applied_by_going_back() {
     );
     r.run_to_end();
     assert_eq!(r.chain(), plain.chain(), "undone");
-    r.go_back(1_500).unwrap();
+    back(&mut r, 1_500);
     r.intervene_map(Some(1_500), 1001, &cut(false)).unwrap();
     r.run_to_end();
     assert_eq!(r.chain(), cut_run.chain(), "re-applied");
@@ -239,6 +239,47 @@ fn at_500(act: impl FnOnce(&mut Run)) -> Run {
     r
 }
 
+/// What holds after every move (RFC 009 rule 8): a kept checkpoint's interventions, the pending
+/// ones among them, are all inputs of the run, a pending one at an instant after the
+/// checkpoint's own. A checkpoint holding one that is not would bring it back.
+fn kept_hold_only_inputs(r: &Run) {
+    let mut inputs = r.kernel().applied_interventions().to_vec();
+    inputs.extend_from_slice(r.kernel().replay_pending());
+    for k in r.kept() {
+        let held = &k.checkpoint().kernel;
+        let mut left = inputs.clone();
+        for i in &held.applied_interventions {
+            let n = left.iter().position(|x| x == i);
+            let n = n.unwrap_or_else(|| panic!("kept at {:?}: {i:?} is no input", held.now));
+            left.remove(n);
+        }
+        for e in &held.queue {
+            if let EventKind::Intervention { payload } = &e.kind {
+                let instant = e.key.instant();
+                assert!(instant > held.now, "{instant:?} kept at {:?}", held.now);
+                assert!(
+                    held.applied_interventions
+                        .iter()
+                        .any(|i| i.instant == instant && &i.content == payload),
+                    "pending and not listed: {instant:?}"
+                );
+            }
+        }
+    }
+}
+
+/// A move to `to`, and what holds after it.
+fn back(r: &mut Run, to: u64) {
+    r.go_back(to).unwrap();
+    kept_hold_only_inputs(r);
+}
+
+/// The restore of a move to `to` alone, and what holds after it.
+fn restore_for(r: &mut Run, to: u64) {
+    r.rewind(to).unwrap();
+    kept_hold_only_inputs(r);
+}
+
 fn link(r: &mut Run, at: Option<u64>, enabled: bool) {
     r.intervene_map(at, 1001, &cut(enabled)).unwrap();
 }
@@ -290,7 +331,7 @@ fn a_move_back_keeps_what_was_applied_before_its_tick() {
     let (never, _) = chains();
     let mut r = at_500(|r| link(r, None, false));
     r.advance(Advance::ToTick(2_200));
-    r.go_back(1_500).unwrap();
+    back(&mut r, 1_500);
     assert_eq!(ticks(&r).len(), 1);
     assert_eq!(rewound(&r), (1_500, 0), "the tick asked for; none undone");
     r.run_to_end();
@@ -302,7 +343,7 @@ fn the_restore_alone_keeps_it_too_when_the_way_forward_is_paced() {
     let (never, _) = chains();
     let mut r = at_500(|r| link(r, None, false));
     r.advance(Advance::ToTick(2_200));
-    r.rewind(1_500).unwrap();
+    restore_for(&mut r, 1_500);
     assert_eq!(r.kernel().handled(), 0, "only the start is kept");
     assert_eq!(ticks(&r).len(), 1, "an input from the restore on");
     assert_eq!(rewound(&r), (1_500, 0));
@@ -322,7 +363,7 @@ fn an_intervention_at_the_moves_own_tick_stays_and_one_after_it_is_undone() {
     let moved = |to: u64| {
         let mut r = at_500(|r| link(r, Some(1_500), false));
         r.advance(Advance::ToTick(2_200));
-        r.go_back(to).unwrap();
+        back(&mut r, to);
         let said = rewound(&r);
         let kept = ticks(&r).len();
         r.run_to_end();
@@ -344,9 +385,9 @@ fn an_intervention_applied_at_once_inside_a_tick_belongs_to_that_tick() {
     assert_eq!(instant.tick, t);
     assert!(instant.microstep > 0, "{instant:?}");
     r.advance(Advance::ToTick(2_200));
-    r.go_back(t).unwrap();
+    back(&mut r, t);
     assert_eq!((ticks(&r), rewound(&r)), (vec![t], (t, 0)));
-    r.go_back(t - 1).unwrap();
+    back(&mut r, t - 1);
     assert_eq!((ticks(&r), rewound(&r)), (vec![], (t - 1, 1)));
 }
 
@@ -357,7 +398,7 @@ fn what_was_applied_before_stays_and_what_was_applied_after_goes() {
     r.advance(Advance::ToTick(2_000));
     link(&mut r, None, true);
     r.advance(Advance::ToTick(2_200));
-    r.go_back(1_500).unwrap();
+    back(&mut r, 1_500);
     assert_eq!((ticks(&r).len(), rewound(&r)), (1, (1_500, 1)));
     r.run_to_end();
     assert_eq!(r.chain_hex(), never);
@@ -375,7 +416,7 @@ fn interventions_kept_come_back_in_the_order_of_their_instants() {
     never.run_to_end();
     let mut r = at_500(twice);
     r.advance(Advance::ToTick(2_200));
-    r.go_back(1_500).unwrap();
+    back(&mut r, 1_500);
     assert_eq!(ticks(&r).len(), 2);
     assert!(
         ticks(&r)[0] < 600 && ticks(&r)[1] == 1_400,
@@ -391,7 +432,7 @@ fn a_branch_from_the_tick_moved_to_has_what_was_applied_before_it() {
     let (never, _) = chains();
     let mut r = at_500(|r| link(r, None, false));
     r.advance(Advance::ToTick(2_200));
-    r.go_back(1_500).unwrap();
+    back(&mut r, 1_500);
     r.branch(&mut florn_platform::FixedPlatform::default())
         .unwrap();
     assert_eq!(ticks(&r).len(), 1);
@@ -406,17 +447,42 @@ fn a_checkpoint_taken_right_after_a_move_holds_what_it_kept() {
     let (never, _) = chains();
     let mut r = at_500(|r| link(r, None, false));
     r.advance(Advance::ToTick(2_200));
-    r.rewind(300).unwrap();
+    restore_for(&mut r, 300);
     assert_eq!(ticks(&r).len(), 0, "300 is before it");
     let mut r = at_500(|r| link(r, None, false));
     r.advance(Advance::ToTick(2_200));
-    r.rewind(1_500).unwrap();
+    restore_for(&mut r, 1_500);
     // Taken before the run has reached the intervention again: it holds it, and a later move
     // that starts from it passes it.
     assert!(r.request_checkpoint());
     r.advance(Advance::ToTick(2_200));
-    r.go_back(1_500).unwrap();
+    back(&mut r, 1_500);
     assert_eq!((ticks(&r).len(), rewound(&r)), (1, (1_500, 0)));
     r.run_to_end();
     assert_eq!(r.chain_hex(), never);
+}
+
+#[test]
+fn no_kept_checkpoint_holds_what_a_move_undid() {
+    // Two checkpoints taken while the later one is pending; the move restores the second.
+    let mut r = at_500(|r| link(r, Some(2_000), false));
+    for tick in [700, 900] {
+        r.advance(Advance::ToTick(tick));
+        assert!(r.request_checkpoint());
+    }
+    r.advance(Advance::ToTick(2_200));
+    back(&mut r, 1_500);
+    assert_eq!((ticks(&r).len(), rewound(&r)), (0, (1_500, 1)));
+    assert!(r.kept().len() >= 3, "the start and both");
+}
+
+/// The question before a move names a request taken and not yet applied (RFC 009 rule 19), so
+/// the notice of the move counts it.
+#[test]
+fn a_request_not_yet_applied_is_counted_among_the_undone() {
+    let mut r = at_500(|_| {});
+    r.advance(Advance::ToTick(2_200));
+    link(&mut r, None, false);
+    back(&mut r, 1_500);
+    assert_eq!((ticks(&r).len(), rewound(&r)), (0, (1_500, 1)));
 }

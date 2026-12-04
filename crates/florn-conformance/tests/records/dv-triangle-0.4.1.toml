@@ -34,7 +34,7 @@ height-global = "florn.stack"
 derivation = "blake3-derive-key"
 digest = "blake3"
 generator = "chacha8"
-scenario = "ce5607f91a19f8f2e3fb936fa0aaaeb54deb7a26ab4165623d28b350c0d4b41d"
+scenario = "dcbabae4cf1b1865e2d10f4a5ef48ead8e3b0570c3cde067e33c3e17e94a8436"
 seed = "1"
 
 [[inputs.interventions]]
@@ -48,9 +48,9 @@ microstep = 0
 tick = "1500"
 
 [[inputs.modules]]
-admitted = "9a97afaf1fb5a5d66bc9c7eb85268364ba49e7de7e1a0ff783dd6a936f706569"
+admitted = "e062c5f28fec28b8751ac65bf5d6f4e3fc3ce9ed59bd0bcd3bfbf4278187837d"
 name = "distance_vector"
-source = "e72efa77629c40c1d1cc186f572bcd8afb2e4d50214a582a3c6cbe2aa7e1db05"
+source = "b486f9907f09f003855e29353c8d60f13a43041c94aafd271114f939f2890325"
 
 [metadata]
 created-ms = "0"
