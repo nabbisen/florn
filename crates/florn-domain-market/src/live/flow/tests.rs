@@ -70,6 +70,24 @@ fn no_timer_is_set_at_or_after_the_end() {
     assert_eq!(draw.delay, None);
     assert_eq!(g.next, None);
     assert_eq!(g.drawn(), 7);
+    // At the end exactly: the timer would be at the end, where no event is handled.
+    let mut h = Flow::new(1, 4, 2, params(0, 5));
+    let at = h.start(1_000).expect("a gap");
+    let mut twin = h.clone();
+    let (mut m, mut n) = (100, 100);
+    let drawn = h.draw(&mut m, (1, 1_000), 10_000);
+    let gap = drawn.delay.expect("a timer");
+    assert_eq!(h.next, Some(at + gap));
+    assert_eq!(twin.draw(&mut n, (1, 1_000), at + gap).delay, None);
+    let mut before = Flow::new(1, 4, 2, params(0, 5));
+    before.start(1_000);
+    let mut o = 100;
+    assert!(
+        before
+            .draw(&mut o, (1, 1_000), at + gap + 1)
+            .delay
+            .is_some()
+    );
 }
 
 /// What the stream is: the domain's, owned by the flow's identity, with the purpose `flow`, at

@@ -307,6 +307,8 @@ fn every_message_that_travels_is_a_flight_and_the_notice_is_none() {
 fn a_flows_session_is_told_the_instrument_and_no_market_data() {
     let mut m = market(vec![agent("a", 5, "10:B,10000,5")]);
     m.flow = true;
+    // Its first timer is past the end of the run, so that it sends nothing (`market_flow`).
+    m.flow_config = "mean-gap = \"5000ns\"\n".to_string();
     let run = m.run();
     assert_eq!(venue_sent(&run, 1), [(0, welcome())]);
     assert!(told(&run, 2).contains(&(21, data(Some((10_000, 5)), None, None, false))));

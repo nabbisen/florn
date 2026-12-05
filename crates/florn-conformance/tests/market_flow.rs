@@ -384,3 +384,26 @@ fn the_flow_says_what_it_holds_and_what_it_did_not_send() {
     };
     assert_eq!(twin.chain_hex(), run.chain_hex());
 }
+
+/// Orders in flight count against the position limit: a flow that sends every tick over a latency
+/// of five, on a limit of six lots, would have the venue refuse what it sent before the first
+/// arrived, were they not counted.
+#[test]
+fn orders_in_flight_count_against_the_position_limit() {
+    let p = Params {
+        mean_gap: 1,
+        max_offset: 5,
+        max_size: 3,
+        market_per_thousand: 0,
+        max_walk: 0,
+    };
+    let mut m = flow_market(p, 60);
+    m.flow_attrs = "max-position = 6\nmax-in-flight = 8\nmax-resting = 50\n".into();
+    let run = m.run();
+    assert_eq!(rejections(&run, 0), []);
+    let unsent: usize = field(&run, 2, "not-sent").parse().expect("a count");
+    assert!(unsent > 10, "{unsent} orders not sent");
+    assert_eq!(field(&run, 2, "last-reason"), "position-limit");
+    let orders = sent(&run, 2).len();
+    assert_eq!(orders + unsent, alone(1, 2, p, 60).len());
+}

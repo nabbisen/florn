@@ -11,6 +11,9 @@ use market_kit::*;
 fn quiet(flow: bool) -> Market {
     let mut m = market(vec![agent("a", 5, "")]);
     m.flow = flow;
+    // A flow whose first timer is past the end of the run: these cases are about the price, not
+    // about what a flow does with it (`market_flow`).
+    m.flow_config = "mean-gap = \"5000ns\"\n".to_string();
     m
 }
 

@@ -247,3 +247,29 @@ fn a_state_with_one_byte_changed_is_refused_or_exports_again() {
     assert!(refused > 0, "a state with a byte past its end is refused");
     assert!(accepted > 0, "a state with a changed price is a state");
 }
+
+/// A move back restores the market in place: a run that went on past a checkpoint, restored to
+/// it, goes to the digest of the run that never left.
+#[test]
+fn a_run_restored_in_place_goes_on_to_the_same_digest() {
+    let m = busy();
+    let whole = m.run();
+    let mut run = m.start_with(options());
+    run.advance(Advance::ToTick(60));
+    assert!(
+        run.request_checkpoint() || {
+            run.advance(Advance::OneInstant);
+            !run.kept().is_empty()
+        }
+    );
+    let c = run.kept().last().unwrap().checkpoint().clone();
+    run.advance(Advance::ToTick(120));
+    assert_ne!(
+        run.chain_hex(),
+        host::Host::chain_hex(&m.start()),
+        "it has moved"
+    );
+    run.restore_in_place(&c).expect("restores");
+    run.run_to_end();
+    assert_eq!(run.chain_hex(), whole.chain_hex());
+}
