@@ -381,6 +381,94 @@ pub const TABLE: &[(&str, &str)] = &[
         "At {tick} the error test failed at the smallest step, {step} ticks.",
     ),
     (
+        "market.instrument-count",
+        "The market's table has {found} instruments; this release trades exactly {maximum}.",
+    ),
+    (
+        "market.key-unknown",
+        "The market's table sets {key}, which the market domain does not know; it knows {expected}.",
+    ),
+    (
+        "market.key-type",
+        "The market's key {key} must be {expected}.",
+    ),
+    (
+        "market.key-missing",
+        "The market's table needs {key}, {expected}.",
+    ),
+    (
+        "market.key-range",
+        "The market's key {key} is {found}, outside {minimum} to {maximum}.",
+    ),
+    (
+        "market.currency",
+        "{symbol} is already a unit of the core or of a domain of the scenario, so it cannot name a currency; choose another symbol, such as CR.",
+    ),
+    (
+        "market.price-bounds",
+        "{field} is {value}, outside {minimum} to {maximum}; a price is at most 16,777,215 price steps, so that every price is drawn exactly.",
+    ),
+    (
+        "market.attr-range",
+        "Connection {connection} sets {key} to {found}, outside {minimum} to {maximum}.",
+    ),
+    (
+        "market.sum-maximum",
+        "Over all the market's sessions, {key} comes to {found}; at most {maximum} is allowed.",
+    ),
+    (
+        "market.venue-count",
+        "The scenario has {found} actors of market/venue; it needs exactly one.",
+    ),
+    (
+        "market.session-ports",
+        "The session {connection} cannot take the port {port} ({type}) as it is: a session has two ports, one of the venue and one of an agent or a flow.",
+    ),
+    (
+        "market.port-type",
+        "The session {connection} joins the port {port} of type {type}; a session joins ports of type market/session.",
+    ),
+    (
+        "market.session-unconnected",
+        "The port {port} of {actor} is on no session.",
+    ),
+    (
+        "market.attr-unknown",
+        "Connection {connection} sets {key}, which the market domain does not know; it knows {expected}.",
+    ),
+    (
+        "market.attr-type",
+        "Connection {connection} sets {key}, which must be {expected}.",
+    ),
+    (
+        "market.attr-missing",
+        "Connection {connection} needs {key}, {expected}.",
+    ),
+    (
+        "market.param-unknown",
+        "Actor {actor} sets {key}, which its kind does not take; it takes {expected}.",
+    ),
+    (
+        "market.param-type",
+        "Actor {actor} sets {key}, which must be {expected}.",
+    ),
+    (
+        "market.param-missing",
+        "Actor {actor} needs the parameter {key}, {expected}.",
+    ),
+    (
+        "market.param-range",
+        "Actor {actor} sets {key} to {found}, outside {minimum} to {maximum}.",
+    ),
+    (
+        "market.model-price-missing",
+        "The scenario has a flow and its instrument no model-price: give the price the flows' model starts from.",
+    ),
+    (
+        "market.tie-by-identity",
+        "Messages that reach the venue at one instant are handled in the order of the actors' identities (tie = \"by-identity\"), so the lower identity wins every race; tie = \"by-seed\" shares them by the seed.",
+    ),
+    (
         "control.version",
         "The front end speaks interface version {front-end}; this Host speaks {host}.",
     ),

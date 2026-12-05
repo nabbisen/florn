@@ -818,6 +818,7 @@ dependencies = [
  "florn-admission",
  "florn-control",
  "florn-domain-circuit",
+ "florn-domain-market",
  "florn-domain-network",
  "florn-engine",
  "florn-engine-wasmtime",
@@ -857,6 +858,17 @@ dependencies = [
  "florn-model",
  "libm",
  "toml",
+]
+
+[[package]]
+name = "florn-domain-market"
+version = "0.4.1"
+dependencies = [
+ "florn-abi",
+ "florn-control",
+ "florn-host",
+ "florn-kernel",
+ "florn-model",
 ]
 
 [[package]]

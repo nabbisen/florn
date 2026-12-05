@@ -25,12 +25,30 @@ pub fn kit_limits() -> ClassLimits {
     }
 }
 
+/// The market domain, told the units the other domains register: no currency is one of them
+/// (RFC 015 rule 5).
+fn market() -> florn_domain_market::MarketDomain {
+    use florn_host::domain::Domain;
+    florn_domain_market::MarketDomain::new(vec![
+        (
+            florn_domain_network::NAME,
+            florn_domain_network::NetworkDomain::new().units(),
+        ),
+        (
+            florn_domain_circuit::NAME,
+            florn_domain_circuit::CircuitDomain::default().units(),
+        ),
+    ])
+}
+
 /// The Host's domains as the shells compose them: the core, the network domain (RFC 008) and the
-/// circuit domain (RFC 012) with the native Host's maxima (RFC 013 rule 18).
+/// circuit domain (RFC 012) with the native Host's maxima (RFC 013 rule 18); and the market
+/// domain (RFC 015), which the kit composes and no shell does yet.
 pub fn domains() -> Domains {
     Domains::core()
         .with(florn_domain_network::NetworkDomain::new)
         .with(|| florn_domain_circuit::CircuitDomain::new(florn_domain_circuit::Limits::native()))
+        .with(market)
         .with_composed(
             florn_domain_circuit::CPS_WORLD,
             &[

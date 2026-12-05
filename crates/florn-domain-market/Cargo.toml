@@ -1,0 +1,17 @@
+[package]
+name = "florn-domain-market"
+description = "The market domain of RFC 015 and RFC 016: sessions, one instrument with integer prices and money, the venue and the flow built-ins, and their validation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = true
+
+[dependencies]
+florn-host = { workspace = true }
+florn-kernel = { workspace = true }
+florn-model = { workspace = true }
+florn-control = { workspace = true }
+florn-abi = { workspace = true }

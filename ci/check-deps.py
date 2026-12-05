@@ -54,11 +54,12 @@ ALLOWED = {
     "florn-cli": {"florn-control", "florn-host", "florn-engine-wasmtime", "florn-platform-native", "florn-model", "florn-domain-network", "florn-domain-circuit"},
     "florn-domain-network": {"florn-host", "florn-kernel", "florn-model", "florn-control", "florn-abi", "florn-admission"},
     "florn-domain-circuit": {"florn-host", "florn-kernel", "florn-model", "florn-control", "florn-abi", "florn-admission"},
+    "florn-domain-market": {"florn-host", "florn-kernel", "florn-model", "florn-control", "florn-abi"},
     "florn-guest-network": {"florn-guest"},
     "florn-guest-circuit": {"florn-guest"},
     "florn-guest-device": {"florn-guest"},
     "florn-guest-cps": {"florn-guest"},
-    "florn-conformance": {"florn-host", "florn-domain-circuit", "florn-model", "florn-control", "florn-engine", "florn-engine-wasmtime", "florn-platform", "florn-platform-native", "florn-guest", "florn-kernel", "florn-admission", "florn-abi", "florn-test-guests", "florn-domain-network", "florn-guest-device"},
+    "florn-conformance": {"florn-host", "florn-domain-circuit", "florn-model", "florn-control", "florn-engine", "florn-engine-wasmtime", "florn-platform", "florn-platform-native", "florn-guest", "florn-kernel", "florn-admission", "florn-abi", "florn-test-guests", "florn-domain-network", "florn-domain-market", "florn-guest-device"},
     "florn-test-guests": {"florn-model", "florn-admission"},
     "florn-guest": set(),
     "florn-kernel": set(),
@@ -69,6 +70,8 @@ ALLOWED = {
 # not listed is limited by `cargo deny` alone; every external dependency is pinned exactly.
 EXTERNAL = {
     "florn-domain-circuit": {"libm"},
+    # Integers only: no external crate (RFC 015 rule 6).
+    "florn-domain-market": set(),
     # The device SDK: the bindings and the one implementation of exp and ln the solver uses.
     "florn-guest-device": {"libm", "wit-bindgen"},
 }

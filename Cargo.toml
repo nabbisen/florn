@@ -39,6 +39,7 @@ florn-guest-device = { path = "crates/florn-guest-device", version = "0.4.1" }
 florn-guest-cps = { path = "crates/florn-guest-cps", version = "0.4.1" }
 florn-domain-network = { path = "crates/florn-domain-network", version = "0.4.1" }
 florn-domain-circuit = { path = "crates/florn-domain-circuit", version = "0.4.1" }
+florn-domain-market = { path = "crates/florn-domain-market", version = "0.4.1" }
 florn-conformance = { path = "crates/florn-conformance", version = "0.4.1" }
 florn-cli = { path = "crates/florn-cli", version = "0.4.1" }
 florn-test-guests = { path = "crates/florn-test-guests" }
