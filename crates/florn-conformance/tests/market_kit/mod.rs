@@ -30,6 +30,10 @@ pub struct Agent {
     react: String,
     trap_init: bool,
     attrs: String,
+    /// The module: the scripted agent, or one of the ladder's.
+    module: &'static str,
+    /// The `[actors.config]` lines of a module of the ladder.
+    config: String,
 }
 
 pub fn agent(name: &str, latency: u64, script: &str) -> Agent {
@@ -40,6 +44,18 @@ pub fn agent(name: &str, latency: u64, script: &str) -> Agent {
         react: String::new(),
         trap_init: false,
         attrs: String::new(),
+        module: "script",
+        config: String::new(),
+    }
+}
+
+/// An agent of the ladder (RFC 015 rule 14), by its example's name, with its parameters as
+/// `key = value` lines.
+pub fn shipped(module: &'static str, name: &str, latency: u64, config: &str) -> Agent {
+    Agent {
+        module,
+        config: config.to_string(),
+        ..agent(name, latency, "")
     }
 }
 
@@ -154,12 +170,21 @@ impl Market {
         } else {
             ""
         };
-        // The script module is declared when there are agents to run it.
-        let script_module = if self.agents.is_empty() {
-            ""
-        } else {
-            "[modules.script]\nsha256 = \"@script@\"\ncontract = \"florn:market/agent@0.1.0\"\n\n"
-        };
+        // A module is declared when an agent runs it.
+        let mut modules: Vec<&'static str> = Vec::new();
+        for a in &self.agents {
+            if !modules.contains(&a.module) {
+                modules.push(a.module);
+            }
+        }
+        let script_module: String = modules
+            .iter()
+            .map(|m| {
+                format!(
+                    "[modules.{m}]\nsha256 = \"@{m}@\"\ncontract = \"florn:market/agent@0.1.0\"\n\n"
+                )
+            })
+            .collect();
         let mut text = format!(
             "florn = 1\nname = \"venue\"\ndomains = [\"core\", \"market\"]\n\n\
              [time]\ntick = \"1ns\"\nend = \"{}ns\"\n\n[order]\ntie = \"{}\"\n{}\n\
@@ -182,15 +207,21 @@ impl Market {
             ports.join(", "),
         );
         for (i, a) in self.agents.iter().enumerate() {
+            let config = if a.module == "script" {
+                format!(
+                    "script = \"{}\"\nreact = \"{}\"\ntrap-init = {}\n",
+                    a.script, a.react, a.trap_init
+                )
+            } else {
+                a.config.clone()
+            };
             text.push_str(&format!(
-                "\n[[actors]]\nid = {}\nname = \"{}\"\nkind = \"module\"\nmodule = \"script\"\n\
+                "\n[[actors]]\nid = {}\nname = \"{}\"\nkind = \"module\"\nmodule = \"{}\"\n\
                  ports = [{{ id = 0, name = \"venue\", type = \"market/session\" }}]\n\
-                 [actors.config]\nscript = \"{}\"\nreact = \"{}\"\ntrap-init = {}\n",
+                 [actors.config]\n{config}",
                 self.first + i as u32,
                 a.name,
-                a.script,
-                a.react,
-                a.trap_init,
+                a.module,
             ));
         }
         for (i, config) in flows.iter().enumerate() {
@@ -218,12 +249,12 @@ impl Market {
         }
         text.push_str(&self.changes);
         // The kit starts a run with the scenario's `seed`, not the text's root.
-        if self.agents.is_empty() {
-            return Scenario::raw("venue", self.end, text, &[]).seed(self.seed);
+        let mut scenario = Scenario::raw("venue", self.end, text, &modules).seed(self.seed);
+        for m in modules {
+            let file = if m == "script" { "market_script" } else { m };
+            scenario = scenario.module(m, guests::bytes(file));
         }
-        Scenario::raw("venue", self.end, text, &["script"])
-            .module("script", guests::bytes("market_script"))
-            .seed(self.seed)
+        scenario
     }
 
     pub fn start_with(&self, options: Options) -> host::Host {

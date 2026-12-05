@@ -4,7 +4,7 @@
 #![cfg(target_arch = "wasm32")]
 #![cfg_attr(target_arch = "wasm32", no_std)]
 
-use florn_guest_market::{ActorId, Agent, InstrumentInfo, MarketData, PortId};
+use florn_guest_market::{ActorId, Agent, InstrumentInfo, MarketData, Session};
 
 florn_guest_market::agent! {
     agent: Listener,
@@ -21,12 +21,12 @@ florn_guest_market::agent! {
 struct Listener;
 
 impl Agent for Listener {
-    fn init(_: ActorId, _: PortId, config: &[u8]) -> Self {
+    fn init(_: ActorId, config: &[u8]) -> Self {
         let _ = Config::decode(config).floor;
         Self
     }
 
-    fn on_instrument(&mut self, m: &InstrumentInfo) {
+    fn on_instrument(&mut self, _: &mut Session, m: &InstrumentInfo) {
         Told {
             min: m.min_price,
             max: m.max_price,
@@ -34,7 +34,7 @@ impl Agent for Listener {
         .report();
     }
 
-    fn on_market_data(&mut self, m: &MarketData) {
+    fn on_market_data(&mut self, _: &mut Session, m: &MarketData) {
         Seen {
             bid: m.bid.map_or(0, |l| l.price),
             halted: m.halted,
