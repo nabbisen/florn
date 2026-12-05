@@ -7,7 +7,7 @@ use florn_control::message::{
 };
 use florn_kernel::Identity;
 
-use crate::live::{Link, Live};
+use crate::live::{Flow, Link, Live};
 use crate::venue::Depth;
 use crate::wire::Side;
 
@@ -249,7 +249,66 @@ fn world(live: &Live) -> Vec<InspectField> {
     out
 }
 
+/// A flow (rule 14): its parameters, its orders, the orders it did not send with the reason of
+/// the last, and the model price it reads. That the model is not a real market is said by the
+/// catalogue's words for these fields (RFC 017 rule 9).
+fn flow(live: &Live, flow: &Flow) -> Vec<InspectField> {
+    let p = flow.params;
+    let mut out = vec![
+        text("kind", "flow"),
+        amount("mean-gap", ticks(p.mean_gap)),
+        amount("max-offset", count(p.max_offset.into())),
+        amount("max-size", count(p.max_size.into())),
+        amount(
+            "market-orders-per-thousand",
+            count(p.market_orders_per_thousand.into()),
+        ),
+        amount("max-walk", count(p.max_walk.into())),
+    ];
+    if let Some(price) = live.model_price {
+        out.push(amount("model-price", money(live, price)));
+    }
+    out.push(amount("not-sent", count(flow.not_sent)));
+    out.push(text("last-reason", flow.reason.map_or("", |r| r.name())));
+    let arrived = live
+        .venue
+        .account(flow.session)
+        .map_or(0, |a| a.last_client_id());
+    let rows = flow
+        .held
+        .iter()
+        .map(|h| {
+            let state = if h.cancelling {
+                "cancel-sent"
+            } else if h.client_id > arrived {
+                "in-flight"
+            } else {
+                "resting"
+            };
+            vec![
+                InspectCell::Amount(count(h.client_id)),
+                InspectCell::Text(if h.side == Side::Buy { "buy" } else { "sell" }.into()),
+                h.price.map_or_else(
+                    || InspectCell::Text("market".into()),
+                    |price| InspectCell::Amount(money(live, price)),
+                ),
+                InspectCell::Amount(count(h.quantity)),
+                InspectCell::Text(state.into()),
+            ]
+        })
+        .collect();
+    out.push(table(
+        "orders",
+        &["client-id", "side", "price", "quantity", "state"],
+        rows,
+    ));
+    out
+}
+
 pub(crate) fn inspect(live: &Live, target: Identity) -> Option<Vec<InspectField>> {
+    if let Some(f) = live.flows.get(&target) {
+        return Some(flow(live, f));
+    }
     if target == live.venue_actor {
         return Some(venue(live));
     }

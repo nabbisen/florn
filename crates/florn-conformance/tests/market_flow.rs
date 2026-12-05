@@ -66,7 +66,6 @@ fn busy() -> Params {
 /// Rule 10: the gap, then at each timer the five draws in their order and the gap again. A flow
 /// that nothing refuses sends exactly what the model attempts, from `client-id` 1.
 #[test]
-#[ignore = "the flow is the next commit"]
 fn a_flow_sends_what_the_rule_draws() {
     for seed in [1, 7, 23] {
         let mut m = flow_market(busy(), 400);
@@ -82,7 +81,6 @@ fn a_flow_sends_what_the_rule_draws() {
 
 /// No timer is set at or after the end: the last attempt of a short run is before it.
 #[test]
-#[ignore = "the flow is the next commit"]
 fn no_timer_is_set_at_or_after_the_end() {
     let mut m = flow_market(Params::plain(30), 40);
     m.seed = 3;
@@ -96,16 +94,18 @@ fn no_timer_is_set_at_or_after_the_end() {
 /// halts is rejected with `halted`, and the flow takes it calmly; trading resumes with the draws
 /// that the run without a halt has at those ticks.
 #[test]
-#[ignore = "the flow is the next commit"]
 fn a_halt_stops_the_sends_and_not_the_draws() {
+    let all = alone(1, 2, busy(), 400);
+    // Trading halts two ticks after the twelfth attempt, so that it is in flight, and resumes
+    // eighty ticks later.
+    let (from, to) = (all[12].tick + 2, all[12].tick + 82);
     let mut m = flow_market(busy(), 400);
     m.changes =
-        change(120, "trading", "state", "halted") + &change(200, "trading", "state", "open");
+        change(from, "trading", "state", "halted") + &change(to, "trading", "state", "open");
     let run = m.run();
-    let all = alone(1, 2, busy(), 400);
     let sends: Vec<Attempt> = all
         .iter()
-        .filter(|a| !(120..200).contains(&a.tick))
+        .filter(|a| !(from..to).contains(&a.tick))
         .copied()
         .collect();
     let withheld = all.len() - sends.len();
@@ -113,10 +113,10 @@ fn a_halt_stops_the_sends_and_not_the_draws() {
     assert_eq!(sent(&run, 2), numbered(&sends));
     assert_eq!(field(&run, 2, "not-sent"), withheld.to_string());
     assert_eq!(field(&run, 2, "last-reason"), "halted");
-    // Sent at 115 to 119, the orders arrive at 120 to 124, after the halt.
+    // Sent in the five ticks before the halt, the orders arrive after it.
     let in_flight: Vec<(u64, u64, Request, Rejection)> = numbered(&sends)
         .into_iter()
-        .filter(|(tick, _)| (115..120).contains(tick))
+        .filter(|(tick, _)| (from - 5..from).contains(tick))
         .map(|(tick, order)| match order {
             ToVenue::Order { client_id, .. } => {
                 (tick + 5, client_id, Request::Order, Rejection::Halted)
@@ -132,7 +132,6 @@ fn a_halt_stops_the_sends_and_not_the_draws() {
 /// that does not, give the flow the same stream, so the same orders at the same ticks. The flow
 /// is actor 3 in both, so that its stream is the same.
 #[test]
-#[ignore = "the flow is the next commit"]
 fn the_draws_are_the_same_whatever_the_book_did() {
     let p = Params {
         market_per_thousand: 0,
@@ -166,7 +165,6 @@ fn the_draws_are_the_same_whatever_the_book_did() {
 /// throttle. Each attempt is an order sent or an order counted, and it says why the last was not
 /// sent.
 #[test]
-#[ignore = "the flow is the next commit"]
 fn a_flow_at_its_limits_sends_nothing_the_venue_would_refuse() {
     let p = Params {
         mean_gap: 2,
@@ -212,7 +210,6 @@ fn a_flow_at_its_limits_sends_nothing_the_venue_would_refuse() {
 /// A cancel of the oldest that crosses that order's last fill is rejected with `order-unknown`
 /// and taken calmly: the flow goes on, and its next order is the one sent behind the cancel.
 #[test]
-#[ignore = "the flow is the next commit"]
 fn a_cancel_that_crosses_a_fill_is_taken_calmly() {
     let p = Params {
         max_offset: 3,
@@ -285,7 +282,6 @@ fn a_cancel_that_crosses_a_fill_is_taken_calmly() {
 /// There is one model price: two flows walk it in the key order of their timers, and a shock
 /// sets it before the timers of its tick.
 #[test]
-#[ignore = "the flow is the next commit"]
 fn two_flows_walk_one_model_price() {
     let p = Params {
         max_walk: 4,
@@ -324,7 +320,6 @@ fn two_flows_walk_one_model_price() {
 /// the last reason, and the model price. The words "a seeded model, not a real market" are the
 /// catalogue's (RFC 017 rule 9).
 #[test]
-#[ignore = "the flow is the next commit"]
 fn the_flow_says_what_it_holds_and_what_it_did_not_send() {
     let p = Params {
         mean_gap: 10,

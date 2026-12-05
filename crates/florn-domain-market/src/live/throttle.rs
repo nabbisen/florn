@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use florn_kernel::Instant;
+use florn_model::canonical::{Decoder, Encoder};
 
 /// What one instant lost: how many, and the first and the last by `client-id`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,5 +78,62 @@ impl Traffic {
     /// What an instant lost, once: its notice is being written.
     pub fn take(&mut self, at: Instant) -> Option<Loss> {
         self.losses.remove(&(at.tick, at.microstep))
+    }
+
+    /// Rule 16: the messages in flight, those not sent, the instant of the last loss and every
+    /// instant whose notice has not been written, with what it lost.
+    pub fn write(&self, e: &mut Encoder) {
+        e.u32(self.in_flight);
+        e.u64(self.not_sent);
+        e.option(self.last_loss, |e, (tick, microstep)| {
+            e.u64(tick);
+            e.u32(microstep);
+        });
+        e.u32(self.losses.len() as u32);
+        for ((tick, microstep), loss) in &self.losses {
+            e.u64(*tick);
+            e.u32(*microstep);
+            e.u64(loss.count);
+            e.u64(loss.first);
+            e.u64(loss.last);
+        }
+    }
+
+    /// What `write` wrote, if it is one session's traffic that could be: an instant of a loss is
+    /// at or before the last, the instants are in order, and what they lost is within what was
+    /// not sent.
+    pub fn read(d: &mut Decoder<'_>) -> Option<Self> {
+        let in_flight = d.u32()?;
+        let not_sent = d.u64()?;
+        let last_loss = d.option(|d| Some((d.u64()?, d.u32()?)))?;
+        let n = d.u32()? as usize;
+        if n > d.remaining() / 36 {
+            return None;
+        }
+        let mut losses = BTreeMap::new();
+        let mut lost = 0u64;
+        for _ in 0..n {
+            let at = (d.u64()?, d.u32()?);
+            let loss = Loss {
+                count: d.u64()?,
+                first: d.u64()?,
+                last: d.u64()?,
+            };
+            let ordered = losses.keys().next_back().is_none_or(|before| *before < at);
+            if loss.count == 0 || !ordered || last_loss.is_none_or(|last| at > last) {
+                return None;
+            }
+            lost = lost.checked_add(loss.count)?;
+            losses.insert(at, loss);
+        }
+        if lost > not_sent {
+            return None;
+        }
+        Some(Self {
+            in_flight,
+            not_sent,
+            last_loss,
+            losses,
+        })
     }
 }

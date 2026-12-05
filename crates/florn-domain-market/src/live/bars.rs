@@ -2,6 +2,8 @@
 //! venue's timer at the span's end. A span without a trade has no bar, and the span that holds
 //! the end is never closed.
 
+use florn_model::canonical::{Decoder, Encoder};
+
 /// The bar of the span in progress, once it has a trade.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Bar {
@@ -69,5 +71,43 @@ impl Bars {
     pub fn next(&self) -> Option<u64> {
         let closes = self.start.checked_add(self.span)?;
         (closes < self.end).then_some(self.span)
+    }
+
+    /// Rule 16: the first tick of the span in progress and its bar.
+    pub fn write(&self, e: &mut Encoder) {
+        e.u64(self.start);
+        e.option(self.current, |e, bar| {
+            for price in [bar.open, bar.high, bar.low, bar.close] {
+                e.i64(price);
+            }
+            e.u64(bar.volume);
+            e.u64(bar.trades);
+        });
+    }
+
+    /// What `write` wrote: the span in progress starts at a multiple of the span, before the
+    /// end, and a bar holds its prices between its low and its high.
+    pub fn read(&self, d: &mut Decoder<'_>) -> Option<(u64, Option<Bar>)> {
+        let start = d.u64()?;
+        let bar = d.option(|d| {
+            Some(Bar {
+                open: d.i64()?,
+                high: d.i64()?,
+                low: d.i64()?,
+                close: d.i64()?,
+                volume: d.u64()?,
+                trades: d.u64()?,
+            })
+        })?;
+        if start.checked_rem(self.span) != Some(0) || start >= self.end {
+            return None;
+        }
+        if let Some(b) = bar {
+            let inside = |p: i64| (b.low..=b.high).contains(&p);
+            if b.trades == 0 || !inside(b.open) || !inside(b.close) {
+                return None;
+            }
+        }
+        Some((start, bar))
     }
 }

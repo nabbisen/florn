@@ -13,9 +13,10 @@
 //! The domain is **discrete** (RFC 001 section 1.1): every value it computes is an integer, and
 //! nothing here uses floating point (FIN-012). The kernel knows nothing of this crate (ARCH-006).
 //!
-//! What the flow does (RFC 016 rule 10) and the market's checkpoint (rule 16) are not here yet: a
-//! flow's session is there and its flow sends nothing. The units that add them are in
-//! `rfcs/handoffs/015-market-domain/task-breakdown-pr-plan.md`.
+//! The flow (RFC 016 rule 10) is the built-in `market/flow`: five draws at each timer, in a fixed
+//! order, from the domain's stream of its own, and an order that it does not send when the venue
+//! would refuse it. The domain's `export` and `restore` hold the whole of the market's state
+//! (rule 16; RFC 015 rule 20).
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeSet;
@@ -146,10 +147,13 @@ impl Domain for MarketDomain {
         read::read(scenario, &self.others).1
     }
 
-    fn compose(&mut self, scenario: &Manifest, _root_seed: u64) {
+    fn compose(&mut self, scenario: &Manifest, root_seed: u64) {
         self.config = read::read(scenario, &self.others).0;
         self.taken = read::declared_units(scenario, &self.others);
-        self.live = self.config.as_ref().and_then(|c| Live::new(scenario, c));
+        self.live = self
+            .config
+            .as_ref()
+            .and_then(|c| Live::new(scenario, c, root_seed));
     }
 
     fn validate_module(&self, module: &str, manifest: &ModuleManifest) -> Vec<Notification> {
@@ -265,15 +269,26 @@ impl Domain for MarketDomain {
         None
     }
 
-    fn builtin(&mut self, _actor: Identity, kind: &str, event: &BuiltinEvent<'_>, sink: &mut Sink) {
+    fn builtin(&mut self, actor: Identity, kind: &str, event: &BuiltinEvent<'_>, sink: &mut Sink) {
         let Some(live) = self.live.as_mut() else {
             return;
         };
         if kind == VENUE {
             live.venue_event(event, sink);
-        } else if let BuiltinEvent::Domain(event) = event {
-            // The flow does nothing yet; a `throttled` notice of its session is done with.
-            live.event(event, true);
+        } else {
+            live.flow_event(actor, event, sink);
+        }
+    }
+
+    /// Its whole state for a checkpoint (RFC 015 rule 20; RFC 016 rule 16).
+    fn export(&self) -> Vec<u8> {
+        self.live.as_ref().map_or_else(Vec::new, Live::export)
+    }
+
+    fn restore(&mut self, bytes: &[u8]) -> bool {
+        match self.live.as_mut() {
+            Some(live) => live.restore(bytes),
+            None => bytes.is_empty(),
         }
     }
 

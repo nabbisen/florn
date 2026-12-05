@@ -17,8 +17,11 @@ use crate::wire::{
     Cancellation, FromVenue, Level, Liquidity, Rejection, Request, Side, ToVenue, decode_to_venue,
 };
 
+mod state;
 #[cfg(test)]
 mod tests;
+
+pub(crate) use state::{VenueState, flag, read_level, write_level};
 
 /// The furthest a session's cash may be able to go from zero (rule 11).
 const CASH_RANGE: i128 = 1 << 62;
@@ -105,6 +108,12 @@ impl Account {
     /// How many orders rest.
     pub fn resting_orders(&self) -> usize {
         self.orders.len()
+    }
+
+    /// The last `client-id` an order of the session arrived with, whether it was taken or not:
+    /// an order sent with a higher one has not arrived yet.
+    pub fn last_client_id(&self) -> u64 {
+        self.last_client_id
     }
 
     fn resting_mut(&mut self, side: Side) -> &mut u64 {
@@ -209,6 +218,25 @@ impl Venue {
 
     pub fn halted(&self) -> bool {
         self.halted
+    }
+
+    /// The lowest and the highest price.
+    pub fn bounds(&self) -> (i64, i64) {
+        (self.min_price, self.max_price)
+    }
+
+    /// The limit that would refuse an order of `quantity` lots on `side` from a session, were
+    /// `pending` lots (buying, selling) of its orders not yet arrived to rest as well: rule 7's
+    /// position and rule 11's cash, which a flow checks before it sends (rule 10).
+    pub fn foresee(
+        &self,
+        session: u32,
+        side: Side,
+        quantity: u64,
+        pending: (u64, u64),
+    ) -> Option<Rejection> {
+        let account = self.accounts.get(&session)?;
+        limits_refuse(account, self.max_price, side, quantity, pending)
     }
 
     pub fn set_halted(&mut self, halted: bool) {
@@ -380,27 +408,8 @@ impl Venue {
                 return Err(Rejection::RestingLimit);
             }
         }
-        // Rule 7: as if every order resting on this side, and this one, filled.
-        let position = i128::from(account.position);
-        let after = i128::from(account.resting(order.side)) + i128::from(quantity);
-        let furthest = match order.side {
-            Side::Buy => position + after,
-            Side::Sell => -(position - after),
-        };
-        if furthest > i128::from(limits.max_position) {
-            return Err(Rejection::PositionLimit);
-        }
-        // Rule 11.2: the two worst cases, with this order counted among the resting.
-        let counted = |side| {
-            let this = if order.side == side { quantity } else { 0 };
-            i128::from(account.resting(side)) + i128::from(this)
-        };
-        let cash = i128::from(account.cash);
-        let max = i128::from(self.max_price);
-        if cash - max * counted(Side::Buy) < -CASH_RANGE
-            || cash + max * counted(Side::Sell) > CASH_RANGE
-        {
-            return Err(Rejection::CashRange);
+        if let Some(reason) = limits_refuse(account, self.max_price, order.side, quantity, (0, 0)) {
+            return Err(reason);
         }
         Ok(())
     }
@@ -637,4 +646,39 @@ impl Venue {
         }
         value.ok_or(Arithmetic { operation })
     }
+}
+
+/// Rule 7's position limit and rule 11's two worst cases of cash, for an order of `quantity` lots
+/// on `side`, as if every order resting on the account, `extra` lots more (buying, selling) and
+/// this one, filled.
+fn limits_refuse(
+    account: &Account,
+    max_price: i64,
+    side: Side,
+    quantity: u64,
+    extra: (u64, u64),
+) -> Option<Rejection> {
+    let on = |s: Side| {
+        let more = if s == Side::Buy { extra.0 } else { extra.1 };
+        i128::from(account.resting(s)) + i128::from(more)
+    };
+    let position = i128::from(account.position);
+    let after = on(side) + i128::from(quantity);
+    let furthest = match side {
+        Side::Buy => position + after,
+        Side::Sell => -(position - after),
+    };
+    if furthest > i128::from(account.limits.max_position) {
+        return Some(Rejection::PositionLimit);
+    }
+    // Rule 11.2: the two worst cases, with this order counted among the resting.
+    let counted = |s: Side| on(s) + if side == s { i128::from(quantity) } else { 0 };
+    let cash = i128::from(account.cash);
+    let max = i128::from(max_price);
+    if cash - max * counted(Side::Buy) < -CASH_RANGE
+        || cash + max * counted(Side::Sell) > CASH_RANGE
+    {
+        return Some(Rejection::CashRange);
+    }
+    None
 }

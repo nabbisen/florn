@@ -13,16 +13,22 @@ use florn_model::Manifest;
 use florn_model::manifest::ActorKind;
 
 use crate::venue::{Data, Out, Trade, Venue};
-use crate::wire::{FromVenue, Status, ToVenue, decode_to_venue};
+use crate::wire::{
+    FromVenue, Rejection, Side, Status, ToVenue, decode_from_venue, decode_to_venue,
+};
 use crate::{
     CLASS_ARRIVAL, CLASS_NOTICE, CLASS_REPORT, Config, FLOW, Instrument, NAME, SessionLimits, VENUE,
 };
 
 mod bars;
+mod flow;
 mod notice;
+mod state;
 mod throttle;
 
 pub(crate) use bars::Bars;
+pub(crate) use flow::{Flow, Held};
+use flow::{Reason, TIMER};
 use notice::Notice;
 pub(crate) use throttle::Traffic;
 
@@ -73,6 +79,9 @@ pub(crate) struct Live {
     /// The flows' model of a fair price (rule 1): beside the venue, which never reads it.
     pub model_price: Option<i64>,
     pub has_flow: bool,
+    /// The flows, by their identity, and the end of the scenario, where no timer is set.
+    pub flows: BTreeMap<Identity, Flow>,
+    end: u64,
     /// What no action carries (RFC 015 finding C-5 (b)), and who has lost a first message.
     notices: Vec<Notification>,
     first_losses: Vec<u32>,
@@ -83,7 +92,7 @@ pub(crate) struct Live {
 impl Live {
     /// The market a checked scenario describes; `None` for one that has no venue or no
     /// instrument, which validation has refused.
-    pub fn new(scenario: &Manifest, config: &Config) -> Option<Self> {
+    pub fn new(scenario: &Manifest, config: &Config, root_seed: u64) -> Option<Self> {
         let instrument = config.instrument()?.clone();
         let builtin = |id: u32, kind: &str| {
             scenario
@@ -125,8 +134,18 @@ impl Live {
             instrument.max_price,
             links.iter().map(|(id, l)| (*id, l.owner, l.limits)),
         );
+        let flows = config
+            .flows()
+            .iter()
+            .filter_map(|(actor, params)| {
+                let session = links.iter().find(|(_, l)| l.owner == *actor)?.0;
+                Some((*actor, Flow::new(root_seed, *actor, *session, *params)))
+            })
+            .collect();
         Some(Self {
             model_price: instrument.model_price,
+            flows,
+            end: scenario.time.end,
             has_flow: !config.flows().is_empty(),
             instrument,
             venue,
@@ -220,6 +239,138 @@ impl Live {
             BuiltinEvent::Domain(event) => self.noticed(event, sink),
         }
         self.mark(sink);
+    }
+
+    /// An activation of a flow (rule 10): its first timer at the start, a report of the venue
+    /// followed, a timer drawn, a notice of its session done with.
+    pub fn flow_event(&mut self, actor: Identity, event: &BuiltinEvent<'_>, sink: &mut Sink) {
+        match event {
+            BuiltinEvent::Init { .. } => {
+                let end = self.end;
+                if let Some(delay) = self.flows.get_mut(&actor).and_then(|f| f.start(end)) {
+                    let _ = sink.set_timer(TIMER, delay);
+                }
+            }
+            BuiltinEvent::Message { payload, .. } => {
+                if let (Some(flow), Some(message)) =
+                    (self.flows.get_mut(&actor), decode_from_venue(payload))
+                {
+                    flow.report(&message);
+                }
+            }
+            BuiltinEvent::Timer { timer: TIMER } => self.flow_timer(actor, sink),
+            BuiltinEvent::Timer { .. } => {}
+            BuiltinEvent::Domain(event) => {
+                self.event(event, true);
+            }
+        }
+    }
+
+    /// Rule 10: the five draws and the gap are made whatever follows; what the flow does with
+    /// the order it drew is decided here, from what it can read of its own account.
+    fn flow_timer(&mut self, actor: Identity, sink: &mut Sink) {
+        let Some(mut flow) = self.flows.remove(&actor) else {
+            return;
+        };
+        let bounds = self.venue.bounds();
+        let mut model = self.model_price.unwrap_or(bounds.0);
+        let draw = flow.draw(&mut model, bounds, self.end);
+        if self.model_price.is_some() {
+            self.model_price = Some(model);
+        }
+        if let Some(delay) = draw.delay {
+            let _ = sink.set_timer(TIMER, delay);
+        }
+        match self.plan(&flow, &draw, model) {
+            Err(reason) => {
+                flow.not_sent = flow.not_sent.saturating_add(1);
+                flow.reason = Some(reason);
+            }
+            Ok((cancel, price)) => {
+                let port = self.links.get(&flow.session).map_or(0, |l| l.owner_port);
+                let instrument = self.instrument.id;
+                if let Some(client_id) = cancel {
+                    let message = ToVenue::Cancel {
+                        instrument,
+                        client_id,
+                    };
+                    let _ = sink.send(port, message.encode());
+                    if let Some(h) = flow.held.iter_mut().find(|h| h.client_id == client_id) {
+                        h.cancelling = true;
+                    }
+                }
+                let client_id = flow.next_client_id;
+                flow.next_client_id = client_id.saturating_add(1);
+                let order = ToVenue::Order {
+                    instrument,
+                    client_id,
+                    side: draw.side,
+                    price,
+                    quantity: draw.quantity,
+                };
+                let _ = sink.send(port, order.encode());
+                flow.held.push(Held {
+                    client_id,
+                    side: draw.side,
+                    price,
+                    quantity: draw.quantity,
+                    cancelling: false,
+                });
+            }
+        }
+        self.flows.insert(actor, flow);
+    }
+
+    /// Rule 10: the flow does not send what the venue would refuse. The cancel of its oldest
+    /// order, if it holds as many as its session allows, and the limit price of the order.
+    fn plan(
+        &self,
+        flow: &Flow,
+        draw: &flow::Draw,
+        model: i64,
+    ) -> Result<(Option<u64>, Option<i64>), Reason> {
+        if self.venue.halted() {
+            return Err(Reason::Halted);
+        }
+        let (least, most) = self.venue.bounds();
+        let price = (!draw.market).then(|| match draw.side {
+            Side::Buy => model.saturating_sub(draw.offset),
+            Side::Sell => model.saturating_add(draw.offset),
+        });
+        if price.is_some_and(|p| !(least..=most).contains(&p)) {
+            return Err(Reason::PriceBound);
+        }
+        let (Some(link), Some(account)) = (
+            self.links.get(&flow.session),
+            self.venue.account(flow.session),
+        ) else {
+            return Err(Reason::InFlight);
+        };
+        let pending = flow.pending(account.last_client_id());
+        match self
+            .venue
+            .foresee(flow.session, draw.side, draw.quantity, pending)
+        {
+            Some(Rejection::PositionLimit) => return Err(Reason::PositionLimit),
+            Some(_) => return Err(Reason::CashRange),
+            None => {}
+        }
+        let limits = link.limits;
+        let mut cancel = None;
+        if price.is_some() {
+            let mut resting = flow
+                .held
+                .iter()
+                .filter(|h| h.price.is_some() && !h.cancelling);
+            if resting.clone().count() >= limits.max_resting as usize {
+                cancel = resting.next().map(|h| h.client_id);
+            }
+        }
+        let needed = 1 + u32::from(cancel.is_some());
+        if link.traffic.in_flight().saturating_add(needed) > limits.max_in_flight {
+            return Err(Reason::InFlight);
+        }
+        Ok((cancel, price))
     }
 
     /// Rule 9: `instrument` to every session, the first message each receives; rule 12: the

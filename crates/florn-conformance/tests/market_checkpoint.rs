@@ -81,7 +81,6 @@ fn busy() -> Market {
 /// A checkpoint at any point of the run restores in a Host that never saw the run before it, and
 /// the run goes on to the digest of the run that was not stopped.
 #[test]
-#[ignore = "the market's export and restore are the next commit"]
 fn a_market_restored_mid_run_goes_on_to_the_same_digest() {
     let m = busy();
     let whole = m.run();
@@ -98,7 +97,6 @@ fn a_market_restored_mid_run_goes_on_to_the_same_digest() {
 /// before the first notice, at 20. A checkpoint at 14 holds both instants, so the restored run
 /// writes both notices, each with what its instant lost.
 #[test]
-#[ignore = "the market's export and restore are the next commit"]
 fn a_checkpoint_between_the_second_loss_and_the_first_notice_keeps_both_notices() {
     let mut m = market(vec![
         agent("f", 5, "10:F,3,1,1;12:B,1,1").attrs("max-in-flight = 1"),
@@ -126,7 +124,6 @@ fn a_checkpoint_between_the_second_loss_and_the_first_notice_keeps_both_notices(
 /// A flow's stream is the domain's, not the kernel's: a checkpoint carries its count of draws,
 /// and the restored flow sends what the model says it sends from there, numbered on.
 #[test]
-#[ignore = "the market's export and restore are the next commit"]
 fn a_flow_restored_mid_run_draws_on_from_its_count() {
     let p = Params {
         market_per_thousand: 300,
@@ -177,7 +174,6 @@ fn state() -> Vec<u8> {
 
 /// A version byte first (RFC 015 rule 20); a state restores whole and exports as it was.
 #[test]
-#[ignore = "the market's export and restore are the next commit"]
 fn a_state_restores_whole_and_exports_the_same_bytes() {
     let bytes = state();
     assert_eq!(bytes[0], 1, "the version");
@@ -191,7 +187,6 @@ fn a_state_restores_whole_and_exports_the_same_bytes() {
 /// state with a byte more, the empty state, one of another scenario, and a version it does not
 /// know.
 #[test]
-#[ignore = "the market's export and restore are the next commit"]
 fn what_is_not_a_state_is_refused_and_changes_nothing() {
     let bytes = state();
     let mut d = composed(&busy());
@@ -221,7 +216,6 @@ fn what_is_not_a_state_is_refused_and_changes_nothing() {
 /// Any one byte changed: the state is refused and nothing changes, or it is a state of the
 /// market, which exports again to a state that is accepted (the fuzz target's property).
 #[test]
-#[ignore = "the market's export and restore are the next commit"]
 fn a_state_with_one_byte_changed_is_refused_or_exports_again() {
     let bytes = state();
     let mut d = composed(&busy());
@@ -243,7 +237,11 @@ fn a_state_with_one_byte_changed_is_refused_or_exports_again() {
                 refused += 1;
                 assert_eq!(d.export(), before, "byte {at} = {value}");
             }
-            assert!(d.restore(&before));
+            assert!(
+                d.restore(&before),
+                "byte {at} = {value} accepted: {}",
+                d.export() == mutated
+            );
         }
     }
     assert!(refused > 0, "a state with a byte past its end is refused");
