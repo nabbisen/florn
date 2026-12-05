@@ -21,3 +21,7 @@ no-std = ["florn-guest/no-std"]
 [[example]]
 name = "market_listener"
 crate-type = ["cdylib"]
+
+[[example]]
+name = "market_script"
+crate-type = ["cdylib"]

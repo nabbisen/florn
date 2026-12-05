@@ -1,0 +1,416 @@
+//! A market of script agents (`market_script`) around one venue, and what each was told: the
+//! harness of the venue's cases (RFC 016 section 10). Tick 1ns; instrument 7, prices in steps of
+//! 0.01CR from 1 to 100,000 steps.
+//!
+//! The venue is actor 1; the agents are actors 2, 3 and so on in the order they are added, each
+//! on a session of its own, whose connection is `98 + actor` (100, 101, …).
+#![allow(dead_code)] // Each test file uses a part.
+
+use florn_conformance::scenario::Scenario;
+use florn_conformance::{guests, host};
+use florn_control::message::{Amount, InspectCell, InspectValue};
+use florn_domain_market::wire::{
+    Cancellation, FromVenue, Level, Liquidity, Rejection, Request, Status, decode_from_venue,
+};
+use florn_host::Options;
+use florn_model::canonical::Encoder;
+use florn_model::manifest::{DomainMap, DomainValue};
+
+pub const VENUE: u32 = 1;
+pub const INSTRUMENT: u32 = 7;
+/// The identity of `world:market`, the second domain declared.
+pub const WORLD: u32 = 0xF000_0011;
+
+pub struct Agent {
+    name: String,
+    latency: u64,
+    script: String,
+    react: String,
+    trap_init: bool,
+    attrs: String,
+}
+
+pub fn agent(name: &str, latency: u64, script: &str) -> Agent {
+    Agent {
+        name: name.to_string(),
+        latency,
+        script: script.to_string(),
+        react: String::new(),
+        trap_init: false,
+        attrs: String::new(),
+    }
+}
+
+impl Agent {
+    pub fn react(mut self, steps: &str) -> Self {
+        self.react = steps.to_string();
+        self
+    }
+    pub fn trap_init(mut self) -> Self {
+        self.trap_init = true;
+        self
+    }
+    /// More attributes of the session, as `key = value` lines.
+    pub fn attrs(mut self, attrs: &str) -> Self {
+        self.attrs = attrs.to_string();
+        self
+    }
+}
+
+pub struct Market {
+    pub agents: Vec<Agent>,
+    pub end: u64,
+    pub tie: &'static str,
+    pub seed: u64,
+    pub bar_span: u64,
+    /// Lines of the `[market]` table.
+    pub table: String,
+    /// Lines of `[order]` beside the tie.
+    pub order: String,
+    /// Text after the connections: changes.
+    pub changes: String,
+    /// A flow on a session of its own, after the agents.
+    pub flow: bool,
+    /// More attributes of the flow's session.
+    pub flow_attrs: String,
+}
+
+pub fn market(agents: Vec<Agent>) -> Market {
+    Market {
+        agents,
+        end: 100,
+        tie: "by-identity",
+        seed: 1,
+        bar_span: 100,
+        table: String::new(),
+        order: String::new(),
+        changes: String::new(),
+        flow: false,
+        flow_attrs: String::new(),
+    }
+}
+
+/// A scheduled change of the market's world.
+pub fn change(at: u64, kind: &str, key: &str, value: &str) -> String {
+    format!(
+        "\n[[changes]]\nat = \"{at}ns\"\ntarget = \"world:market\"\nkind = \"{kind}\"\n[changes.payload]\n{key} = \"{value}\"\n"
+    )
+}
+
+/// The content of a request of a kind with one text field.
+pub fn content(kind: &str, key: &str, value: &str) -> Vec<u8> {
+    let mut m = DomainMap::new();
+    m.insert("kind".into(), DomainValue::Text(kind.into()));
+    m.insert(key.into(), DomainValue::Text(value.into()));
+    let mut e = Encoder::default();
+    florn_model::canonical::domain_map(&mut e, &m);
+    e.finish()
+}
+
+impl Market {
+    pub fn scenario(&self) -> Scenario {
+        let sessions = self.agents.len() + usize::from(self.flow);
+        let ports: Vec<String> = (0..sessions)
+            .map(|i| format!("{{ id = {i}, name = \"s{i}\", type = \"market/session\" }}"))
+            .collect();
+        let flow_price = if self.flow {
+            "model-price = \"100.00CR\"\n"
+        } else {
+            ""
+        };
+        let mut text = format!(
+            "florn = 1\nname = \"venue\"\ndomains = [\"core\", \"market\"]\n\n\
+             [time]\ntick = \"1ns\"\nend = \"{}ns\"\n\n[order]\ntie = \"{}\"\n{}\n\
+             [seed]\nroot = {}\n\n[limits.default]\nmemory = \"2MiB\"\n\n\
+             [market]\nbar-span = \"{}ns\"\n{}\n\
+             [[market.instruments]]\nid = {INSTRUMENT}\nname = \"ACME\"\ncurrency = \"CR\"\n\
+             price-step = \"0.01CR\"\nmin-price = \"0.01CR\"\nmax-price = \"1000.00CR\"\n{flow_price}\n\
+             [modules.script]\nsha256 = \"@script@\"\ncontract = \"florn:market/agent@0.1.0\"\n\n\
+             [[actors]]\nid = {VENUE}\nname = \"venue\"\nkind = \"builtin\"\n\
+             builtin = \"market/venue\"\nports = [{}]\n",
+            self.end,
+            self.tie,
+            self.order,
+            self.seed,
+            self.bar_span,
+            self.table,
+            ports.join(", "),
+        );
+        for (i, a) in self.agents.iter().enumerate() {
+            text.push_str(&format!(
+                "\n[[actors]]\nid = {}\nname = \"{}\"\nkind = \"module\"\nmodule = \"script\"\n\
+                 ports = [{{ id = 0, name = \"venue\", type = \"market/session\" }}]\n\
+                 [actors.config]\nscript = \"{}\"\nreact = \"{}\"\ntrap-init = {}\n",
+                2 + i,
+                a.name,
+                a.script,
+                a.react,
+                a.trap_init,
+            ));
+        }
+        let flow = 2 + self.agents.len();
+        if self.flow {
+            text.push_str(&format!(
+                "\n[[actors]]\nid = {flow}\nname = \"flow\"\nkind = \"builtin\"\n\
+                 builtin = \"market/flow\"\n\
+                 ports = [{{ id = 0, name = \"venue\", type = \"market/session\" }}]\n\
+                 [actors.config]\nmean-gap = \"10ns\"\n"
+            ));
+        }
+        let ends = self
+            .agents
+            .iter()
+            .map(|a| (a.name.as_str(), a.latency, a.attrs.as_str()))
+            .chain(self.flow.then_some(("flow", 5, self.flow_attrs.as_str())));
+        for (i, (name, latency, attrs)) in ends.enumerate() {
+            text.push_str(&format!(
+                "\n[[connections]]\nid = {}\nname = \"{name}\"\ntype = \"market/session\"\n\
+                 ports = [\"venue.s{i}\", \"{name}.venue\"]\n[connections.attrs]\n\
+                 latency = \"{latency}ns\"\n{attrs}\n",
+                100 + i,
+            ));
+        }
+        text.push_str(&self.changes);
+        // The kit starts a run with the scenario's `seed`, not the text's root.
+        Scenario::raw("venue", self.end, text, &["script"])
+            .module("script", guests::bytes("market_script"))
+            .seed(self.seed)
+    }
+
+    pub fn start_with(&self, options: Options) -> host::Host {
+        host::try_start(&self.scenario(), options).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    pub fn start(&self) -> host::Host {
+        self.start_with(host::options())
+    }
+
+    pub fn run(&self) -> host::Host {
+        let mut run = self.start();
+        run.run_to_end();
+        run
+    }
+}
+
+fn number(bytes: &[u8], at: usize) -> u64 {
+    u64::from_le_bytes(bytes[at..at + 8].try_into().expect("eight bytes"))
+}
+
+/// What an agent was told, with the tick, in the order it was told.
+pub fn told(run: &host::Host, actor: u32) -> Vec<(u64, FromVenue)> {
+    host::reports(run, actor, 1)
+        .into_iter()
+        .map(|(at, report)| {
+            // A text field: its length, then its bytes.
+            let hex = std::str::from_utf8(&report[4..]).expect("text");
+            let bytes = florn_host::world::unhex(hex).expect("hexadecimal");
+            let message = decode_from_venue(&bytes).expect("a message of the venue");
+            (at.tick, message)
+        })
+        .collect()
+}
+
+/// What the venue sent through a session's port, whether it arrived or not.
+pub fn venue_sent(run: &host::Host, session: u32) -> Vec<(u64, FromVenue)> {
+    host::sends(run, VENUE)
+        .into_iter()
+        .filter(|(_, port, _)| *port == session)
+        .map(|(at, _, bytes)| (at.tick, decode_from_venue(&bytes).expect("a message")))
+        .collect()
+}
+
+/// A `trade` report: the tick, then price, quantity, buyer, seller, aggressor's side.
+pub fn trades(run: &host::Host) -> Vec<(u64, [u64; 5])> {
+    host::reports(run, VENUE, 1)
+        .into_iter()
+        .map(|(at, b)| {
+            assert_eq!(b.len(), 40);
+            (at.tick, std::array::from_fn(|i| number(&b, 8 * i)))
+        })
+        .collect()
+}
+
+/// A `bar` report: the tick, then start, open, high, low, close, volume, trades.
+pub fn bars(run: &host::Host) -> Vec<(u64, [u64; 7])> {
+    host::reports(run, VENUE, 2)
+        .into_iter()
+        .map(|(at, b)| {
+            assert_eq!(b.len(), 56);
+            (at.tick, std::array::from_fn(|i| number(&b, 8 * i)))
+        })
+        .collect()
+}
+
+/// A notification as its code and its parameters as text.
+pub fn coded(n: &florn_control::Notification) -> (String, Vec<(String, String)>) {
+    n.check().unwrap_or_else(|e| panic!("{}: {e:?}", n.code));
+    let params = n
+        .params
+        .iter()
+        .map(|(k, v)| {
+            let v = match v {
+                florn_control::Value::Name(s) | florn_control::Value::Text(s) => s.clone(),
+                florn_control::Value::Count(c) => c.to_string(),
+                other => format!("{other:?}"),
+            };
+            (k.clone(), v)
+        })
+        .collect();
+    (n.code.clone(), params)
+}
+
+/// Every entry of the log with a code: the tick and its parameters as text.
+pub fn logged(run: &host::Host, code: &str) -> Vec<(u64, Vec<(String, String)>)> {
+    run.log()
+        .entries()
+        .iter()
+        .filter(|e| e.notification.code == code)
+        .map(|e| {
+            let n = &e.notification;
+            (n.at.map_or(0, |a| a.tick), coded(n).1)
+        })
+        .collect()
+}
+
+pub fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+    list.iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
+// The venue's messages, as expected.
+
+pub fn instrument(max_resting: u64, max_in_flight: u64) -> FromVenue {
+    FromVenue::Instrument {
+        instrument: INSTRUMENT,
+        min_price: 1,
+        max_price: 100_000,
+        max_order: 100,
+        max_position: 1_000,
+        max_resting,
+        max_in_flight,
+        status: Status::Open,
+    }
+}
+
+/// The instrument of a session with the default limits.
+pub fn welcome() -> FromVenue {
+    instrument(100, 16)
+}
+
+pub fn rested(client_id: u64, quantity: u64) -> FromVenue {
+    FromVenue::Rested {
+        instrument: INSTRUMENT,
+        client_id,
+        quantity,
+    }
+}
+
+pub fn filled(
+    client_id: u64,
+    price: i64,
+    quantity: u64,
+    remaining: u64,
+    liquidity: Liquidity,
+) -> FromVenue {
+    FromVenue::Filled {
+        instrument: INSTRUMENT,
+        client_id,
+        price,
+        quantity,
+        remaining,
+        liquidity,
+    }
+}
+
+pub fn cancelled(client_id: u64, quantity: u64, reason: Cancellation) -> FromVenue {
+    FromVenue::Cancelled {
+        instrument: INSTRUMENT,
+        client_id,
+        quantity,
+        reason,
+    }
+}
+
+pub fn halted_order(client_id: u64) -> FromVenue {
+    FromVenue::Rejected {
+        instrument: INSTRUMENT,
+        client_id,
+        request: Request::Order,
+        reason: Rejection::Halted,
+    }
+}
+
+/// A level as a price and a quantity.
+pub type At = Option<(i64, u64)>;
+
+pub fn data(bid: At, ask: At, last: At, halted: bool) -> FromVenue {
+    let level = |at: At| at.map(|(price, quantity)| Level { price, quantity });
+    FromVenue::MarketData {
+        instrument: INSTRUMENT,
+        bid: level(bid),
+        ask: level(ask),
+        last: level(last),
+        halted,
+    }
+}
+
+pub fn throttled(dropped: u64, first: u64, last: u64, total: u64) -> FromVenue {
+    FromVenue::Throttled {
+        instrument: INSTRUMENT,
+        dropped,
+        first,
+        last,
+        total,
+    }
+}
+
+// An inspection as text.
+
+fn amount(a: &Amount) -> String {
+    format!("{} {}", a.scale.number(a.value), a.unit)
+        .trim_end()
+        .to_string()
+}
+
+fn real(value: f64, unit: &str) -> String {
+    format!("{value} {unit}").trim_end().to_string()
+}
+
+/// The fields of an inspection as name and text; a table as its rows, each its cells joined by
+/// `|`, the rows by `;`, with its columns' names as a field `<name>.columns`.
+pub fn inspect(run: &host::Host, target: u32) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for f in run.inspect(target).expect("an inspection").fields {
+        let value = match &f.value {
+            InspectValue::Text(t) => t.clone(),
+            InspectValue::Real { value, unit } => real(*value, unit),
+            InspectValue::Amount(a) => amount(a),
+            InspectValue::Table(t) => {
+                out.push((format!("{}.columns", f.name), t.columns.join("|")));
+                let cell = |c: &InspectCell| match c {
+                    InspectCell::Text(t) => t.clone(),
+                    InspectCell::Real { value, unit } => real(*value, unit),
+                    InspectCell::Amount(a) => amount(a),
+                };
+                t.rows
+                    .iter()
+                    .map(|r| r.iter().map(cell).collect::<Vec<_>>().join("|"))
+                    .collect::<Vec<_>>()
+                    .join(";")
+            }
+        };
+        out.push((f.name, value));
+    }
+    out
+}
+
+/// One field of an inspection.
+pub fn field(run: &host::Host, target: u32, name: &str) -> String {
+    let all = inspect(run, target);
+    all.iter()
+        .find(|(n, _)| n == name)
+        .unwrap_or_else(|| panic!("no {name} in {all:?}"))
+        .1
+        .clone()
+}
