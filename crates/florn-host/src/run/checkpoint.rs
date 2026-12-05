@@ -719,7 +719,7 @@ impl<E: Engine> Run<E> {
         to: Option<u64>,
         applied: Applied,
     ) -> Result<(), HostError> {
-        self.present_lost = false;
+        self.present_lost = None;
         let Applied {
             undone,
             replay_pending,
@@ -813,7 +813,7 @@ impl<E: Engine> Run<E> {
     pub fn checkpoint(&mut self) -> Result<Checkpoint, HostError> {
         // No state is taken from a run whose present was not restored: no checkpoint, so no
         // branch and no further window either.
-        if self.present_lost {
+        if self.present_lost() {
             return Err(HostError::Malformed("the present was not restored"));
         }
         let ids: Vec<Identity> = self.actors.keys().copied().collect();
@@ -1020,7 +1020,7 @@ impl<E: Engine> Run<E> {
             let count = (total - from).min(10_000) as u32;
             let window = self.trace_window(from, count);
             // No trace rather than a part of one passed off as the whole.
-            if self.present_lost {
+            if self.present_lost() {
                 return None;
             }
             if window.is_empty() {

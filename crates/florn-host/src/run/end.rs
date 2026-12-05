@@ -156,7 +156,6 @@ impl<E: Engine> Run<E> {
     /// A domain accepts what it exported, so this is a defect: the run does not go on from the
     /// window's end as if that were the present. It ends with `host-fault` and says why.
     pub(super) fn present_not_restored(&mut self, error: &HostError) {
-        self.present_lost = true;
         self.reproducible = false;
         let n = Notification::new(
             "host.not-reproducible",
@@ -175,6 +174,7 @@ impl<E: Engine> Run<E> {
             )),
         )
         .at(at(self.kernel.now()));
+        self.present_lost = Some(Box::new(n.clone()));
         self.notify(n);
         self.end(EndReason::HostFault);
     }

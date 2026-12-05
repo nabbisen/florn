@@ -226,3 +226,74 @@ fn an_export_tells_the_front_end() {
         }),
     );
 }
+
+/// The wire the cut changed: its delay is not the same at the window's end and at the present.
+const WIRE: u32 = 100;
+
+/// After the fault the domains may hold the window's end while the run's instant is the present:
+/// no inspection is answered with it, until a move back replaces the state (the review of
+/// PR-63; RFC 001 rule 65).
+#[test]
+fn no_inspection_after_the_fault_until_a_move_back() {
+    let mut r = at_500(REFUSES);
+    let present = r.inspect(WIRE).expect("inspected");
+    r.trace_window(0, 10);
+    assert_eq!(r.inspect(WIRE), None);
+    assert_eq!(r.inspect(2), None, "no element's");
+    r.restore_kept(0).unwrap();
+    let back = r.inspect(WIRE).expect("answers again");
+    assert_ne!(back, present, "the cut was after the checkpoint");
+}
+
+/// Over the control interface the refusal says why, in the words the run gave when it ended, and
+/// the query still has its one answer, which says nothing.
+#[test]
+fn the_inspect_query_is_refused_with_the_runs_own_reason() {
+    let (mut c, mut vm) = paused_over_control();
+    let ask = || Message::Query(Query::Inspect { id: WIRE });
+    let sound = handle(&mut c, &mut vm, ask());
+    assert!(
+        matches!(&sound[..], [Message::Answer(Answer::Inspection(Some(_)))]),
+        "{sound:?}"
+    );
+    let ended = handle(
+        &mut c,
+        &mut vm,
+        Message::Query(Query::TraceWindow { from: 0, count: 10 }),
+    );
+    let said = ended
+        .iter()
+        .find_map(|m| match m {
+            Message::Notification(n) if n.code == "host.not-reproducible" => Some(n.clone()),
+            _ => None,
+        })
+        .expect("said when it ended");
+    for _ in 0..2 {
+        let refused = handle(&mut c, &mut vm, ask());
+        assert_eq!(
+            refused,
+            [
+                Message::Notification(said.clone()),
+                Message::Answer(Answer::Inspection(None)),
+            ]
+        );
+    }
+    handle(
+        &mut c,
+        &mut vm,
+        Message::Command(Command::Restore { checkpoint: 0 }),
+    );
+    let again = handle(&mut c, &mut vm, ask());
+    assert!(
+        again
+            .iter()
+            .any(|m| matches!(m, Message::Answer(Answer::Inspection(Some(_))))),
+        "{again:?}"
+    );
+    assert!(
+        !again
+            .iter()
+            .any(|m| matches!(m, Message::Notification(n) if n.code == "host.not-reproducible")),
+        "{again:?}"
+    );
+}

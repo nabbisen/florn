@@ -404,8 +404,9 @@ pub struct Run<E: Engine> {
     /// Detail by replay in progress (rule 9): nothing is logged, kept or displayed meanwhile.
     detail: bool,
     /// A re-execution could not give the present back: the domains or the actors hold another
-    /// instant's state, of which nothing is made until a restore replaces it.
-    present_lost: bool,
+    /// instant's state, of which nothing is made until a restore replaces it. Holds what was
+    /// said of it, which is what a refused inspection answers with.
+    present_lost: Option<Box<Notification>>,
     /// The parent, when this run is a branch (RFC 009 rule 12).
     parent: Option<crate::identity::Parent>,
     /// The resident set's size when swapping (RFC 009 rule 13); `None` for a resident run.
@@ -468,7 +469,13 @@ impl<E: Engine> Run<E> {
     }
 
     pub(crate) fn present_lost(&self) -> bool {
-        self.present_lost
+        self.present_lost.is_some()
+    }
+
+    /// Why no inspection is answered: what was said when the present could not be restored,
+    /// until a restore replaces the state.
+    pub(crate) fn inspection_refusal(&self) -> Option<&Notification> {
+        self.present_lost.as_deref()
     }
 
     pub fn reproducible(&self) -> bool {
@@ -552,7 +559,12 @@ impl<E: Engine> Run<E> {
     /// What a domain says of an element of the scenario (RFC 012 finding F-12): a built-in actor, a
     /// connection or a domain's world, by identity. A guest is the `actor` query's, so it, an
     /// identity the scenario lacks and one no domain inspects are `None`. Nothing is changed.
+    /// `None` for every identity while the domains' state is not the present's, after a trace
+    /// window that could not restore it (RFC 001 rule 65).
     pub fn inspect(&self, id: Identity) -> Option<florn_control::message::Inspection> {
+        if self.present_lost() {
+            return None;
+        }
         let scenario = &self.scenario;
         let kind = if scenario
             .actor(id)

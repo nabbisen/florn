@@ -157,7 +157,16 @@ impl<E: Engine> Controller<E> {
         match env.message {
             Message::Command(c) => self.command(c, &mut out),
             Message::Query(q) => match q.validate() {
-                Ok(()) => out.push(Message::Answer(self.query(&q))),
+                Ok(()) => {
+                    // A refused inspection says why, and still has its one answer, which says
+                    // nothing: a front end pairs its answers with what it asked.
+                    if matches!(q, Query::Inspect { .. })
+                        && let Some(why) = self.run.as_ref().and_then(Run::inspection_refusal)
+                    {
+                        out.push(Message::Notification(why.clone()));
+                    }
+                    out.push(Message::Answer(self.query(&q)));
+                }
                 Err(n) => out.push(Message::Notification(*n)),
             },
             Message::Subscribe(s) => match s.validate() {

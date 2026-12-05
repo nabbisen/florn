@@ -490,7 +490,7 @@ impl<E: Engine> Run<E> {
             last_checkpoint_handled: 0,
             checkpoint_requested: false,
             detail: false,
-            present_lost: false,
+            present_lost: None,
             parent: None,
             pool,
             activation_seq: 0,
