@@ -1,7 +1,7 @@
-//! The venue's book, accounts and matching (RFC 016 rules 4 to 8 and 11): a message that arrives
+//! The venue's book, accounts and matching (RFC 016 rules 4 to 9 and 11): a message that arrives
 //! on a session goes in, and what the venue says and reports comes out, in order. It holds no
-//! clock and draws nothing, and it is not yet connected to the domain's events: latency, the
-//! throttle, market data, faults' notices and bars are around it.
+//! clock and draws nothing; latency, the throttle, publication, the notices and the bars are
+//! around it, in the domain's `live` state.
 //!
 //! Every value is an integer. Rule 11's bounds make every sum fit: a price is at most 2²⁴ − 1
 //! price steps, a position and an order at most 2³² − 1 lots, and no order is taken whose worst
@@ -102,12 +102,35 @@ impl Account {
         }
     }
 
+    /// How many orders rest.
+    pub fn resting_orders(&self) -> usize {
+        self.orders.len()
+    }
+
     fn resting_mut(&mut self, side: Side) -> &mut u64 {
         match side {
             Side::Buy => &mut self.buying,
             Side::Sell => &mut self.selling,
         }
     }
+}
+
+/// The market data of rule 4: the best bid and ask with the quantity at each, the last trade and
+/// whether trading is halted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Data {
+    pub bid: Option<Level>,
+    pub ask: Option<Level>,
+    pub last: Option<Level>,
+    pub halted: bool,
+}
+
+/// One price of a side with all that rests there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Depth {
+    pub price: i64,
+    pub quantity: u64,
+    pub orders: u64,
 }
 
 /// One side of the book: each price's orders in arrival order.
@@ -124,6 +147,7 @@ struct Incoming {
 }
 
 /// The venue of the one instrument.
+#[derive(Clone, Debug)]
 pub struct Venue {
     instrument: u32,
     min_price: i64,
@@ -134,8 +158,8 @@ pub struct Venue {
     last: Option<Level>,
     accounts: BTreeMap<u32, Account>,
     /// The fault-injection switch of the domain crate's tests (RFC 015 rule 19): the operation
-    /// whose check is made to fail. It is private, and only this module's tests set it.
-    fail: Option<&'static str>,
+    /// whose check is made to fail. Only the crate's tests set it.
+    pub(crate) fail: Option<&'static str>,
 }
 
 impl Venue {
@@ -213,6 +237,51 @@ impl Venue {
         }
     }
 
+    /// A side's levels from the best price: bids from the highest, asks from the lowest.
+    pub fn depth(&self, side: Side) -> Vec<Depth> {
+        let level = |(price, queue): (&i64, &VecDeque<Resting>)| Depth {
+            price: *price,
+            // Bounded by the sessions' position limits, which 64 bits hold many times over.
+            quantity: queue.iter().map(|o| o.remaining).sum(),
+            orders: queue.len() as u64,
+        };
+        match side {
+            Side::Buy => self.bids.iter().rev().map(level).collect(),
+            Side::Sell => self.asks.iter().map(level).collect(),
+        }
+    }
+
+    /// The market data as the book stands.
+    pub fn data(&self) -> Data {
+        let best = |found: Option<(&i64, &VecDeque<Resting>)>| {
+            found.map(|(price, queue)| Level {
+                price: *price,
+                quantity: queue.iter().map(|o| o.remaining).sum(),
+            })
+        };
+        Data {
+            bid: best(self.bids.last_key_value()),
+            ask: best(self.asks.first_key_value()),
+            last: self.last,
+            halted: self.halted,
+        }
+    }
+
+    /// Cancel what a faulted owner still has resting, by `client-id` (rule 9).
+    pub fn cancel_faulted(&mut self, session: u32) -> Vec<Out> {
+        let orders: Vec<(u64, (Side, i64))> = match self.accounts.get(&session) {
+            Some(a) if a.faulted => a.orders.iter().map(|(id, at)| (*id, *at)).collect(),
+            _ => Vec::new(),
+        };
+        orders
+            .into_iter()
+            .filter_map(|(client_id, (side, price))| {
+                let order = self.remove(side, price, session, client_id)?;
+                Some(self.cancelled(session, client_id, order.remaining, Cancellation::Faulted))
+            })
+            .collect()
+    }
+
     pub fn account(&self, session: u32) -> Option<&Account> {
         self.accounts.get(&session)
     }
@@ -229,6 +298,19 @@ impl Venue {
             return Ok(Vec::new());
         };
         let mut out = Vec::new();
+        // Nothing of a faulted session trades after its fault (rule 4): an order that arrives is
+        // cancelled with no check, and nothing else draws an answer.
+        if account.faulted {
+            if let Ok(ToVenue::Order {
+                client_id,
+                quantity,
+                ..
+            }) = decode_to_venue(payload)
+            {
+                out.push(self.cancelled(session, client_id, quantity, Cancellation::Faulted));
+            }
+            return Ok(out);
+        }
         match decode_to_venue(payload) {
             Err(m) => {
                 // A malformed order's readable id is used up too; a cancel's names an order.

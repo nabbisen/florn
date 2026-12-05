@@ -24,7 +24,6 @@ fn trap_at_twenty() -> Market {
 }
 
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn nothing_of_a_faulted_session_trades_after_its_fault() {
     let run = trap_at_twenty().run();
     let faulted = Cancellation::Faulted;
@@ -37,8 +36,9 @@ fn nothing_of_a_faulted_session_trades_after_its_fault() {
             (0, welcome()),
             (15, rested(1, 5)),
             (15, rested(2, 1)),
-            (16, filled(1, 10_000, 1, 4, Liquidity::Resting)),
+            // The publication of tick 15's changes comes before the arrivals of tick 16.
             (16, ask(5, None)),
+            (16, filled(1, 10_000, 1, 4, Liquidity::Resting)),
             (17, ask(4, last)),
             // The bid in flight at the fault, on arrival.
             (20, cancelled(3, 1, faulted)),
@@ -84,7 +84,6 @@ fn nothing_of_a_faulted_session_trades_after_its_fault() {
 
 /// A fault at `init` is heard as any other (RFC 015 finding C-5 (a)).
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn a_fault_at_init_is_heard() {
     let run = market(vec![
         agent("f", 5, "").trap_init(),
@@ -102,7 +101,6 @@ fn a_fault_at_init_is_heard() {
 }
 
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn under_stop_run_a_fault_ends_the_run() {
     let mut m = trap_at_twenty();
     m.table = "faulted-policy = \"stop-run\"\n".to_string();

@@ -16,7 +16,6 @@ fn quiet(flow: bool) -> Market {
 
 /// Each request: its target, kind, key and value, and the code and the field of its refusal.
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn a_request_the_market_would_not_apply_is_refused() {
     let invalid = |field: &str| {
         (
@@ -95,7 +94,6 @@ fn a_request_the_market_would_not_apply_is_refused() {
 
 /// A scheduled change is refused at load, naming its field (RFC 004 rule 20).
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn a_scheduled_change_is_refused_with_the_same_codes() {
     let refused = |flow, changes: String| {
         let mut m = quiet(flow);
@@ -137,7 +135,6 @@ fn a_scheduled_change_is_refused_with_the_same_codes() {
 
 /// The model price is set at its instant, and is the world's to say, not the venue's.
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn the_model_price_is_set_by_a_shock_and_by_a_request() {
     let mut m = quiet(true);
     m.changes = change(50, "model-price", "price", "101.00CR");

@@ -895,7 +895,11 @@ fn crowd(n: u32, attrs: &str) -> Vec<Notification> {
 /// As [`crowd`], each session with the attributes `attrs` gives it.
 fn uneven(n: u32, attrs: impl Fn(u32) -> String) -> Vec<Notification> {
     let ports: Vec<String> = (0..n).map(|i| session_port(i, &format!("s{i}"))).collect();
-    let mut text = deck().text();
+    // These cases are of the sums: the instant's bound (RFC 016 rule 13), which crowds of this
+    // size also pass, is held off by the largest `events-per-instant`.
+    let mut text = deck()
+        .text()
+        .replace("[order]\n", "[order]\nevents-per-instant = 10000000\n");
     let start = text.find("[[actors]]").expect("the actors");
     text.truncate(start);
     text.push_str(&builtin(1, "venue", "market/venue", &ports.join(", ")));

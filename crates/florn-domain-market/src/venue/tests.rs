@@ -571,6 +571,74 @@ fn a_faulted_owners_orders_are_cancelled_when_met_and_never_filled() {
     assert_eq!(account(&v, B), (0, 0));
 }
 
+/// Rule 4: what arrives from a session already marked faulted is decoded and goes no further.
+/// An order is cancelled with no check, so one that would be refused is cancelled too; a cancel
+/// and a malformed message draw nothing. Position, cash and the book stay.
+#[test]
+fn what_arrives_from_a_faulted_session_goes_no_further() {
+    let mut v = venue();
+    sell(&mut v, C, 1, 10_000, 5);
+    sell(&mut v, A, 1, 10_020, 1);
+    buy(&mut v, A, 2, 10_000, 2);
+    v.set_faulted(A);
+    v.set_halted(true);
+    let before = (book(&v, Side::Buy), book(&v, Side::Sell), account(&v, A));
+    // It would meet C's ask; and one whose id is used, and one of no quantity.
+    assert_eq!(
+        buy(&mut v, A, 3, 10_000, 1),
+        [cancelled(A, 3, 1, Cancellation::Faulted)]
+    );
+    assert_eq!(
+        buy(&mut v, A, 1, 20_000, 0),
+        [cancelled(A, 1, 0, Cancellation::Faulted)]
+    );
+    assert!(cancel(&mut v, A, 1).is_empty());
+    assert!(arrive(&mut v, A, &[9; 40]).is_empty());
+    assert_eq!(
+        (book(&v, Side::Buy), book(&v, Side::Sell), account(&v, A)),
+        before
+    );
+    // The notice then cancels what it still has resting, and nobody else's.
+    assert_eq!(
+        v.cancel_faulted(A),
+        [cancelled(A, 1, 1, Cancellation::Faulted)]
+    );
+    assert!(v.cancel_faulted(A).is_empty());
+    assert!(v.cancel_faulted(C).is_empty());
+    assert_eq!(book(&v, Side::Sell), [(10_000, C, 1, 3)]);
+}
+
+/// Rule 4's six values and flags, and the levels an inspection shows.
+#[test]
+fn the_market_data_is_the_best_of_each_side_with_all_that_rests_there() {
+    let mut v = venue();
+    assert_eq!(v.data(), Data::default());
+    sell(&mut v, B, 1, 10_010, 2);
+    sell(&mut v, C, 1, 10_010, 3);
+    sell(&mut v, B, 2, 10_020, 4);
+    buy(&mut v, A, 1, 9_990, 1);
+    buy(&mut v, A, 2, 10_010, 1);
+    v.set_halted(true);
+    let level = |price, quantity| Some(Level { price, quantity });
+    let data = Data {
+        bid: level(9_990, 1),
+        ask: level(10_010, 4),
+        last: level(10_010, 1),
+        halted: true,
+    };
+    assert_eq!(v.data(), data);
+    let depth = |price, quantity, orders| Depth {
+        price,
+        quantity,
+        orders,
+    };
+    assert_eq!(
+        v.depth(Side::Sell),
+        [depth(10_010, 4, 2), depth(10_020, 4, 1)]
+    );
+    assert_eq!(v.depth(Side::Buy), [depth(9_990, 1, 1)]);
+}
+
 /// Fault injection (RFC 015 rule 19): each checked step, made to fail, is the Host's defect named.
 #[test]
 fn a_failed_checked_step_is_market_arithmetic_naming_the_operation() {

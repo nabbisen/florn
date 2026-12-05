@@ -7,19 +7,28 @@ use florn_host::Advance;
 use market_kit::*;
 
 /// `m` quotes two levels of asks and one of bids; `t` buys three lots, then seven of the five
-/// that are left.
+/// that are left. The first price bar closes at tick 150.
 fn traded() -> Market {
-    market(vec![
+    let mut m = market(vec![
         agent("m", 5, "10:S,10010,5;10:S,10010,2;10:S,10020,1;10:B,9990,4"),
         agent("t", 5, "30:B,m,3;50:B,m,7"),
-    ])
+    ]);
+    m.end = 200;
+    m.bar_span = 150;
+    m
+}
+
+/// The run at tick 100, within the first span.
+fn at_a_hundred() -> florn_conformance::host::Host {
+    let mut run = traded().start();
+    run.advance(Advance::ToTick(100));
+    run
 }
 
 const SESSIONS: &str =
     "owner|state|faulted-at|position|cash|profit-and-loss|resting|in-flight|not-sent";
 
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn before_a_trade_there_is_no_price_yet() {
     let mut run = traded().start();
     run.advance(Advance::ToTick(31));
@@ -32,9 +41,8 @@ fn before_a_trade_there_is_no_price_yet() {
 }
 
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn the_venue_shows_its_book_and_every_account() {
-    let run = traded().run();
+    let run = at_a_hundred();
     let want = [
         ("kind", "venue"),
         ("instrument", "ACME"),
@@ -61,7 +69,6 @@ fn the_venue_shows_its_book_and_every_account() {
 /// At most five levels of a side in its table, every level in the depth, bids from the highest
 /// and asks from the lowest.
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn the_depth_has_every_level_and_a_side_its_best_five() {
     let script: Vec<String> = (0..7)
         .flat_map(|i| {
@@ -80,7 +87,6 @@ fn the_depth_has_every_level_and_a_side_its_best_five() {
 }
 
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn a_session_shows_its_delays_its_limits_and_its_row() {
     let run = traded().run();
     let want = [
@@ -106,7 +112,6 @@ fn a_session_shows_its_delays_its_limits_and_its_row() {
 
 /// Looking changes nothing (RFC 001 rule 39).
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn an_inspection_leaves_the_run_as_it_was() {
     let plain = traded().run();
     let mut watched = traded().start();

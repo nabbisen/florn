@@ -62,6 +62,7 @@ pub struct Market {
     pub end: u64,
     pub tie: &'static str,
     pub seed: u64,
+    /// Ticks; zero for one less than the end, the longest the venue takes.
     pub bar_span: u64,
     /// Lines of the `[market]` table.
     pub table: String,
@@ -81,7 +82,7 @@ pub fn market(agents: Vec<Agent>) -> Market {
         end: 100,
         tie: "by-identity",
         seed: 1,
-        bar_span: 100,
+        bar_span: 0,
         table: String::new(),
         order: String::new(),
         changes: String::new(),
@@ -132,7 +133,10 @@ impl Market {
             self.tie,
             self.order,
             self.seed,
-            self.bar_span,
+            match self.bar_span {
+                0 => self.end - 1,
+                span => span,
+            },
             self.table,
             ports.join(", "),
         );

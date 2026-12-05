@@ -6,24 +6,36 @@
 //! An agent is a guest of the world [`AGENT_WORLD`] (rule 11), and what it exchanges with the
 //! venue is read by [`wire`] (rule 12).
 //!
+//! The venue (RFC 016) is the built-in `market/venue`: it matches the book of [`venue`], and
+//! around it are the sessions' latency and throttle, market data, bars, the trading state, faults
+//! and the inspections.
+//!
 //! The domain is **discrete** (RFC 001 section 1.1): every value it computes is an integer, and
 //! nothing here uses floating point (FIN-012). The kernel knows nothing of this crate (ARCH-006).
 //!
-//! What the venue and the flow do (RFC 016) is not here yet: a market scenario is checked and
-//! composed, and nothing travels on its sessions. The units that add it are in
+//! What the flow does (RFC 016 rule 10) and the market's checkpoint (rule 16) are not here yet: a
+//! flow's session is there and its flow sends nothing. The units that add them are in
 //! `rfcs/handoffs/015-market-domain/task-breakdown-pr-plan.md`.
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeSet;
 
 use florn_admission::manifest::ModuleManifest;
-use florn_control::{Ends, Notification, Scope, Severity, Value};
-use florn_host::domain::{Action, BuiltinEvent, Domain, DomainEvent, DomainWorld, Guest};
+use florn_control::Notification;
+use florn_control::message::InspectField;
+use florn_host::domain::{
+    Action, BuiltinEvent, Domain, DomainEvent, DomainWorld, EndRequest, Guest,
+};
 use florn_host::{CallIn, FaultPolicy, OtherDomain};
 use florn_kernel::{Delivery, Identity, Instant, Sink};
 use florn_model::Manifest;
 use florn_model::manifest::DomainMap;
 
+use live::Live;
+
+mod change;
+mod inspect;
+mod live;
 mod modules;
 mod money;
 mod read;
@@ -54,6 +66,8 @@ pub struct MarketDomain {
     config: Option<Config>,
     /// The unit symbols of the other domains the composed scenario declares (rule 5).
     taken: BTreeSet<String>,
+    /// The market of the run, once composed.
+    live: Option<Live>,
 }
 
 impl MarketDomain {
@@ -67,6 +81,7 @@ impl MarketDomain {
             others,
             config: None,
             taken: BTreeSet::new(),
+            live: None,
         }
     }
 
@@ -91,6 +106,18 @@ impl Domain for MarketDomain {
 
     fn builtin_kinds(&self) -> Vec<&'static str> {
         vec![VENUE, FLOW]
+    }
+
+    fn builtin_channels(&self, kind: &str) -> Vec<u32> {
+        if kind == VENUE {
+            vec![live::TRADE_CHANNEL, live::BAR_CHANNEL]
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn intervention_kinds(&self) -> Vec<&'static str> {
+        vec![change::TRADING, change::MODEL_PRICE]
     }
 
     fn classes(&self) -> Vec<(u8, &'static str)> {
@@ -122,6 +149,7 @@ impl Domain for MarketDomain {
     fn compose(&mut self, scenario: &Manifest, _root_seed: u64) {
         self.config = read::read(scenario, &self.others).0;
         self.taken = read::declared_units(scenario, &self.others);
+        self.live = self.config.as_ref().and_then(|c| Live::new(scenario, c));
     }
 
     fn validate_module(&self, module: &str, manifest: &ModuleManifest) -> Vec<Notification> {
@@ -157,53 +185,75 @@ impl Domain for MarketDomain {
 
     fn deliver(
         &mut self,
-        _now: Instant,
-        _origin: Identity,
+        now: Instant,
+        origin: Identity,
         _seq: u64,
-        _port: u32,
-        _payload: &[u8],
+        port: u32,
+        payload: &[u8],
         _dead: &BTreeSet<Identity>,
     ) -> Vec<Delivery> {
-        Vec::new()
+        // A message to a faulted owner is dropped where it arrives (rule 2).
+        self.live
+            .as_mut()
+            .map_or_else(Vec::new, |l| l.deliver(now, origin, port, payload))
     }
 
-    /// No change reaches the market yet: `validate` refuses every one.
+    /// A change without a `kind` does not exist here: `validate` refuses each.
     fn change(&mut self, _now: Instant, _target: Identity, _payload: &DomainMap) -> Vec<Action> {
         Vec::new()
     }
 
-    /// The domain declares no intervention kind yet, so the Host asks this of none.
     fn check_intervention(
         &self,
-        _target: Identity,
-        _kind: &str,
-        _content: &DomainMap,
+        target: Identity,
+        kind: &str,
+        content: &DomainMap,
     ) -> Result<(), Box<Notification>> {
-        Err(Box::new(
-            Notification::new(
-                "control.invalid",
-                Severity::Error,
-                Scope::run(),
-                Ends::Command,
-            )
-            .with("command", Value::Name("intervene".into()))
-            .with("reason", Value::Enum("wrong-type".into()))
-            .with("field", Value::Text("kind".into())),
-        ))
+        match &self.live {
+            Some(live) => change::read(live, target, kind, content).map(|_| ()),
+            None => Err(change::invalid("kind")),
+        }
     }
 
     fn intervene(
         &mut self,
         _now: Instant,
-        _target: Identity,
-        _kind: &str,
-        _content: &DomainMap,
+        target: Identity,
+        kind: &str,
+        content: &DomainMap,
     ) -> Vec<Action> {
-        Vec::new()
+        let Some(live) = self.live.as_mut() else {
+            return Vec::new();
+        };
+        match change::read(live, target, kind, content) {
+            Ok(change) => change::apply(live, change),
+            Err(_) => Vec::new(),
+        }
     }
 
-    fn event(&mut self, _event: &DomainEvent, _alive: bool) -> Vec<Action> {
-        Vec::new()
+    fn event(&mut self, event: &DomainEvent, alive: bool) -> Vec<Action> {
+        self.live
+            .as_mut()
+            .map_or_else(Vec::new, |l| l.event(event, alive))
+    }
+
+    fn faulted(&mut self, now: Instant, actor: Identity) -> Vec<Action> {
+        self.live
+            .as_mut()
+            .map_or_else(Vec::new, |l| l.faulted(now, actor))
+    }
+
+    fn take_notices(&mut self) -> Vec<Notification> {
+        self.live.as_mut().map_or_else(Vec::new, Live::take_notices)
+    }
+
+    fn end_requested(&mut self) -> Option<EndRequest> {
+        let failed = self.live.as_mut().is_some_and(Live::take_failure);
+        failed.then_some(EndRequest::HostFault)
+    }
+
+    fn inspect(&self, target: Identity) -> Option<Vec<InspectField>> {
+        self.live.as_ref().and_then(|l| inspect::inspect(l, target))
     }
 
     fn answer(
@@ -215,12 +265,44 @@ impl Domain for MarketDomain {
         None
     }
 
-    fn builtin(
-        &mut self,
-        _actor: Identity,
-        _kind: &str,
-        _event: &BuiltinEvent<'_>,
-        _sink: &mut Sink,
-    ) {
+    fn builtin(&mut self, _actor: Identity, kind: &str, event: &BuiltinEvent<'_>, sink: &mut Sink) {
+        let Some(live) = self.live.as_mut() else {
+            return;
+        };
+        if kind == VENUE {
+            live.venue_event(event, sink);
+        } else if let BuiltinEvent::Domain(event) = event {
+            // The flow does nothing yet; a `throttled` notice of its session is done with.
+            live.event(event, true);
+        }
+    }
+
+    /// The venue's channels with their fields (RFC 015 rule 8).
+    fn telemetry(&self) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
+        let fields = |list: &[(&'static str, &'static str)]| list.to_vec();
+        vec![
+            (
+                "trade",
+                fields(&[
+                    ("price", "s64"),
+                    ("quantity", "u64"),
+                    ("buyer", "u64"),
+                    ("seller", "u64"),
+                    ("aggressor-side", "u64"),
+                ]),
+            ),
+            (
+                "bar",
+                fields(&[
+                    ("start", "u64"),
+                    ("open", "s64"),
+                    ("high", "s64"),
+                    ("low", "s64"),
+                    ("close", "s64"),
+                    ("volume", "u64"),
+                    ("trades", "u64"),
+                ]),
+            ),
+        ]
     }
 }

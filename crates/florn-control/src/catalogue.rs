@@ -197,6 +197,9 @@ pub enum Code {
     MarketTelemetryFloat,
     MarketTieByIdentity,
     MarketArithmetic,
+    MarketInstantBound,
+    MarketAgentFaulted,
+    MarketThrottled,
 }
 
 impl Code {
@@ -1721,6 +1724,30 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Error,
         scope: ScopeKind::Run,
         ends: Ends::Run,
+    },
+    Entry {
+        code: Code::MarketInstantBound,
+        name: "market.instant-bound",
+        params: &[("needed", ParamType::Count), ("limit", ParamType::Count)],
+        severity: Severity::Error,
+        scope: ScopeKind::File,
+        ends: Ends::Command,
+    },
+    Entry {
+        code: Code::MarketAgentFaulted,
+        name: "market.agent-faulted",
+        params: &[("actor", ParamType::Name), ("cancelled", ParamType::Count)],
+        severity: Severity::Warning,
+        scope: ScopeKind::Actor,
+        ends: Ends::Nothing,
+    },
+    Entry {
+        code: Code::MarketThrottled,
+        name: "market.throttled",
+        params: &[("actor", ParamType::Name), ("total", ParamType::Count)],
+        severity: Severity::Warning,
+        scope: ScopeKind::Actor,
+        ends: Ends::Nothing,
     },
 ];
 

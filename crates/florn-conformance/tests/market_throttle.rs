@@ -13,7 +13,6 @@ use market_kit::*;
 /// and a seventh at tick 17 goes through. Each notice is written when it arrives, so the first
 /// one's `total` counts the loss of tick 11 too.
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn what_passes_the_bound_is_not_sent_and_one_notice_per_instant_says_it() {
     let run = market(vec![
         agent("f", 5, "10:F,5,1,1;11:B,1,1;17:B,1,1").attrs("max-in-flight = 3"),
@@ -44,7 +43,6 @@ fn what_passes_the_bound_is_not_sent_and_one_notice_per_instant_says_it() {
 
 /// A cancel is named by the order's `client-id`.
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn a_lost_cancel_is_named_by_its_orders_id() {
     let run = market(vec![
         agent("f", 5, "10:B,1,1;10:C,1;10:B,1,1").attrs("max-in-flight = 1"),
@@ -57,7 +55,6 @@ fn a_lost_cancel_is_named_by_its_orders_id() {
 /// still in flight and loses an order; the venue then handles the two, and a `market-data`
 /// arrives at the same instant: what the agent sends on it is lost too.
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn once_one_is_lost_every_later_send_of_the_instant_is_lost() {
     let mut m = market(vec![
         agent("f", 5, "10:F,2,1,1;15:F,1,1,1")
@@ -131,7 +128,6 @@ fn check_flood(run: &host::Host) {
 }
 
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn a_flooder_stays_alive_beside_a_market_maker_that_keeps_quoting() {
     let mut run = flood().start();
     assert_eq!(run.run_to_end(), florn_host::EndReason::EndReached);
@@ -141,7 +137,6 @@ fn a_flooder_stays_alive_beside_a_market_maker_that_keeps_quoting() {
 /// Two sessions at one latency with the defaults: `F` 32, `O` 200, so `F + D·(2·O + 5·F + 2·N)`
 /// is 596, and half of `events-per-instant` must hold it.
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn a_scenario_whose_instant_could_pass_half_the_limit_is_refused() {
     let mut m = flood();
     m.order = "events-per-instant = 1190\n".to_string();
@@ -162,7 +157,6 @@ fn a_scenario_whose_instant_could_pass_half_the_limit_is_refused() {
 /// RFC 016 rule 13's own example: twenty agents at twenty latencies and one flow at one of them
 /// are refused with the defaults, and run with every session at `max-resting = 10`.
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn twenty_latencies_are_refused_with_the_defaults_and_run_with_less_resting() {
     let build = |attrs: &str| {
         let mut m = market(

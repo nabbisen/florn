@@ -699,7 +699,8 @@ fn accepted(s: &Scenario) {
 fn an_agent_is_admitted_and_the_venues_messages_reach_it() {
     let bytes = guests::bytes("market_listener");
     let mut run = start(&scenario(bytes, AGENT, "")).unwrap_or_else(|e| panic!("{e:?}"));
-    // Nothing trades yet: a test intervention stands where the venue will (rule 17).
+    // The venue sends `instrument` itself (RFC 016 rule 9); a test intervention (rule 17)
+    // stands for the messages that nothing here makes it send.
     let instrument = from_venue()[0].0.clone();
     let data = from_venue()[5].0.clone();
     for (at, payload) in [(10, instrument), (20, data), (30, b"hello".to_vec())] {
@@ -720,7 +721,9 @@ fn an_agent_is_admitted_and_the_venues_messages_reach_it() {
             .map(|(_, p)| p)
             .collect()
     };
-    assert_eq!(told(1), [[s(1), s(100_000)].concat()]);
+    // The venue's `instrument` and then the intervention's.
+    let heard = [s(1), s(100_000)].concat();
+    assert_eq!(told(1), [heard.clone(), heard]);
     assert_eq!(told(2), [[&s(99)[..], &[1]].concat()]);
     assert_eq!(
         told(0),

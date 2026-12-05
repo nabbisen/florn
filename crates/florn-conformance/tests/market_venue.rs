@@ -11,7 +11,6 @@ use florn_host::Advance;
 use market_kit::*;
 
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn a_buy_into_an_empty_book_rests_and_is_published_once() {
     let run = market(vec![agent("a", 5, "10:B,10000,5"), agent("o", 3, "")]).run();
     let bid = data(Some((10_000, 5)), None, None, false);
@@ -33,7 +32,6 @@ fn two_levels() -> Market {
 }
 
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn a_buy_across_two_levels_is_told_to_each_side_in_order_and_published_once() {
     let run = two_levels().run();
     let ask = data(None, Some((10_010, 3)), None, false);
@@ -71,7 +69,6 @@ fn a_buy_across_two_levels_is_told_to_each_side_in_order_and_published_once() {
 /// Ten orders of one activation, each a new best bid, and a halt in their tick: ten answers and
 /// one `market-data`, with the state after the tenth and the halt.
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn one_tick_of_changes_is_published_once() {
     let ten: Vec<String> = (1..=10).map(|i| format!("10:B,{},1", 10_000 + i)).collect();
     let script = format!("{};11:B,10020,1", ten.join(";"));
@@ -80,8 +77,19 @@ fn one_tick_of_changes_is_published_once() {
     run.intervene_map(None, WORLD, &content("trading", "state", "halted"))
         .expect("a halt");
     run.run_to_end();
-    assert_eq!(logged(&run, "intervention.applied").len(), 1);
-    assert_eq!(logged(&run, "intervention.applied")[0].0, 15);
+    // Applied at once at tick 15, after that instant's arrivals.
+    let applied: Vec<u64> = run
+        .log()
+        .entries()
+        .iter()
+        .filter(|e| e.notification.code == "intervention.applied")
+        .flat_map(|e| e.notification.params.iter())
+        .filter_map(|(_, v)| match v {
+            florn_control::Value::Instant(at) => Some(at.tick),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(applied, [15]);
     let published = data(Some((10_010, 1)), None, None, true);
     let mut want = vec![(5, welcome())];
     want.extend((1..=10).map(|id| (20, rested(id, 1))));
@@ -93,7 +101,6 @@ fn one_tick_of_changes_is_published_once() {
 }
 
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn equal_prices_fill_in_the_order_the_tie_policy_handles_the_arrivals() {
     let case = |tie, seed: u64| {
         let mut m = market(vec![
@@ -133,7 +140,6 @@ fn at_fifty() -> Market {
 /// A scheduled halt is class 0: the arrivals of its tick meet a halted venue. So does a halt
 /// requested for a later tick. Trading resumes the same way.
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn a_scheduled_halt_comes_before_the_arrivals_of_its_tick() {
     let ask = data(None, Some((10_000, 2)), None, false);
     let shut = data(None, None, None, true);
@@ -180,7 +186,6 @@ fn a_scheduled_halt_comes_before_the_arrivals_of_its_tick() {
 
 /// A halt applied at once at tick 50 lands after that tick's arrivals.
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn a_halt_applied_at_once_comes_after_the_arrivals_of_its_instant() {
     let mut run = at_fifty().start();
     run.advance(Advance::ToTick(51));
@@ -206,13 +211,13 @@ fn a_halt_applied_at_once_comes_after_the_arrivals_of_its_instant() {
 /// A trade at a span's end is in the later span; a span without a trade has no bar; the span
 /// that holds the end is not reported.
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn the_bars_are_what_a_hand_computation_gives() {
     let mut m = market(vec![
         agent("m", 5, "10:S,10000,10;10:S,10010,10;10:B,9990,10"),
         agent("t", 5, "45:B,m,2;65:B,m,9;95:B,m,1;345:S,m,1;415:B,m,1"),
     ]);
     m.end = 450;
+    m.bar_span = 100;
     let run = m.run();
     let ticks: Vec<u64> = trades(&run).iter().map(|(at, _)| *at).collect();
     assert_eq!(ticks, [50, 70, 70, 100, 350, 420]);
@@ -228,9 +233,9 @@ fn the_bars_are_what_a_hand_computation_gives() {
 }
 
 /// At one instant: the shock (class 0), the bar's timer (class 1), the arrivals (class 9), then
-/// the reports (class 10).
+/// the reports (class 10). A scheduled change activates nobody and leaves no record of its own:
+/// that it came first is shown by the arrival of its instant being refused.
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn one_instant_is_handled_in_the_order_of_the_classes() {
     let mut m = market(vec![
         agent("b", 5, "10:S,10000,5"),
@@ -240,27 +245,26 @@ fn one_instant_is_handled_in_the_order_of_the_classes() {
         agent("c", 5, "95:B,10000,1"),
     ]);
     m.end = 200;
+    m.bar_span = 100;
     m.changes = change(100, "trading", "state", "halted");
     let run = m.run();
-    let at_hundred: Vec<u8> = run
-        .records()
-        .expect("records")
-        .iter()
-        .filter_map(|r| match r {
-            florn_kernel::trace::Record::Handled { key, .. }
-                if key.tick == 100 && key.microstep == 0 =>
-            {
-                Some(key.class)
-            }
-            _ => None,
-        })
-        .collect();
-    let mut sorted = at_hundred.clone();
-    sorted.sort_unstable();
-    assert_eq!(at_hundred, sorted);
-    for class in [0, 1, 9, 10] {
-        assert!(at_hundred.contains(&class), "{class}: {at_hundred:?}");
-    }
+    let classes = |microstep| -> Vec<u8> {
+        run.records()
+            .expect("records")
+            .iter()
+            .filter_map(|r| match r {
+                florn_kernel::trace::Record::Handled { key, .. }
+                    if key.tick == 100 && key.microstep == microstep =>
+                {
+                    Some(key.class)
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(classes(0), [1, 9, 9, 10]);
+    // The notice of the change of the trading state, at the next microstep.
+    assert_eq!(classes(1), [11]);
     // The bar of the first span is reported at 100, before the arrival there is refused.
     assert_eq!(
         bars(&run),
@@ -272,7 +276,6 @@ fn one_instant_is_handled_in_the_order_of_the_classes() {
 /// Rule 2: every delivery with a delay is a flight; a `throttled` notice, which goes back to its
 /// sender, is none, and nor is a message that was not sent.
 #[test]
-#[ignore = "the venue around the book is the next commit"]
 fn every_message_that_travels_is_a_flight_and_the_notice_is_none() {
     let mut options = host::options();
     options.display = true;
@@ -292,8 +295,34 @@ fn every_message_that_travels_is_a_flight_and_the_notice_is_none() {
         })
         .collect();
     let at = |tick| flights.iter().filter(|(_, _, sent)| *sent == tick).count();
-    assert!(flights.iter().all(|(c, d, _)| *c == 100 && *d == 5));
+    // A flight names its connection by its place among the scenario's: the one session.
+    assert!(flights.iter().all(|(c, d, _)| *c == 0 && *d == 5));
     // The instrument; the sixteen orders sent; their answers; the publication.
     assert_eq!((at(0), at(10), at(15), at(16)), (1, 16, 16, 1));
     assert_eq!(flights.len(), 34);
+}
+
+/// Rule 4: flows receive no `market-data`; rule 9: they do receive `instrument`.
+#[test]
+fn a_flows_session_is_told_the_instrument_and_no_market_data() {
+    let mut m = market(vec![agent("a", 5, "10:B,10000,5")]);
+    m.flow = true;
+    let run = m.run();
+    assert_eq!(venue_sent(&run, 1), [(0, welcome())]);
+    assert!(told(&run, 2).contains(&(21, data(Some((10_000, 5)), None, None, false))));
+}
+
+/// Rule 4: the publication is sent only if the data differs from the last: an order that rests
+/// and is cancelled in one tick leaves nothing to publish.
+#[test]
+fn a_change_undone_within_its_tick_is_not_published() {
+    let run = market(vec![agent("a", 5, "10:B,10000,5;10:C,1")]).run();
+    assert_eq!(
+        told(&run, 2),
+        [
+            (5, welcome()),
+            (20, rested(1, 5)),
+            (20, cancelled(1, 5, Cancellation::Requested)),
+        ]
+    );
 }

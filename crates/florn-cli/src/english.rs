@@ -483,6 +483,25 @@ pub const TABLE: &[(&str, &str)] = &[
          defect of florn, not of the scenario.",
     ),
     (
+        "market.instant-bound",
+        "The market's events at one instant could reach {needed} in the worst case, but at most \
+        {limit} are allowed, half of events-per-instant. The worst case takes every session as \
+        full at once at every latency, so it refuses some scenarios that would run. Use fewer \
+        distinct latencies; or lower max-resting or max-in-flight (a lower max-resting on a \
+        flow's session also thins the model's book); or, where the scenario's [order] \
+        events-per-instant is below the Host's maximum, set a larger one.",
+    ),
+    (
+        "market.agent-faulted",
+        "{actor} faulted: its resting orders were cancelled ({cancelled}), and its position and \
+        cash stay as they were.",
+    ),
+    (
+        "market.throttled",
+        "{actor} sent more messages than its session allows in flight, and the excess was not \
+        sent ({total} so far); the session's inspector keeps the count.",
+    ),
+    (
         "market.tie-by-identity",
         "Messages that reach the venue at one instant are handled in the order of the actors' identities (tie = \"by-identity\"), so the lower identity wins every race; tie = \"by-seed\" shares them by the seed.",
     ),

@@ -146,6 +146,7 @@ pub(super) fn read(scenario: &Manifest, notes: &mut Notes) -> Sessions {
         }
     }
     sums(scenario, &sessions, notes);
+    instant_bound(scenario, &sessions, notes);
     Sessions(sessions)
 }
 
@@ -337,5 +338,33 @@ fn sums(scenario: &Manifest, sessions: &[Session], notes: &mut Notes) {
                 ],
             );
         }
+    }
+}
+
+/// RFC 016 rule 13: the market's events at one instant, in the worst case, are
+/// `F + D·(2·O + 5·F + 2·N)`, and half of the scenario's `events-per-instant` must hold them.
+fn instant_bound(scenario: &Manifest, sessions: &[Session], notes: &mut Notes) {
+    let sum =
+        |of: fn(&Session) -> u32| -> u128 { sessions.iter().map(|s| u128::from(of(s))).sum() };
+    let resting = sum(|s| s.limits.max_resting);
+    let in_flight = sum(|s| s.limits.max_in_flight);
+    let latencies: BTreeSet<u64> = sessions.iter().map(|s| s.limits.latency).collect();
+    let sessions = sessions.len() as u128;
+    // At most 500 sessions' counts, each at most 1,000: 128 bits hold it many times over.
+    let needed = in_flight + latencies.len() as u128 * (2 * resting + 5 * in_flight + 2 * sessions);
+    let allowed = scenario
+        .order
+        .events_per_instant
+        .unwrap_or(florn_kernel::Config::default().events_per_instant);
+    let limit = allowed / 2;
+    if needed > u128::from(limit) {
+        notes.push(
+            Code::MarketInstantBound,
+            Scope::file(&scenario.name),
+            vec![
+                Value::Count(u64::try_from(needed).unwrap_or(u64::MAX)),
+                Value::Count(limit),
+            ],
+        );
     }
 }
