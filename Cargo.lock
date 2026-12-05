@@ -1048,6 +1048,7 @@ dependencies = [
  "florn-engine",
  "florn-engine-web",
  "florn-host",
+ "florn-model",
  "florn-platform-web",
  "florn-ui-model",
  "florn-ui-scene",

@@ -21,7 +21,7 @@ pub use compound::{CallError, CallIn, Compound};
 pub use controller::Controller;
 pub use domain::{
     Action, BuiltinEvent, Domain, DomainEvent, DomainWorld, Domains, Guest, Limit, Numeric,
-    NumericField, Site, Tolerance,
+    NumericField, OtherDomain, Site, Tolerance,
 };
 pub use florn_admission::config::UnitDef;
 pub use florn_kernel::Advance;

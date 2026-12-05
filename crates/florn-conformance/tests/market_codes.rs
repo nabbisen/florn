@@ -213,7 +213,7 @@ fn a_venue_and_a_flow_are_accepted_and_composed() {
         ),
         (1, 100_000, Some(10_000))
     );
-    assert_eq!(instrument.price_step.number(10_050), "100.5");
+    assert_eq!(instrument.price_step.number(10_050), "100.50");
     assert_eq!(config.bar_span(), 100);
     assert_eq!(market.faulted_policy(), FaultPolicy::Drop);
     let (_, limits) = config.sessions()[0];
@@ -371,12 +371,42 @@ fn the_ids_and_the_bar_spans_ranges() {
         let found = deck().market(&format!("bar-span = {bad}")).codes();
         assert_eq!(found, ["market.key-type"], "{bad}");
     }
+}
+
+/// A value the author never wrote is said to be the default, so that nobody looks for it.
+#[test]
+fn a_refused_default_says_that_it_is_the_default() {
     // The default of one second is held to the range: this run ends within it.
     let p = deck().market("").only("market.key-range");
-    says(&p, &[("key", "bar-span"), ("found", "1s")]);
+    says(
+        &p,
+        &[
+            ("key", "bar-span"),
+            ("found", "1s"),
+            ("source", "the-default"),
+        ],
+    );
+    let p = deck().market("bar-span = \"1s\"").only("market.key-range");
+    says(&p, &[("found", "1s"), ("source", "as-written")]);
     let mut long = deck().market("");
     long.end = "2s";
     long.accepted();
+    // The largest size is the session's largest order, its default held to it too.
+    let small = || deck().session("latency = \"5ns\"\nmax-order = 5");
+    let p = small().only("market.param-range");
+    says(
+        &p,
+        &[
+            ("key", "max-size"),
+            ("found", "10"),
+            ("source", "the-default"),
+            ("maximum", "5"),
+        ],
+    );
+    let p = small()
+        .flow("mean-gap = \"10ns\"\nmax-size = 10")
+        .only("market.param-range");
+    says(&p, &[("found", "10"), ("source", "as-written")]);
 }
 
 #[test]
@@ -476,13 +506,13 @@ fn every_price_is_between_one_step_and_the_last_drawn_exactly() {
         let found = deck()
             .instrument("min-price", &format!("\"{bad}\""))
             .only("market.price-bounds");
-        says(&found, &[("minimum", "0.01 CR"), ("maximum", "1000 CR")]);
+        says(&found, &[("minimum", "0.01 CR"), ("maximum", "1000.00 CR")]);
     }
     // The least above the most.
     let p = deck()
         .instrument("min-price", "\"1000.01CR\"")
         .only("market.price-bounds");
-    says(&p, &[("value", "1000.01 CR"), ("maximum", "1000 CR")]);
+    says(&p, &[("value", "1000.01 CR"), ("maximum", "1000.00 CR")]);
     let one = deck()
         .instrument("min-price", "\"100CR\"")
         .instrument("max-price", "\"100CR\"");
@@ -505,7 +535,7 @@ fn the_model_price_may_be_either_end_and_a_currency_eight_letters() {
             .instrument("model-price", &format!("\"{end}\""))
             .accepted();
     }
-    for (outside, quantity) in [("1000.01CR", "1000.01 CR"), ("0CR", "0 CR")] {
+    for (outside, quantity) in [("1000.01CR", "1000.01 CR"), ("0CR", "0.00 CR")] {
         let p = deck()
             .instrument("model-price", &format!("\"{outside}\""))
             .only("market.price-bounds");
@@ -514,7 +544,7 @@ fn the_model_price_may_be_either_end_and_a_currency_eight_letters() {
             &[
                 ("value", quantity),
                 ("minimum", "0.01 CR"),
-                ("maximum", "1000 CR"),
+                ("maximum", "1000.00 CR"),
             ],
         );
     }
@@ -628,13 +658,6 @@ fn a_flows_parameters_each_end_of_each_range() {
         let p = with(&format!("{key} = \"1\"")).only("market.param-type");
         says(&p, &[("key", key)]);
     }
-    // The largest size is the session's largest order, its default held to it too.
-    let small = deck().session("latency = \"5ns\"\nmax-order = 5");
-    let p = small.only("market.param-range");
-    says(
-        &p,
-        &[("key", "max-size"), ("found", "10"), ("maximum", "5")],
-    );
     for within in ["1ns", "9223372036854775808ns"] {
         deck().flow(&format!("mean-gap = \"{within}\"")).accepted();
     }
@@ -752,28 +775,6 @@ fn a_session_has_the_venue_on_one_end_and_an_owner_on_the_other() {
 
 #[test]
 fn a_session_joins_session_ports_and_every_session_port_is_on_one() {
-    let text = deck().text().replacen(
-        "ports = [{ id = 0, name = \"s\", type = \"market/session\" }]",
-        "ports = [{ id = 0, name = \"s\", type = \"market/feed\" }]",
-        1,
-    );
-    let manifest = Manifest::parse(&text, &HostMaxima::native()).expect("parses");
-    let notes = domain::validate(
-        &host::domains().instantiate(&manifest).expect("the domains"),
-        &manifest,
-    );
-    let codes: Vec<&str> = notes.iter().map(|n| n.code.as_str()).collect();
-    // The core allows one domain per connection and knows no other type of the market's, so a
-    // session's port of another type is one the core also says it cannot resolve.
-    assert_eq!(
-        codes,
-        ["reference.unresolved", "market.port-type"],
-        "{text}"
-    );
-    says(
-        &params(&notes[1]),
-        &[("connection", "s1"), ("port", "s"), ("type", "market/feed")],
-    );
     // A port of the venue that leads nowhere.
     let text = deck().text().replace(
         "ports = [{ id = 0, name = \"s1\", type = \"market/session\" }]",
@@ -791,6 +792,51 @@ fn a_session_joins_session_ports_and_every_session_port_is_on_one() {
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert_eq!(notes[0].code, "market.session-unconnected");
     says(&params(&notes[0]), &[("actor", "venue"), ("port", "s2")]);
+}
+
+/// The notes on `text`, whatever refuses it.
+fn notes_on(text: &str) -> Vec<Notification> {
+    let manifest = Manifest::parse(text, &HostMaxima::native())
+        .unwrap_or_else(|e| panic!("{:?}\n{text}", e.codes()));
+    let domains = host::domains().instantiate(&manifest).expect("the domains");
+    domain::validate(&domains, &manifest)
+}
+
+/// One mistake, one message: a port the core cannot resolve is not also the market's to tell.
+#[test]
+fn a_port_the_core_refuses_is_told_once() {
+    // On a session: no type of the market's but its session's is known, so a session's port of
+    // another type is the core's, and neither its ends nor its count are spoken of.
+    let text = deck().text().replacen(
+        "ports = [{ id = 0, name = \"s\", type = \"market/session\" }]",
+        "ports = [{ id = 0, name = \"s\", type = \"market/feed\" }]",
+        1,
+    );
+    let notes = notes_on(&text);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(notes[0].code, "reference.unresolved");
+    // On no session: a built-in's only port, and one beside its session's.
+    let feed = "{ id = 0, name = \"x\", type = \"market/feed\" }";
+    let alone = builtin(3, "idle", "market/flow", feed) + "[actors.config]\nmean-gap = \"10ns\"\n";
+    assert_eq!(deck().more(&alone).codes(), ["reference.unresolved"]);
+    let beside = deck().text().replace(
+        "type = \"market/session\" }]\n\n[[actors]]\nid = 2",
+        "type = \"market/session\" }, { id = 1, name = \"x\", type = \"market/feed\" }]\n\n[[actors]]\nid = 2",
+    );
+    let codes: Vec<String> = notes_on(&beside).into_iter().map(|n| n.code).collect();
+    assert_eq!(codes, ["reference.unresolved"], "{beside}");
+    // Another declared domain's port: an unknown type is the core's, a known one the market's.
+    for (ty, code) in [
+        ("network/bogus", "reference.unresolved"),
+        ("network/interface", "module.port-type-unknown"),
+    ] {
+        let port = format!("{{ id = 0, name = \"x\", type = \"{ty}\" }}");
+        let idle =
+            builtin(3, "idle", "market/flow", &port) + "[actors.config]\nmean-gap = \"10ns\"\n";
+        let mut with_network = deck().more(&idle);
+        with_network.domains = r#"["core", "market", "network"]"#;
+        assert_eq!(with_network.codes(), [code], "{ty}");
+    }
 }
 
 #[test]
@@ -966,5 +1012,40 @@ fn the_market_crate_names_no_float() {
                 matches!(word, "f32" | "f64") || word.ends_with("f32") || word.ends_with("f64");
             assert!(!float, "{}: {word}", file.display());
         }
+    }
+}
+
+/// The list the market is given is the registry's, whole: each other domain it holds with the
+/// units and the port types that domain registers.
+#[test]
+fn the_market_is_told_every_other_domain_of_the_registry() {
+    let held = host::domains();
+    let told = held.others("market");
+    let others: Vec<&str> = held
+        .names()
+        .into_iter()
+        .filter(|n| *n != "market")
+        .collect();
+    assert!(others.len() >= 2, "{others:?}");
+    assert_eq!(told.iter().map(|o| o.name).collect::<Vec<_>>(), others);
+    for other in told {
+        let mut d = deck();
+        let domains = format!(r#"["core", "market", "{}"]"#, other.name);
+        d.domains = Box::leak(domains.into_boxed_str());
+        let made = held.instantiate(&d.manifest()).expect("held");
+        let one = made
+            .iter()
+            .find(|x| x.name() == other.name)
+            .expect("declared");
+        let symbols = |units: &[florn_host::UnitDef]| -> Vec<&str> {
+            units.iter().map(|u| u.symbol).collect()
+        };
+        assert_eq!(
+            symbols(&other.units),
+            symbols(&one.units()),
+            "{}",
+            other.name
+        );
+        assert_eq!(other.port_types, one.port_types(), "{}", other.name);
     }
 }

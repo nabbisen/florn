@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 
 use florn_control::{Ends, Notification, Scope, Severity, Value};
 use florn_host::domain::{Action, BuiltinEvent, Domain, DomainEvent};
-use florn_host::{FaultPolicy, UnitDef};
+use florn_host::{FaultPolicy, OtherDomain};
 use florn_kernel::{Delivery, Identity, Instant, Sink};
 use florn_model::Manifest;
 use florn_model::manifest::DomainMap;
@@ -38,23 +38,20 @@ pub const CLASS_ARRIVAL: u8 = 9;
 pub const CLASS_REPORT: u8 = 10;
 pub const CLASS_NOTICE: u8 = 11;
 
-/// The units each domain of the Host registers, by the domain's name: what a currency may not be
-/// when the scenario declares that domain (rule 5).
-pub type DomainUnitsByName = Vec<(&'static str, Vec<UnitDef>)>;
-
 /// The market domain's state for one run.
 #[derive(Clone, Debug)]
 pub struct MarketDomain {
-    others: DomainUnitsByName,
+    others: Vec<OtherDomain>,
     config: Option<Config>,
 }
 
 impl MarketDomain {
-    /// The domain beside the other domains the Host composes, with the units each registers: a
-    /// currency is read by the market and registered by nobody, so a symbol that is a unit of a
-    /// declared domain is refused (rule 5), and a domain is not told another's units by the
-    /// `Domain` interface. A Host passes every domain it holds.
-    pub fn new(others: DomainUnitsByName) -> Self {
+    /// The domain beside the other domains the Host holds. A currency is read by the market and
+    /// registered by nobody, so a symbol that is a unit of a domain the scenario declares is
+    /// refused (rule 5); a port of a type no declared domain registers is the core's to refuse,
+    /// and the market says nothing more of it. A Host registers the market with
+    /// [`Domains::with_others`](florn_host::Domains::with_others), which tells it of all of them.
+    pub fn new(others: Vec<OtherDomain>) -> Self {
         Self {
             others,
             config: None,

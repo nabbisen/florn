@@ -182,7 +182,6 @@ pub enum Code {
     MarketSumMaximum,
     MarketVenueCount,
     MarketSessionPorts,
-    MarketPortType,
     MarketSessionUnconnected,
     MarketAttrUnknown,
     MarketAttrType,
@@ -1483,6 +1482,7 @@ pub const CATALOGUE: &[Entry] = &[
         params: &[
             ("key", ParamType::Name),
             ("found", ParamType::Text),
+            ("source", ParamType::Enum("value-source")),
             ("minimum", ParamType::Text),
             ("maximum", ParamType::Text),
         ],
@@ -1548,18 +1548,6 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         code: Code::MarketSessionPorts,
         name: "market.session-ports",
-        params: &[
-            ("connection", ParamType::Name),
-            ("port", ParamType::Name),
-            ("type", ParamType::Text),
-        ],
-        severity: Severity::Error,
-        scope: ScopeKind::Connection,
-        ends: Ends::Command,
-    },
-    Entry {
-        code: Code::MarketPortType,
-        name: "market.port-type",
         params: &[
             ("connection", ParamType::Name),
             ("port", ParamType::Name),
@@ -1656,6 +1644,7 @@ pub const CATALOGUE: &[Entry] = &[
             ("actor", ParamType::Name),
             ("key", ParamType::Name),
             ("found", ParamType::Text),
+            ("source", ParamType::Enum("value-source")),
             ("minimum", ParamType::Text),
             ("maximum", ParamType::Text),
         ],
@@ -1753,6 +1742,7 @@ pub const ENUMERATIONS: &[(&str, &[&str])] = &[
         ],
     ),
     ("faulted-policy", &["drop", "stop-run"]),
+    ("value-source", &["as-written", "the-default"]),
     (
         "end-reason",
         &[

@@ -4,11 +4,11 @@
 
 use florn_control::{Code, Notification, Scope, Value};
 use florn_host::domain::{change_unsupported, refusal};
-use florn_host::{FaultPolicy, UnitDef};
-use florn_model::manifest::{ChangeTarget, DomainValue, TiePolicy};
+use florn_host::{FaultPolicy, OtherDomain};
+use florn_model::manifest::{ChangeTarget, DomainValue, TiePolicy, domain_of};
 use florn_model::{Manifest, Param, Quantity, QuantityRefusal, TickLength};
 
-use crate::{DomainUnitsByName, NAME};
+use crate::{NAME, SESSION};
 
 mod actors;
 mod session;
@@ -76,6 +76,32 @@ fn text(text: impl Into<String>) -> Value {
     Value::Text(text.into())
 }
 
+/// Whether a refused value is the scenario's or the one its key takes when it is not written: a
+/// person who never wrote the key is not left looking for it (`enum(value-source)`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Source {
+    AsWritten,
+    TheDefault,
+}
+
+impl Source {
+    fn of<T>(written: Option<T>) -> Self {
+        match written {
+            Some(_) => Self::AsWritten,
+            None => Self::TheDefault,
+        }
+    }
+    fn value(self) -> Value {
+        Value::Enum(
+            match self {
+                Self::AsWritten => "as-written",
+                Self::TheDefault => "the-default",
+            }
+            .into(),
+        )
+    }
+}
+
 /// A value as the scenario writes it, for a message.
 fn written(v: &DomainValue) -> String {
     match v {
@@ -130,18 +156,36 @@ fn is_core_unit(symbol: &str) -> bool {
         || matches!(symbol, "B" | "KiB" | "MiB" | "GiB")
 }
 
+/// The other domains the scenario declares, of those the Host holds.
+fn declared<'a>(
+    scenario: &'a Manifest,
+    others: &'a [OtherDomain],
+) -> impl Iterator<Item = &'a OtherDomain> {
+    others
+        .iter()
+        .filter(|o| scenario.domains.iter().any(|d| d == o.name))
+}
+
 /// Whether `symbol` is a unit of the core or of a domain the scenario declares (rule 5).
-fn is_taken(symbol: &str, scenario: &Manifest, others: &[(&'static str, Vec<UnitDef>)]) -> bool {
+fn is_taken(symbol: &str, scenario: &Manifest, others: &[OtherDomain]) -> bool {
     is_core_unit(symbol)
-        || others.iter().any(|(domain, units)| {
-            scenario.domains.iter().any(|d| d == domain) && units.iter().any(|u| u.symbol == symbol)
-        })
+        || declared(scenario, others).any(|o| o.units.iter().any(|u| u.symbol == symbol))
+}
+
+/// Whether the core refuses a port of this type (`reference.unresolved`): a type of a domain
+/// that does not register it. The market says nothing more of such a port.
+fn is_refused_by_the_core(port_type: &str, scenario: &Manifest, others: &[OtherDomain]) -> bool {
+    match domain_of(port_type) {
+        "core" => false,
+        NAME => port_type != SESSION,
+        _ => !declared(scenario, others).any(|o| o.port_types.contains(&port_type)),
+    }
 }
 
 /// Read the market of `scenario`. Nothing is read of a scenario that does not declare the domain.
 pub(crate) fn read(
     scenario: &Manifest,
-    others: &DomainUnitsByName,
+    others: &[OtherDomain],
 ) -> (Option<Config>, Vec<Notification>) {
     if !scenario.domains.iter().any(|d| d == NAME) {
         return (None, Vec::new());
@@ -149,7 +193,7 @@ pub(crate) fn read(
     let mut notes = Notes(Vec::new());
     let table = table::read(scenario, others, &mut notes);
     let sessions = session::read(scenario, &mut notes);
-    let flows = actors::read(scenario, &sessions, &mut notes);
+    let flows = actors::read(scenario, others, &sessions, &mut notes);
     changes(scenario, &mut notes);
     // Rule 10: a warning, since the policy is the author's explicit choice.
     if scenario.order.tie == TiePolicy::ByIdentity {

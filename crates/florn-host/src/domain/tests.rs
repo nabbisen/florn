@@ -347,3 +347,131 @@ fn a_composition_the_host_holds_every_domain_of_and_cannot_build_is_a_defect() {
     assert_eq!(defects.len(), 1, "{defects:?}");
     assert!(defects[0].contains("c:w/differ@0.1.0") && defects[0].contains("a:w/look@0.1.0"));
 }
+
+/// A domain that registers one unit and one port type, named after itself.
+fn registers(name: &'static str, symbol: &'static str) -> impl Fn() -> Registers {
+    move || Registers {
+        name,
+        symbol,
+        told: Vec::new(),
+    }
+}
+
+struct Registers {
+    name: &'static str,
+    symbol: &'static str,
+    told: Vec<OtherDomain>,
+}
+
+impl Domain for Registers {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+    fn connection_types(&self) -> Vec<&'static str> {
+        Vec::new()
+    }
+    fn port_types(&self) -> Vec<&'static str> {
+        vec![self.symbol]
+    }
+    fn units(&self) -> Vec<UnitDef> {
+        if self.symbol.is_empty() {
+            return Vec::new();
+        }
+        vec![UnitDef {
+            symbol: self.symbol,
+            factor: florn_model::Decimal {
+                mantissa: 1,
+                exponent: 0,
+            },
+            dimension: "dimensionless",
+        }]
+    }
+    // What it was told, said where a test can read it.
+    fn validate(&self, _: &Manifest) -> Vec<Notification> {
+        self.told
+            .iter()
+            .flat_map(|o| o.units.iter().map(move |u| (o.name, u.symbol)))
+            .map(|(name, unit)| {
+                refusal(
+                    "change.unsupported",
+                    name,
+                    vec![("target", florn_model::Param::Name(unit.into()))],
+                )
+            })
+            .collect()
+    }
+    fn compose(&mut self, _: &Manifest, _: u64) {}
+    fn deliver(
+        &mut self,
+        _: Instant,
+        _: Identity,
+        _: u64,
+        _: u32,
+        _: &[u8],
+        _: &BTreeSet<Identity>,
+    ) -> Vec<Delivery> {
+        Vec::new()
+    }
+    fn change(&mut self, _: Instant, _: Identity, _: &DomainMap) -> Vec<Action> {
+        Vec::new()
+    }
+    fn check_intervention(
+        &self,
+        _: Identity,
+        _: &str,
+        _: &DomainMap,
+    ) -> Result<(), Box<Notification>> {
+        Ok(())
+    }
+    fn intervene(&mut self, _: Instant, _: Identity, _: &str, _: &DomainMap) -> Vec<Action> {
+        Vec::new()
+    }
+    fn event(&mut self, _: &DomainEvent, _: bool) -> Vec<Action> {
+        Vec::new()
+    }
+    fn answer(&mut self, _: Identity, _: &str, _: &[Val]) -> Option<Val> {
+        None
+    }
+    fn builtin(&mut self, _: Identity, _: &str, _: &BuiltinEvent<'_>, _: &mut Sink) {}
+}
+
+#[test]
+fn a_domain_is_told_of_every_other_domain_held_when_it_is_made() {
+    let told = |others: Vec<OtherDomain>| Registers {
+        name: "m",
+        symbol: "",
+        told: others,
+    };
+    // `z` is added after the domain that is told, and is told of all the same.
+    let held = Domains::core()
+        .with(registers("a", "aa"))
+        .with_others(told)
+        .with(registers("z", "zz"));
+    let others = held.others("m");
+    let said: Vec<(&str, Vec<&str>, Vec<&str>)> = others
+        .iter()
+        .map(|o| {
+            (
+                o.name,
+                o.units.iter().map(|u| u.symbol).collect(),
+                o.port_types.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [("a", vec!["aa"], vec!["aa"]), ("z", vec!["zz"], vec!["zz"])]
+    );
+    let manifest = florn_model::Manifest::parse(
+        "florn = 1\nname = \"m\"\ndomains = [\"core\", \"m\"]\n[time]\ntick = \"1ns\"\nend = \"10ns\"\n[order]\ntie = \"by-seed\"\n[seed]\nroot = 1\n",
+        &florn_model::HostMaxima::native(),
+    )
+    .expect("a manifest");
+    let domains = held.instantiate(&manifest).expect("held");
+    let told: Vec<String> = validate(&domains, &manifest)
+        .iter()
+        .map(|n| format!("{:?}", n.params))
+        .collect();
+    assert_eq!(told.len(), 2, "{told:?}");
+    assert!(told[0].contains("aa") && told[1].contains("zz"), "{told:?}");
+}

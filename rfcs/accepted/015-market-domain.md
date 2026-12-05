@@ -1,6 +1,6 @@
 # RFC 015 — Market domain: instruments, sessions, the venue and the flow as built-ins, the message contract, money, the core's findings
 
-**Status.** Accepted 2026-12-02 by the owner, for release 0.5.0 (Phase 5 of the roadmap), on the scope the owner authorised on 2026-12-01 (decisions D1 to D6 of the scoping note, all option (a)); proposed and amended the same day after an independent design review (decision D6) and a check against the project's design principles. Amended 2026-12-03 in wording (rule 17 and finding C-7: a scheduled change is refused at load with RFC 004 rule 20's code, never `control.invalid`). Amended 2026-12-05 in wording with PR-64: the range of `price-step` (rule 4) and the most of `mean-gap` (rule 7), which the rules had left open. The handoff package is `rfcs/handoffs/015-market-domain/`. The third domain RFC; it enters the Host by the interface of RFC 008 section 2 with the additions of RFC 012 section 11, and **every place where it cannot is a finding against the core, in section 9, named before any code is written**. Companions: RFC 016 (the venue: matching, latency, limits, the flow, shocks, profit and loss) and RFC 017 (the market workspace).
+**Status.** Accepted 2026-12-02 by the owner, for release 0.5.0 (Phase 5 of the roadmap), on the scope the owner authorised on 2026-12-01 (decisions D1 to D6 of the scoping note, all option (a)); proposed and amended the same day after an independent design review (decision D6) and a check against the project's design principles. Amended 2026-12-03 in wording (rule 17 and finding C-7: a scheduled change is refused at load with RFC 004 rule 20's code, never `control.invalid`). Amended 2026-12-05 in wording with PR-64: the range of `price-step` (rule 4) and the most of `mean-gap` (rule 7), which the rules had left open. Amended 2026-12-05 with PR-65 (the review of PR-64): rule 2 and rule 19's table lose `market.port-type`, which the core's `reference.unresolved` already says; `market.key-range` and `market.param-range` say whether the value refused is a default (`source`). The handoff package is `rfcs/handoffs/015-market-domain/`. The third domain RFC; it enters the Host by the interface of RFC 008 section 2 with the additions of RFC 012 section 11, and **every place where it cannot is a finding against the core, in section 9, named before any code is written**. Companions: RFC 016 (the venue: matching, latency, limits, the flow, shocks, profit and loss) and RFC 017 (the market workspace).
 
 **Tracks.** Requirements FIN-001, FIN-002, FIN-003, FIN-005, FIN-006, FIN-011, FIN-012, OBS-003, SEC-005, ARCH-006, DATA-010, ACT-011. Requirement IDs refer to `docs/src/requirements.md`.
 
@@ -25,7 +25,7 @@ The domain is **discrete** (RFC 001 section 1.1): every value the Host computes 
 | `market/session` | port | An actor's attachment to the venue: an agent's, a flow's, or one of the venue's own |
 | `market/session` | connection | Exactly two `market/session` ports: one of the venue, and one of an agent or a flow. Messages travel both ways, each delayed by the session's `latency` |
 
-The venue's port on a session is that session's port at the venue; the agent or flow on the other end is the session's **owner**. A session with other than one venue port and one agent or flow port is `market.session-ports`; a port of another type is `market.port-type`; a `market/session` port on no session is `market.session-unconnected`, an error.
+The venue's port on a session is that session's port at the venue; the agent or flow on the other end is the session's **owner**. A session with other than one venue port and one agent or flow port is `market.session-ports`; a port of another type there is the core's to refuse (`reference.unresolved`), and the market says nothing more of that port; a `market/session` port on no session is `market.session-unconnected`, an error.
 
 **Rule 3.** Attributes of a session (`attrs`), its limits per agent (decision D4) and its latency (decision D2). Every limit has a maximum, so that the book, the queue and every activation are bounded at validation (SEC-005):
 
@@ -187,18 +187,18 @@ The enumerations, each a `u16` starting at 1, are RFC 016's rules 5 and 6. A mes
 |---|---|---|---|
 | `market.instrument-count` | `found: count`, `maximum: count` | error, file, command | Rule 4 |
 | `market.key-unknown`, `market.key-type`, `market.key-missing` | `key: name`, `expected: text` | error, field, command | Rule 4: a `[market]` or instrument key; rule 16: a `state` of another value is `key-type` |
-| `market.key-range` | `key: name`, `found: text`, `minimum: text`, `maximum: text` | error, field, command | Rule 4 |
+| `market.key-range` | `key: name`, `found: text`, `source: enum(value-source)`, `minimum: text`, `maximum: text` | error, field, command | Rule 4 |
 | `market.currency` | `symbol: name` | error, field, command | Rule 5 |
 | `market.price-bounds` | `field: text`, `value: quantity`, `minimum: quantity`, `maximum: quantity` | error, field, command | Rule 6; a price in a change outside the bounds (rule 16) |
 | `market.attr-range` | `connection: name`, `key: name`, `found: text`, `minimum: text`, `maximum: text` | error, field, command | Rule 3 |
 | `market.sum-maximum` | `key: name`, `found: count`, `maximum: count` | error, file, command | Rule 3: the sessions, the sum of `max-resting`, the sum of `max-in-flight` |
 | `market.instant-bound` | `needed: count`, `limit: count` | error, file, command | Rule 3; RFC 016 rule 13 |
 | `market.venue-count` | `found: count` | error, file, command | Rule 7 |
-| `market.session-ports`, `market.port-type` | `connection: name`, `port: name`, `type: text` | error, connection, command | Rule 2 |
+| `market.session-ports` | `connection: name`, `port: name`, `type: text` | error, connection, command | Rule 2 |
 | `market.session-unconnected` | `actor: name`, `port: name` | error, port, command | Rule 2 |
 | `market.attr-unknown`, `market.attr-type`, `market.attr-missing` | `connection: name`, `key: name`, `expected: text` | error, field, command | Rule 3 |
 | `market.param-unknown`, `market.param-type`, `market.param-missing` | `actor: name`, `key: name`, `expected: text` | error, field, command | Rule 7 |
-| `market.param-range` | `actor: name`, `key: name`, `found: text`, `minimum: text`, `maximum: text` | error, field, command | Rule 7 |
+| `market.param-range` | `actor: name`, `key: name`, `found: text`, `source: enum(value-source)`, `minimum: text`, `maximum: text` | error, field, command | Rule 7 |
 | `market.param-unit` | `module: name`, `key: name`, `expected: text` | error, file, command | Rule 5, from the start hook |
 | `market.model-price-missing` | — | error, file, command | Rule 7 |
 | `market.not-agent`, `market.kind-unknown` | `module: name`, `kind: text` | error, file, command | Rule 11 |
@@ -208,7 +208,7 @@ The enumerations, each a `u16` starting at 1, are RFC 016's rules 5 and 6. A mes
 | `market.throttled` | `actor: name`, `total: count` | warning, actor, nothing | RFC 016 rule 3, the first time per session; the inspector keeps the count |
 | `market.arithmetic` | `operation: text` | error, run, run | RFC 016 rule 11; a defect of the Host. **No valid scenario produces it**: it is the one exception of the table to RFC 007 section 8, produced by a fault-injection switch of the domain crate's tests, as the table says |
 
-New enumerations (RFC 007 section 4.5): `market-rejection` and `market-cancellation` (RFC 016 rules 5 and 6).
+New enumerations (RFC 007 section 4.5): `value-source` (rules 4 and 7), and `market-rejection` and `market-cancellation` (RFC 016 rules 5 and 6).
 
 ## 8. Checkpoint state
 

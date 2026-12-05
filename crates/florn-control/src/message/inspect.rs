@@ -33,6 +33,25 @@ pub struct Scale {
     pub places: u8,
 }
 
+impl Scale {
+    /// `value` times the scale as text, by integer arithmetic: as many decimals as the scale has
+    /// places, an ASCII `-` below zero and no grouping (RFC 017 rule 4). `10050` at `0.01` is
+    /// `100.50`. Whoever writes an amount writes it with this.
+    pub fn number(self, value: i64) -> String {
+        // 2^63 times less than 2^64 fits 128 bits.
+        let product = u128::from(value.unsigned_abs()) * u128::from(self.digits);
+        let places = usize::from(self.places);
+        let digits = format!("{product:0>width$}", width = places + 1);
+        let (whole, decimals) = digits.split_at(digits.len() - places);
+        let sign = if value < 0 && product != 0 { "-" } else { "" };
+        if decimals.is_empty() {
+            format!("{sign}{whole}")
+        } else {
+            format!("{sign}{whole}.{decimals}")
+        }
+    }
+}
+
 /// An exact amount: `value` times `scale`, in `unit` (the scenario's symbol; empty for none). It
 /// is never a float, here or on the way to the screen.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -2,11 +2,12 @@
 //! flows, each on one session, with the parameters of its model.
 
 use florn_control::{Code, Scope, Value};
-use florn_model::manifest::{Actor, ActorKind, DomainValue, PortRef};
+use florn_host::OtherDomain;
+use florn_model::manifest::{Actor, ActorKind, DomainValue, Port, PortRef};
 use florn_model::{Manifest, Param};
 
 use super::session::Sessions;
-use super::{Notes, Time, name, text, ticks_text, time, written};
+use super::{Notes, Source, Time, is_refused_by_the_core, name, text, ticks_text, time, written};
 use crate::{FLOW, SESSION, VENUE};
 
 const FLOW_KEYS: &str = "mean-gap, max-offset, max-size, market-orders-per-thousand, max-walk";
@@ -27,6 +28,7 @@ pub struct FlowParams {
 
 pub(super) fn read(
     scenario: &Manifest,
+    others: &[OtherDomain],
     sessions: &Sessions,
     notes: &mut Notes,
 ) -> Vec<(u32, FlowParams)> {
@@ -36,15 +38,26 @@ pub(super) fn read(
         let ActorKind::Builtin(kind) = &a.kind else {
             continue;
         };
+        // A port the core has refused is told once, by the core.
+        let refused = a
+            .ports
+            .iter()
+            .any(|p| is_refused_by_the_core(&p.r#type, scenario, others));
+        let ports = || {
+            a.ports
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| !is_refused_by_the_core(&p.r#type, scenario, others))
+        };
         if kind == VENUE {
             venues += 1;
-            port_types(i, a, sessions, notes);
+            port_types(i, a, ports(), sessions, notes);
             for key in a.config.keys() {
                 param_unknown(notes, i, a, key, "no parameter");
             }
         } else if kind == FLOW {
-            port_types(i, a, sessions, notes);
-            if a.ports.len() != 1 {
+            port_types(i, a, ports(), sessions, notes);
+            if !refused && a.ports.len() != 1 {
                 notes.core(
                     "module.port-count",
                     &format!("actors[{i}].ports"),
@@ -70,10 +83,16 @@ pub(super) fn read(
     flows
 }
 
-/// A port of another type on a venue or a flow. One on a session is the session's to say
-/// (`market.port-type`); elsewhere it is the core's `module.port-type-unknown`.
-fn port_types(index: usize, a: &Actor, sessions: &Sessions, notes: &mut Notes) {
-    for (j, p) in a.ports.iter().enumerate() {
+/// A port of another type on a venue or a flow, which the core accepts: its own types, and
+/// another declared domain's. It is the core's `module.port-type-unknown`.
+fn port_types<'a>(
+    index: usize,
+    a: &Actor,
+    ports: impl Iterator<Item = (usize, &'a Port)>,
+    sessions: &Sessions,
+    notes: &mut Notes,
+) {
+    for (j, p) in ports {
         let on_a_session = sessions
             .of(PortRef {
                 actor: a.id,
@@ -135,6 +154,7 @@ fn flow(
         );
     };
     let out_of_range = |notes: &mut Notes, key: &str, found: String, ends: (String, String)| {
+        let source = Source::of(a.config.get(key));
         notes.field(
             Code::MarketParamRange,
             field(key),
@@ -142,6 +162,7 @@ fn flow(
                 name(&a.name),
                 name(key),
                 text(found),
+                source.value(),
                 text(ends.0),
                 text(ends.1),
             ],

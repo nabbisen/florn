@@ -2,11 +2,11 @@
 
 use florn_control::{Code, Scope, Value};
 use florn_host::domain::quantity_whole;
-use florn_host::{FaultPolicy, UnitDef};
+use florn_host::{FaultPolicy, OtherDomain};
 use florn_model::manifest::{ActorKind, DomainMap, DomainValue};
 use florn_model::{Manifest, Param, Quantity};
 
-use super::{Notes, Time, is_taken, name, text, ticks_text, time, written};
+use super::{Notes, Source, Time, is_taken, name, text, ticks_text, time, written};
 use crate::money::{LARGEST_STEP, PriceStep, SMALLEST_STEP};
 use crate::{FLOW, NAME};
 
@@ -44,11 +44,7 @@ pub(super) struct Table {
     pub instrument: Option<Instrument>,
 }
 
-pub(super) fn read(
-    scenario: &Manifest,
-    others: &[(&'static str, Vec<UnitDef>)],
-    notes: &mut Notes,
-) -> Table {
+pub(super) fn read(scenario: &Manifest, others: &[OtherDomain], notes: &mut Notes) -> Table {
     let empty = DomainMap::new();
     let table = scenario.domain_tables.get(NAME).unwrap_or(&empty);
     unknown_keys(table, &KEYS, NAME, notes);
@@ -123,11 +119,23 @@ fn key_type(notes: &mut Notes, field: &str, key: &str, expected: &str) {
     notes.field(Code::MarketKeyType, field, vec![name(key), text(expected)]);
 }
 
-fn key_range(notes: &mut Notes, field: &str, key: &str, found: String, ends: (String, String)) {
+fn key_range(
+    notes: &mut Notes,
+    field: &str,
+    key: &str,
+    found: (String, Source),
+    ends: (String, String),
+) {
     notes.field(
         Code::MarketKeyRange,
         field,
-        vec![name(key), text(found), text(ends.0), text(ends.1)],
+        vec![
+            name(key),
+            text(found.0),
+            found.1.value(),
+            text(ends.0),
+            text(ends.1),
+        ],
     );
 }
 
@@ -137,7 +145,9 @@ fn bar_span(scenario: &Manifest, table: &DomainMap, notes: &mut Notes) -> u64 {
     const FIELD: &str = "market.bar-span";
     let tick = scenario.time.tick;
     let default = DomainValue::Text("1s".into());
-    let value = table.get("bar-span").unwrap_or(&default);
+    let written_by_the_author = table.get("bar-span");
+    let source = Source::of(written_by_the_author);
+    let value = written_by_the_author.unwrap_or(&default);
     let ends = || {
         (
             ticks_text(1, tick),
@@ -153,7 +163,7 @@ fn bar_span(scenario: &Manifest, table: &DomainMap, notes: &mut Notes) -> u64 {
             "a time in whole ticks, such as 1s",
         ),
         Time::Ticks(_) | Time::Outside => {
-            key_range(notes, FIELD, "bar-span", written(value), ends());
+            key_range(notes, FIELD, "bar-span", (written(value), source), ends());
         }
     }
     1
@@ -201,7 +211,7 @@ fn word(
 
 fn read_instrument(
     scenario: &Manifest,
-    others: &[(&'static str, Vec<UnitDef>)],
+    others: &[OtherDomain],
     index: usize,
     map: &DomainMap,
     notes: &mut Notes,
@@ -217,7 +227,7 @@ fn read_instrument(
                     notes,
                     &format!("{at}.id"),
                     "id",
-                    n.to_string(),
+                    (n.to_string(), Source::AsWritten),
                     ("1".into(), u32::MAX.to_string()),
                 );
                 None
@@ -361,7 +371,7 @@ fn price_step(at: &str, currency: &str, v: &DomainValue, notes: &mut Notes) -> O
             notes,
             &field,
             "price-step",
-            written.clone(),
+            (written.clone(), Source::AsWritten),
             (
                 format!("{SMALLEST_STEP}{currency}"),
                 format!("{LARGEST_STEP}{currency}"),

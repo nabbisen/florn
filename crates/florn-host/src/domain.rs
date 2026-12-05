@@ -577,7 +577,21 @@ pub trait Domain {
     }
 }
 
-type Factory = Arc<dyn Fn() -> Box<dyn Domain>>;
+/// What a domain may be told of another domain the Host holds, when its factory asks
+/// ([`Domains::with_others`]): what the other registers that a scenario's text can name.
+#[derive(Clone, Debug)]
+pub struct OtherDomain {
+    pub name: &'static str,
+    pub units: Vec<UnitDef>,
+    pub port_types: Vec<&'static str>,
+}
+
+#[derive(Clone)]
+struct Factory {
+    /// Whether the domain is told of the others.
+    told: bool,
+    make: Arc<dyn Fn(Vec<OtherDomain>) -> Box<dyn Domain>>,
+}
 
 /// The domains a Host provides: a factory per domain, run by name when a scenario declares it.
 #[derive(Clone, Default)]
@@ -610,12 +624,58 @@ impl Domains {
     }
 
     /// With a domain. A second factory under the same name replaces the first.
-    pub fn with<D: Domain + 'static>(mut self, make: impl Fn() -> D + 'static) -> Self {
+    pub fn with<D: Domain + 'static>(self, make: impl Fn() -> D + 'static) -> Self {
         let name = make().name();
+        self.held(name, false, move |_| Box::new(make()))
+    }
+
+    /// With a domain that is told what every other domain this Host holds registers, as the
+    /// Host holds them when the domain is made: one added later is told of too. A domain's
+    /// name, units and port types must not depend on what it is told.
+    pub fn with_others<D: Domain + 'static>(
+        self,
+        make: impl Fn(Vec<OtherDomain>) -> D + 'static,
+    ) -> Self {
+        let name = make(Vec::new()).name();
+        self.held(name, true, move |others| Box::new(make(others)))
+    }
+
+    fn held(
+        mut self,
+        name: &'static str,
+        told: bool,
+        make: impl Fn(Vec<OtherDomain>) -> Box<dyn Domain> + 'static,
+    ) -> Self {
         self.factories.retain(|(n, _)| *n != name);
-        self.factories
-            .push((name, Arc::new(move || Box::new(make()) as Box<dyn Domain>)));
+        let make = Arc::new(make);
+        self.factories.push((name, Factory { told, make }));
         self
+    }
+
+    /// What every domain this Host holds other than `name` registers.
+    pub fn others(&self, name: &str) -> Vec<OtherDomain> {
+        self.factories
+            .iter()
+            .filter(|(n, _)| *n != name)
+            .map(|(n, f)| {
+                let domain = (f.make)(Vec::new());
+                OtherDomain {
+                    name: n,
+                    units: domain.units(),
+                    port_types: domain.port_types(),
+                }
+            })
+            .collect()
+    }
+
+    /// A fresh value of the domain `name`, whose factory is `factory`.
+    fn make(&self, name: &str, factory: &Factory) -> Box<dyn Domain> {
+        let others = if factory.told {
+            self.others(name)
+        } else {
+            Vec::new()
+        };
+        (factory.make)(others)
     }
 
     /// With a world that spans several domains (RFC 002 rule 48; RFC 012 finding F-9): `name`,
@@ -640,7 +700,10 @@ impl Domains {
     fn domain_worlds(&self) -> Vec<(&'static str, DomainWorld)> {
         self.factories
             .iter()
-            .flat_map(|(name, make)| make().worlds().into_iter().map(move |w| (*name, w)))
+            .flat_map(|(name, factory)| {
+                let worlds = self.make(name, factory).worlds();
+                worlds.into_iter().map(move |w| (*name, w))
+            })
             .collect()
     }
 
@@ -686,8 +749,8 @@ impl Domains {
         // A unit symbol registered twice, by two domains or by one, would be read as whichever
         // came first: the Host's configuration is wrong (RFC 004 rule 27; finding F-13).
         let mut owner_of: Vec<(&'static str, &'static str)> = Vec::new();
-        for (domain, make) in &self.factories {
-            for unit in make().units() {
+        for (domain, factory) in &self.factories {
+            for unit in self.make(domain, factory).units() {
                 match owner_of.iter().find(|(symbol, _)| *symbol == unit.symbol) {
                     Some((_, first)) if first == domain => out.push(format!(
                         "the unit `{}` is registered twice by the domain `{domain}`",
@@ -765,7 +828,7 @@ impl Domains {
                 continue;
             }
             match self.factories.iter().find(|(n, _)| n == name) {
-                Some((_, make)) => out.push(make()),
+                Some((n, factory)) => out.push(self.make(n, factory)),
                 None => {
                     return Err(Box::new(refusal(
                         "domain.unknown",

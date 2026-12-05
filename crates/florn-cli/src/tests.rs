@@ -49,3 +49,25 @@ fn a_replay_prints_its_word_and_exits_as_rfc_013_rule_20_says() {
         assert_eq!(replay_result(&codes), expected, "{codes:?}");
     }
 }
+
+/// The runner does not hold the market yet: it refuses a market scenario at load, and never
+/// loads one that would do nothing.
+#[test]
+fn a_market_scenario_is_domain_unknown() {
+    let scenario = "florn = 1\nname = \"m\"\ndomains = [\"core\", \"market\"]\n\
+                    [time]\ntick = \"1ns\"\nend = \"10ns\"\n\
+                    [order]\ntie = \"by-seed\"\n[seed]\nroot = 1\n";
+    let args = parse_args(&["run".into(), "m.toml".into()]).expect("arguments");
+    let mut c = controller(&args).expect("a Host");
+    let replies = c.handle(Envelope::new(Message::Command(Command::LoadScenario {
+        bytes: scenario.as_bytes().to_vec(),
+    })));
+    let codes: Vec<&str> = replies
+        .iter()
+        .filter_map(|m| match m {
+            Message::Notification(n) => Some(n.code.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(codes, ["domain.unknown"]);
+}

@@ -175,6 +175,24 @@ fn send(c: &mut Controller<WasmtimeEngine>, m: Message) -> (Option<Answer>, bool
     report(c.handle(Envelope::new(m)))
 }
 
+/// The domains of the runner's Host. The market is not among them: the runner holds it from the
+/// unit in which it trades, and until then a market scenario is `domain.unknown`.
+fn domains() -> Domains {
+    Domains::core()
+        .with(NetworkDomain::new)
+        .with(|| CircuitDomain::new(CircuitLimits::native()))
+        .with_composed(
+            florn_domain_circuit::CPS_WORLD,
+            &[
+                (florn_domain_network::NAME, florn_domain_network::WORLD),
+                (
+                    florn_domain_circuit::NAME,
+                    florn_domain_circuit::controllers::WORLD,
+                ),
+            ],
+        )
+}
+
 fn controller(args: &Args) -> Result<Controller<WasmtimeEngine>, String> {
     let engine = WasmtimeEngine::new(Limits::default()).map_err(|e| e.to_string())?;
     let platform = NativePlatform::with_capacity(
@@ -185,19 +203,7 @@ fn controller(args: &Args) -> Result<Controller<WasmtimeEngine>, String> {
         engine,
         florn_host::run::default_admission(),
         Box::new(platform),
-        Domains::core()
-            .with(NetworkDomain::new)
-            .with(|| CircuitDomain::new(CircuitLimits::native()))
-            .with_composed(
-                florn_domain_circuit::CPS_WORLD,
-                &[
-                    (florn_domain_network::NAME, florn_domain_network::WORLD),
-                    (
-                        florn_domain_circuit::NAME,
-                        florn_domain_circuit::controllers::WORLD,
-                    ),
-                ],
-            ),
+        domains(),
         Options {
             keep_records: args.trace || args.keep_records,
             keep_payloads: args.payloads,

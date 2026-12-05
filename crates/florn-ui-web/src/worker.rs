@@ -5,11 +5,8 @@ use std::fmt::Write as _;
 
 use florn_control::display::{DisplayPath, Transport, encode_all};
 use florn_control::{Answer, Command, Envelope, Message, Query, SeedChoice, Subscription, Unit};
-use florn_domain_circuit::{CircuitDomain, Limits as CircuitLimits};
-use florn_domain_network::NetworkDomain;
 use florn_engine::{bench, cases};
 use florn_engine_web::WebEngine;
-use florn_host::Domains;
 use florn_host::{Controller, Options};
 use florn_platform_web::WebPlatform;
 
@@ -79,19 +76,7 @@ pub extern "C" fn florn_start(instances: u32, memory_bytes: f64, transport: u32,
         WebEngine::new(),
         florn_host::run::default_admission(),
         Box::new(platform),
-        Domains::core()
-            .with(NetworkDomain::new)
-            .with(|| CircuitDomain::new(CircuitLimits::browser()))
-            .with_composed(
-                florn_domain_circuit::CPS_WORLD,
-                &[
-                    (florn_domain_network::NAME, florn_domain_network::WORLD),
-                    (
-                        florn_domain_circuit::NAME,
-                        florn_domain_circuit::controllers::WORLD,
-                    ),
-                ],
-            ),
+        crate::domains::domains(),
         Options {
             keep_records: keep != 0,
             keep_payloads: keep != 0,

@@ -6,19 +6,9 @@
 use florn_control::message::{Amount, Scale};
 
 /// `value` times `scale`, with as many decimals as the scale has places and its sign when it is
-/// below zero: `10050` at `0.01` is `100.50`.
+/// below zero: `10050` at `0.01` is `100.50`. The one writer of an amount, [`Scale::number`].
 pub fn amount_number(value: i64, scale: Scale) -> String {
-    // 2^63 times less than 2^64 fits 128 bits.
-    let product = u128::from(value.unsigned_abs()) * u128::from(scale.digits);
-    let places = usize::from(scale.places);
-    let digits = format!("{product:0>width$}", width = places + 1);
-    let (whole, decimals) = digits.split_at(digits.len() - places);
-    let sign = if value < 0 && product != 0 { "-" } else { "" };
-    if decimals.is_empty() {
-        format!("{sign}{whole}")
-    } else {
-        format!("{sign}{whole}.{decimals}")
-    }
+    scale.number(value)
 }
 
 /// The amount with its unit after it, when it has one: `100.50 CR`.

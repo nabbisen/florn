@@ -398,7 +398,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ),
     (
         "market.key-range",
-        "The market's key {key} is {found}, outside {minimum} to {maximum}.",
+        "The market's key {key} is {found} ({source}), outside {minimum} to {maximum}.",
     ),
     (
         "market.currency",
@@ -423,10 +423,6 @@ pub const TABLE: &[(&str, &str)] = &[
     (
         "market.session-ports",
         "The session {connection} cannot take the port {port} ({type}) as it is: a session has two ports, one of the venue and one of an agent or a flow.",
-    ),
-    (
-        "market.port-type",
-        "The session {connection} joins the port {port} of type {type}; a session joins ports of type market/session.",
     ),
     (
         "market.session-unconnected",
@@ -458,7 +454,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ),
     (
         "market.param-range",
-        "Actor {actor} sets {key} to {found}, outside {minimum} to {maximum}.",
+        "Actor {actor} has {key} at {found} ({source}), outside {minimum} to {maximum}.",
     ),
     (
         "market.model-price-missing",

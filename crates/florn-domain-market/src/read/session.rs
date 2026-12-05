@@ -138,24 +138,17 @@ pub(super) fn read(scenario: &Manifest, notes: &mut Notes) -> Sessions {
     Sessions(sessions)
 }
 
-/// Every port of a session is a session port, and its two are the venue's and an owner's.
+/// A session's two ports are the venue's and an owner's.
 fn ends(scenario: &Manifest, c: &Connection, notes: &mut Notes) {
-    let port_values = |p: PortRef| {
-        let port = scenario.port(p.actor, p.port)?;
-        Some(vec![name(&c.name), name(&port.name), text(&port.r#type)])
-    };
-    let mut typed = true;
-    for p in &c.ports {
-        if scenario
+    // A port of another type on a market connection is one the core has refused: the parser
+    // allows one domain to a connection, and the market registers no other type. Nothing more
+    // is said of it.
+    let other = |p: &PortRef| {
+        scenario
             .port(p.actor, p.port)
             .is_some_and(|port| port.r#type != SESSION)
-            && let Some(values) = port_values(*p)
-        {
-            typed = false;
-            notes.push(Code::MarketPortType, Scope::connection(c.id), values);
-        }
-    }
-    if !typed {
+    };
+    if c.ports.iter().any(other) {
         return;
     }
     // The first port that is one too many on its end. The core refuses a connection of fewer
@@ -167,9 +160,13 @@ fn ends(scenario: &Manifest, c: &Connection, notes: &mut Notes) {
         End::Other => true,
     });
     if let Some(p) = misplaced
-        && let Some(values) = port_values(p)
+        && let Some(port) = scenario.port(p.actor, p.port)
     {
-        notes.push(Code::MarketSessionPorts, Scope::connection(c.id), values);
+        notes.push(
+            Code::MarketSessionPorts,
+            Scope::connection(c.id),
+            vec![name(&c.name), name(&port.name), text(&port.r#type)],
+        );
     }
 }
 
