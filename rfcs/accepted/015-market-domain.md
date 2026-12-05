@@ -1,6 +1,6 @@
 # RFC 015 — Market domain: instruments, sessions, the venue and the flow as built-ins, the message contract, money, the core's findings
 
-**Status.** Accepted 2026-12-02 by the owner, for release 0.5.0 (Phase 5 of the roadmap), on the scope the owner authorised on 2026-12-01 (decisions D1 to D6 of the scoping note, all option (a)); proposed and amended the same day after an independent design review (decision D6) and a check against the project's design principles. Amended 2026-12-03 in wording (rule 17 and finding C-7: a scheduled change is refused at load with RFC 004 rule 20's code, never `control.invalid`). Amended 2026-12-05 in wording with PR-64: the range of `price-step` (rule 4) and the most of `mean-gap` (rule 7), which the rules had left open. Amended 2026-12-05 with PR-65 (the review of PR-64): rule 2 and rule 19's table lose `market.port-type`, which the core's `reference.unresolved` already says; `market.key-range` and `market.param-range` say whether the value refused is a default (`source`). The handoff package is `rfcs/handoffs/015-market-domain/`. The third domain RFC; it enters the Host by the interface of RFC 008 section 2 with the additions of RFC 012 section 11, and **every place where it cannot is a finding against the core, in section 9, named before any code is written**. Companions: RFC 016 (the venue: matching, latency, limits, the flow, shocks, profit and loss) and RFC 017 (the market workspace).
+**Status.** Accepted 2026-12-02 by the owner, for release 0.5.0 (Phase 5 of the roadmap), on the scope the owner authorised on 2026-12-01 (decisions D1 to D6 of the scoping note, all option (a)); proposed and amended the same day after an independent design review (decision D6) and a check against the project's design principles. Amended 2026-12-03 in wording (rule 17 and finding C-7: a scheduled change is refused at load with RFC 004 rule 20's code, never `control.invalid`). Amended 2026-12-05 in wording with PR-64: the range of `price-step` (rule 4) and the most of `mean-gap` (rule 7), which the rules had left open. Amended 2026-12-05 with PR-65 (the review of PR-64): rule 2 and rule 19's table lose `market.port-type`, which the core's `reference.unresolved` already says; `market.key-range` and `market.param-range` say whether the value refused is a default (`source`). Amended 2026-12-05 in wording with PR-66: the contract of record carries RFC 016's two enumerations (rule 12). Amended 2026-12-05 with PR-66 (the review of PR-65): `market.sum-maximum` says how many of the summed values are defaults (`defaults`, rule 19's table). The handoff package is `rfcs/handoffs/015-market-domain/`. The third domain RFC; it enters the Host by the interface of RFC 008 section 2 with the additions of RFC 012 section 11, and **every place where it cannot is a finding against the core, in section 9, named before any code is written**. Companions: RFC 016 (the venue: matching, latency, limits, the flow, shocks, profit and loss) and RFC 017 (the market workspace).
 
 **Tracks.** Requirements FIN-001, FIN-002, FIN-003, FIN-005, FIN-006, FIN-011, FIN-012, OBS-003, SEC-005, ARCH-006, DATA-010, ACT-011. Requirement IDs refer to `docs/src/requirements.md`.
 
@@ -124,7 +124,7 @@ Every exchange with the venue is a message (RFC 002 rule 47: a domain contract m
 
 **Every field of every telemetry channel an agent declares is an integer, a bool or text**: an `f64` field is `market.telemetry-float`, naming the module, the channel and the field, at module admission (`validate_module`, which the market applies to modules of its world only). A report is in the trace, and FIN-012 allows no floating point there. A pricing or risk component (FIN-001) is an agent like any other in 0.5: it computes inside, in integers, and reports.
 
-**Rule 12.** The message layouts, little-endian, each message a fixed size for its kind. They are part of the **contract of record** of the market (`contracts/florn-market/messages.md`, with the WIT of rule 11 in `contracts/florn-market/wit/market.wit`, each kept equal to this text by a test of the kit, as RFC 002 rule 19 requires). A header of eight bytes begins every message:
+**Rule 12.** The message layouts, little-endian, each message a fixed size for its kind. They are part of the **contract of record** of the market (`contracts/florn-market/messages.md`, with the WIT of rule 11 in `contracts/florn-market/wit/market.wit`, each kept equal to this text by a test of the kit, as RFC 002 rule 19 requires). The contract of record also carries the two enumerations of RFC 016 rules 5 and 6 (the reasons of a rejection and of a cancellation), as tables equal to that RFC's, so that it is complete for a guest author who reads no RFC. A header of eight bytes begins every message:
 
 | Offset | Size | Field |
 |---|---|---|
@@ -153,6 +153,31 @@ Venue to agent:
 | 22 | `throttled` | 40 | 8 `dropped: u64`: how many of this activation's messages were not sent; 16 `first: u64` and 24 `last: u64`: the first and last of them by `client-id` (for a cancel, the order's); 32 `total: u64`: how many the session has not sent so far in the run |
 
 The enumerations, each a `u16` starting at 1, are RFC 016's rules 5 and 6. A message is **malformed** when its `layout` is not 1, a zero byte is not zero, its kind is unknown, its size is not the kind's, a side or type is outside its values, or a market order's price is not zero. The venue rejects it with the reason `malformed`, the `request` its kind gives (0 for an unknown kind) and the `client-id` it could read, or zero (RFC 016 rule 4). The layouts are decoded by Host code with its own fuzz target (SEC-005), and the domain's `decode` shows them in the inspector (OBS-006).
+
+`market-rejection`, the `reason` of `rejected` (RFC 016 rule 5):
+
+| Value | Name | Meaning |
+|---|---|---|
+| 1 | `malformed` | Not a message of the contract (RFC 015 rule 12) |
+| 2 | `instrument-unknown` | Not the venue's instrument |
+| 3 | `halted` | Trading is halted (rule 9); orders only |
+| 4 | `quantity-zero` | A quantity of zero |
+| 5 | `size-limit` | A quantity above the session's `max-order` |
+| 6 | `price-range` | A limit price outside `min-price` to `max-price` |
+| 7 | `id-not-increasing` | A `client-id` not greater than the session's last; `florn-guest-market` allocates them, so an agent of the library never meets it |
+| 8 | `resting-limit` | The session already has `max-resting` resting orders |
+| 9 | `position-limit` | Rule 7 |
+| 10 | `cash-range` | The order could take the session's cash outside the range the venue counts, ±2⁶² (rule 11). Not a risk setting: in practice unreachable, and said plainly if reached |
+| 11 | `order-unknown` | A cancel of an order that is not resting |
+
+`market-cancellation`, the `reason` of `cancelled` (RFC 016 rule 6):
+
+| Value | Name | Meaning |
+|---|---|---|
+| 1 | `requested` | The owner's cancel |
+| 2 | `no-liquidity` | What is left of a market order when the book has no more on the other side: **a market order never rests**, and on an empty book it is cancelled whole |
+| 3 | `self-trade` | Rule 8 |
+| 4 | `faulted` | The owner faulted (rule 9); no message reaches it |
 
 **Rule 13.** The guest library `florn-guest-market`: typed `Order`, `Cancel` and `VenueMessage` with exact encoding and decoding of rule 12; a view of the last market data and the session's limits; **the session's own book-keeping**, kept from the reports (messages in flight, resting orders, the worst-case position of RFC 016 rule 7, the next `client-id`, which it allocates); and **a check before sending**, `would_send(&Request) -> Result<(), WouldRefuse>` for an order or a cancel, which answers with the reason the venue would give (the enumeration's names) or `in-flight` for the throttle, so that the safe path is the easy one. Latency means the check can be overtaken (a halt or a fill in flight), and the library says so. And an `Agent` trait over the core SDK (`on_instrument`, `on_market_data`, `on_filled`, `on_rested`, `on_cancelled`, `on_rejected`, `on_throttled`, `on_timer`) with a macro `agent!` that declares the world of rule 11. No floating point in its interface. It is a public crate, published with the release.
 
@@ -191,7 +216,7 @@ The enumerations, each a `u16` starting at 1, are RFC 016's rules 5 and 6. A mes
 | `market.currency` | `symbol: name` | error, field, command | Rule 5 |
 | `market.price-bounds` | `field: text`, `value: quantity`, `minimum: quantity`, `maximum: quantity` | error, field, command | Rule 6; a price in a change outside the bounds (rule 16) |
 | `market.attr-range` | `connection: name`, `key: name`, `found: text`, `minimum: text`, `maximum: text` | error, field, command | Rule 3 |
-| `market.sum-maximum` | `key: name`, `found: count`, `maximum: count` | error, file, command | Rule 3: the sessions, the sum of `max-resting`, the sum of `max-in-flight` |
+| `market.sum-maximum` | `key: name`, `found: count`, `maximum: count`, `defaults: count` | error, file, command | Rule 3: the sessions, the sum of `max-resting`, the sum of `max-in-flight`. `defaults` counts the summed values the scenario does not write, and its clause is shown only when it is above zero |
 | `market.instant-bound` | `needed: count`, `limit: count` | error, file, command | Rule 3; RFC 016 rule 13 |
 | `market.venue-count` | `found: count` | error, file, command | Rule 7 |
 | `market.session-ports` | `connection: name`, `port: name`, `type: text` | error, connection, command | Rule 2 |

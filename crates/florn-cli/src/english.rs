@@ -474,7 +474,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ),
     (
         "market.telemetry-float",
-        "Module {module}: the field {field} of channel {channel} is not a whole number, a true/false or a text; a market agent reports no floating point.",
+        "Module {module}: the field {field} of channel {channel} cannot be reported; a field of a \
+         market agent's telemetry is a whole number, a true/false or a text.",
     ),
     (
         "market.tie-by-identity",
@@ -579,8 +580,18 @@ pub const TABLE: &[(&str, &str)] = &[
 ];
 
 pub fn what(code: &str) -> Option<&'static str> {
-    TABLE.iter().find(|(c, _)| *c == code).map(|(_, w)| *w)
+    TABLE
+        .iter()
+        .chain(CLAUSE_SENTENCES)
+        .find(|(c, _)| *c == code)
+        .map(|(_, w)| *w)
 }
+
+/// The clauses of [`florn_control::CLAUSES`], by their keys.
+pub const CLAUSE_SENTENCES: &[(&str, &str)] = &[(
+    "market.sum-maximum.when.defaults",
+    "Summed values held at their default: {defaults}.",
+)];
 
 /// A value formatted for English (RFC 007 rule 6): counts grouped, bytes in binary units,
 /// quantities as written, instants as ticks with the microstep when not zero.
@@ -650,6 +661,10 @@ pub fn render(n: &Notification) -> String {
                 .replace("{params}", &params.join(", "));
         }
     };
+    // A count's own clause follows the sentence when the count is above zero (RFC 007 4.8).
+    text = florn_control::with_clauses(text, &n.code, &n.params, |key| {
+        what(key).map(str::to_string)
+    });
     for (name, v) in &n.params {
         text = text.replace(&format!("{{{name}}}"), &format_value(v));
     }

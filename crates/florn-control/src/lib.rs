@@ -12,7 +12,9 @@ pub mod display;
 pub mod message;
 pub mod notification;
 
-pub use catalogue::{CATALOGUE, Code, Entry, FaultCode, ParamType, ScopeKind};
+pub use catalogue::{
+    CATALOGUE, CLAUSES, Code, Entry, FaultCode, ParamType, ScopeKind, with_clauses,
+};
 pub use display::{DisplayPath, Record as DisplayRecord, Reduced, Transport};
 pub use florn_model::{TargetRefusal, target_ticks};
 pub use message::{

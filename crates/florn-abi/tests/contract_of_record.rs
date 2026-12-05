@@ -375,6 +375,37 @@ fn market_messages_equal_rfc_015_rule_12() {
     );
 }
 
+/// RFC 015 rule 12: the two enumerations it carries, so that the contract of record is complete
+/// by itself, are RFC 016's tables, line for line (rules 5 and 6).
+#[test]
+fn the_messages_enumerations_are_rfc_016s_tables() {
+    let name = "016-market-venue.md";
+    let venue = std::fs::read_to_string(root().join("rfcs/accepted").join(name))
+        .or_else(|_| std::fs::read_to_string(root().join("rfcs/done").join(name)))
+        .unwrap();
+    let messages =
+        std::fs::read_to_string(root().join("contracts/florn-market/messages.md")).unwrap();
+    // Every table of values of a text: its rows from the header on, as they are written.
+    let tables = |text: &str| -> Vec<Vec<String>> {
+        let mut out: Vec<Vec<String>> = Vec::new();
+        let mut within = false;
+        for line in text.lines() {
+            if line == "| Value | Name | Meaning |" {
+                out.push(Vec::new());
+                within = true;
+            }
+            within &= line.starts_with('|');
+            if within {
+                out.last_mut().expect("a table").push(line.to_string());
+            }
+        }
+        out
+    };
+    let of_record = tables(&messages);
+    assert_eq!(of_record.len(), 2, "the two enumerations");
+    assert_eq!(of_record, tables(&venue));
+}
+
 /// The market package resolves over the core package, with the world `agent`, which adds no
 /// import and no export to the core's.
 #[test]

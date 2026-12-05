@@ -1536,6 +1536,7 @@ pub const CATALOGUE: &[Entry] = &[
             ("key", ParamType::Name),
             ("found", ParamType::Count),
             ("maximum", ParamType::Count),
+            ("defaults", ParamType::Count),
         ],
         severity: Severity::Error,
         scope: ScopeKind::File,
@@ -1713,6 +1714,37 @@ pub const CATALOGUE: &[Entry] = &[
         ends: Ends::Nothing,
     },
 ];
+
+/// The count parameters that have a clause of their own, by code (RFC 007 section 4.8): a front
+/// end shows the clause after the code's sentence only when the count is above zero.
+pub const CLAUSES: &[(&str, &str)] = &[("market.sum-maximum", "defaults")];
+
+/// A notification's sentence with the clauses its counts call for (RFC 007 section 4.8), in the
+/// order of [`CLAUSES`]. `clause` gives a language's text for the key `<code>.when.<parameter>`;
+/// a full stop that does not carry its own space, as English's does not, is followed by one.
+/// The placeholders are filled by the caller, over the whole.
+pub fn with_clauses(
+    mut sentence: String,
+    code: &str,
+    params: &[(String, crate::Value)],
+    clause: impl Fn(&str) -> Option<String>,
+) -> String {
+    for (c, parameter) in CLAUSES {
+        let above_zero = |(name, v): &(String, crate::Value)| {
+            name == parameter && matches!(v, crate::Value::Count(n) if *n > 0)
+        };
+        if *c != code || !params.iter().any(above_zero) {
+            continue;
+        }
+        if let Some(text) = clause(&format!("{c}.when.{parameter}")) {
+            if sentence.ends_with('.') {
+                sentence.push(' ');
+            }
+            sentence.push_str(&text);
+        }
+    }
+    sentence
+}
 
 /// The closed enumerations of §4.5. Sets a domain extends are listed with the core's values.
 pub const ENUMERATIONS: &[(&str, &[&str])] = &[

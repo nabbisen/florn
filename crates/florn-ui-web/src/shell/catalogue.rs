@@ -3,7 +3,7 @@
 //! `catalogue/<lang>.json`, a flat object of `code.<code>` sentences with `{parameter}`
 //! placeholders and `enum.<set>.<value>` texts. Both files are in the crate; the test
 //! `tests/catalogue.rs` holds them to the catalogue of codes.
-use florn_ui_model::florn_control::{CATALOGUE, Notification, ParamType, Value};
+use florn_ui_model::florn_control::{CATALOGUE, Notification, ParamType, Value, with_clauses};
 
 const EN: &str = include_str!("../../catalogue/en.json");
 const JA: &str = include_str!("../../catalogue/ja.json");
@@ -167,7 +167,10 @@ pub fn render(lang: Lang, n: &Notification) -> String {
         let t = lookup(lang, "code.message.unknown").unwrap_or_default();
         return t.replace("{code}", &n.code).replace("{params}", &params);
     };
-    let mut out = template;
+    // A count's own clause follows the sentence when the count is above zero (RFC 007 4.8).
+    let mut out = with_clauses(template, &n.code, &n.params, |key| {
+        lookup(lang, &format!("code.{key}"))
+    });
     for (k, v) in &n.params {
         let set = entry.and_then(|e| {
             e.params.iter().find_map(|(name, ty)| match ty {

@@ -27,6 +27,7 @@ use florn_model::manifest::DomainMap;
 mod modules;
 mod money;
 mod read;
+pub mod venue;
 pub mod wire;
 
 pub use money::PriceStep;

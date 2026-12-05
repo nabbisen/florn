@@ -64,6 +64,15 @@ pub(super) struct Session {
     /// The ports on it.
     pub ports: Vec<PortRef>,
     pub limits: SessionLimits,
+    defaulted: Defaulted,
+}
+
+/// Which of a session's summed values are defaults: the scenario writes none, or what it writes
+/// was refused (`market.sum-maximum` says how many are).
+#[derive(Clone, Copy)]
+struct Defaulted {
+    max_resting: bool,
+    max_in_flight: bool,
 }
 
 pub(super) struct Sessions(pub Vec<Session>);
@@ -116,10 +125,12 @@ pub(super) fn read(scenario: &Manifest, notes: &mut Notes) -> Sessions {
             continue;
         }
         ends(scenario, c, notes);
+        let (limits, defaulted) = limits(scenario, c, &at, notes);
         sessions.push(Session {
             connection: c.id,
             ports: c.ports.clone(),
-            limits: limits(scenario, c, &at, notes),
+            limits,
+            defaulted,
         });
     }
     // A session port on no session leads nowhere (rule 2).
@@ -172,7 +183,12 @@ fn ends(scenario: &Manifest, c: &Connection, notes: &mut Notes) {
     }
 }
 
-fn limits(scenario: &Manifest, c: &Connection, at: &str, notes: &mut Notes) -> SessionLimits {
+fn limits(
+    scenario: &Manifest,
+    c: &Connection,
+    at: &str,
+    notes: &mut Notes,
+) -> (SessionLimits, Defaulted) {
     let connection = || name(&c.name);
     let unknown = |notes: &mut Notes, field: String, key: &str| {
         notes.field(
@@ -205,12 +221,13 @@ fn limits(scenario: &Manifest, c: &Connection, at: &str, notes: &mut Notes) -> S
         }
     }
 
-    let count = |count: Count, notes: &mut Notes| -> u32 {
+    // The value, and whether it is the default.
+    let count = |count: Count, notes: &mut Notes| -> (u32, bool) {
         let field = format!("{at}.attrs.{}", count.key);
         match c.attrs.get(count.key) {
-            None => count.default,
+            None => (count.default, true),
             Some(DomainValue::Integer(n)) => match u32::try_from(*n) {
-                Ok(v) if (1..=count.most).contains(&v) => v,
+                Ok(v) if (1..=count.most).contains(&v) => (v, false),
                 _ => {
                     notes.field(
                         Code::MarketAttrRange,
@@ -223,7 +240,7 @@ fn limits(scenario: &Manifest, c: &Connection, at: &str, notes: &mut Notes) -> S
                             text(count.most.to_string()),
                         ],
                     );
-                    count.default
+                    (count.default, true)
                 }
             },
             Some(_) => {
@@ -232,22 +249,27 @@ fn limits(scenario: &Manifest, c: &Connection, at: &str, notes: &mut Notes) -> S
                     field,
                     vec![connection(), name(count.key), text("a whole number")],
                 );
-                count.default
+                (count.default, true)
             }
         }
     };
-    let max_order = count(MAX_ORDER, notes);
-    let max_position = count(MAX_POSITION, notes);
-    let max_resting = count(MAX_RESTING, notes);
-    let max_in_flight = count(MAX_IN_FLIGHT, notes);
+    let (max_order, _) = count(MAX_ORDER, notes);
+    let (max_position, _) = count(MAX_POSITION, notes);
+    let (max_resting, resting_default) = count(MAX_RESTING, notes);
+    let (max_in_flight, in_flight_default) = count(MAX_IN_FLIGHT, notes);
 
-    SessionLimits {
+    let limits = SessionLimits {
         latency: latency(scenario, c, at, notes),
         max_order,
         max_position,
         max_resting,
         max_in_flight,
-    }
+    };
+    let defaulted = Defaulted {
+        max_resting: resting_default,
+        max_in_flight: in_flight_default,
+    };
+    (limits, defaulted)
 }
 
 /// `latency`: required, at least one tick, and a round trip before the scenario's end.
@@ -287,22 +309,32 @@ fn latency(scenario: &Manifest, c: &Connection, at: &str, notes: &mut Notes) -> 
 }
 
 fn sums(scenario: &Manifest, sessions: &[Session], notes: &mut Notes) {
-    let sum = |of: fn(&SessionLimits) -> u32| {
+    // The sum of one limit over the sessions, and how many of what was added are defaults.
+    let sum = |of: fn(&Session) -> (u32, bool)| {
         sessions
             .iter()
-            .map(|s| u64::from(of(&s.limits)))
-            .sum::<u64>()
+            .map(of)
+            .fold((0, 0), |(sum, n), (v, default)| {
+                (sum + u64::from(v), n + u64::from(default))
+            })
     };
-    for (key, found, maximum) in [
-        ("sessions", sessions.len() as u64, MAX_SESSIONS),
-        ("max-resting", sum(|l| l.max_resting), MAX_RESTING_SUM),
-        ("max-in-flight", sum(|l| l.max_in_flight), MAX_IN_FLIGHT_SUM),
+    let resting = sum(|s| (s.limits.max_resting, s.defaulted.max_resting));
+    let in_flight = sum(|s| (s.limits.max_in_flight, s.defaulted.max_in_flight));
+    for (key, (found, defaults), maximum) in [
+        ("sessions", (sessions.len() as u64, 0), MAX_SESSIONS),
+        ("max-resting", resting, MAX_RESTING_SUM),
+        ("max-in-flight", in_flight, MAX_IN_FLIGHT_SUM),
     ] {
         if found > maximum {
             notes.push(
                 Code::MarketSumMaximum,
                 Scope::file(&scenario.name),
-                vec![name(key), Value::Count(found), Value::Count(maximum)],
+                vec![
+                    name(key),
+                    Value::Count(found),
+                    Value::Count(maximum),
+                    Value::Count(defaults),
+                ],
             );
         }
     }

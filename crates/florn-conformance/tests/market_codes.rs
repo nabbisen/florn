@@ -967,6 +967,40 @@ fn a_sum_one_beyond_its_maximum_is_told_with_it() {
     }
 }
 
+/// The review of PR-65: the message says how many of the summed values are defaults.
+#[test]
+fn a_sum_says_how_many_of_its_values_are_defaults() {
+    // 201 sessions that write nothing: every summed value is the default.
+    let notes = crowd(201, "");
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    says(
+        &params(&notes[0]),
+        &[
+            ("key", "max-resting"),
+            ("found", "20100"),
+            ("defaults", "201"),
+        ],
+    );
+    notes[0].check().expect("as catalogued");
+    // Twenty full sessions and eleven that write nothing: only the eleven are counted.
+    let notes = uneven(31, |i| {
+        let resting = if i < 20 { "max-resting = 1000\n" } else { "" };
+        format!("{resting}max-in-flight = 1\n")
+    });
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    says(
+        &params(&notes[0]),
+        &[("found", "21100"), ("defaults", "11")],
+    );
+    // Written values are none; the sessions' own sum has no defaults to count.
+    let notes = crowd(501, "max-resting = 1\nmax-in-flight = 1\n");
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    says(
+        &params(&notes[0]),
+        &[("key", "sessions"), ("defaults", "0")],
+    );
+}
+
 #[test]
 fn a_tie_by_identity_is_warned_of_and_refuses_nothing() {
     let mut d = deck();

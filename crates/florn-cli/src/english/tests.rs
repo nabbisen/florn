@@ -5,10 +5,22 @@ use florn_control::{At, CATALOGUE};
 #[test]
 fn the_table_covers_the_catalogue_exactly() {
     assert_eq!(TABLE.len(), CATALOGUE.len());
+    assert_eq!(CLAUSE_SENTENCES.len(), florn_control::CLAUSES.len());
     for e in CATALOGUE {
         let w = what(e.name).unwrap_or_else(|| panic!("{} has no sentence", e.name));
+        // The sentence and its clauses name the parameters between them.
+        let mut whole = w.to_string();
+        for (code, param) in florn_control::CLAUSES {
+            if *code == e.name {
+                let key = format!("{code}.when.{param}");
+                let clause = what(&key).unwrap_or_else(|| panic!("{key} has no sentence"));
+                assert!(clause.contains(&format!("{{{param}}}")), "{key}");
+                assert!(clause.ends_with('.'), "{key}: a whole sentence");
+                whole.push_str(clause);
+            }
+        }
         let mut placeholders: Vec<String> = Vec::new();
-        let mut rest = w;
+        let mut rest = whole.as_str();
         while let Some(i) = rest.find('{') {
             let j = rest[i..].find('}').expect("closed placeholder") + i;
             placeholders.push(rest[i + 1..j].to_string());
@@ -82,4 +94,30 @@ fn a_replay_that_lacks_what_it_needs_says_the_trace_or_the_payload_bytes() {
     let text = render(&n);
     assert!(text.contains("the trace or the payload bytes of"), "{text}");
     assert!(!text.contains("trace and the payloads"), "{text}");
+}
+
+/// A count's clause follows the sentence only when the count is above zero (RFC 007 4.8).
+#[test]
+fn a_counts_clause_is_said_only_above_zero() {
+    let sum = |defaults: u64| {
+        render(
+            &florn_control::Notification::new(
+                "market.sum-maximum",
+                florn_control::Severity::Error,
+                florn_control::Scope::file("s"),
+                florn_control::Ends::Command,
+            )
+            .with("key", Value::Name("max-resting".into()))
+            .with("found", Value::Count(20_100))
+            .with("maximum", Value::Count(20_000))
+            .with("defaults", Value::Count(defaults)),
+        )
+    };
+    let whole = "Over all the market's sessions, max-resting comes to 20,100; \
+                 at most 20,000 is allowed.";
+    assert_eq!(sum(0), whole);
+    assert_eq!(
+        sum(1_201),
+        format!("{whole} Summed values held at their default: 1,201.")
+    );
 }

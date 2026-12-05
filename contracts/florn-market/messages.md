@@ -1,4 +1,4 @@
-**Rule 12.** The message layouts, little-endian, each message a fixed size for its kind. They are part of the **contract of record** of the market (`contracts/florn-market/messages.md`, with the WIT of rule 11 in `contracts/florn-market/wit/market.wit`, each kept equal to this text by a test of the kit, as RFC 002 rule 19 requires). A header of eight bytes begins every message:
+**Rule 12.** The message layouts, little-endian, each message a fixed size for its kind. They are part of the **contract of record** of the market (`contracts/florn-market/messages.md`, with the WIT of rule 11 in `contracts/florn-market/wit/market.wit`, each kept equal to this text by a test of the kit, as RFC 002 rule 19 requires). The contract of record also carries the two enumerations of RFC 016 rules 5 and 6 (the reasons of a rejection and of a cancellation), as tables equal to that RFC's, so that it is complete for a guest author who reads no RFC. A header of eight bytes begins every message:
 
 | Offset | Size | Field |
 |---|---|---|
@@ -27,3 +27,28 @@ Venue to agent:
 | 22 | `throttled` | 40 | 8 `dropped: u64`: how many of this activation's messages were not sent; 16 `first: u64` and 24 `last: u64`: the first and last of them by `client-id` (for a cancel, the order's); 32 `total: u64`: how many the session has not sent so far in the run |
 
 The enumerations, each a `u16` starting at 1, are RFC 016's rules 5 and 6. A message is **malformed** when its `layout` is not 1, a zero byte is not zero, its kind is unknown, its size is not the kind's, a side or type is outside its values, or a market order's price is not zero. The venue rejects it with the reason `malformed`, the `request` its kind gives (0 for an unknown kind) and the `client-id` it could read, or zero (RFC 016 rule 4). The layouts are decoded by Host code with its own fuzz target (SEC-005), and the domain's `decode` shows them in the inspector (OBS-006).
+
+`market-rejection`, the `reason` of `rejected` (RFC 016 rule 5):
+
+| Value | Name | Meaning |
+|---|---|---|
+| 1 | `malformed` | Not a message of the contract (RFC 015 rule 12) |
+| 2 | `instrument-unknown` | Not the venue's instrument |
+| 3 | `halted` | Trading is halted (rule 9); orders only |
+| 4 | `quantity-zero` | A quantity of zero |
+| 5 | `size-limit` | A quantity above the session's `max-order` |
+| 6 | `price-range` | A limit price outside `min-price` to `max-price` |
+| 7 | `id-not-increasing` | A `client-id` not greater than the session's last; `florn-guest-market` allocates them, so an agent of the library never meets it |
+| 8 | `resting-limit` | The session already has `max-resting` resting orders |
+| 9 | `position-limit` | Rule 7 |
+| 10 | `cash-range` | The order could take the session's cash outside the range the venue counts, ±2⁶² (rule 11). Not a risk setting: in practice unreachable, and said plainly if reached |
+| 11 | `order-unknown` | A cancel of an order that is not resting |
+
+`market-cancellation`, the `reason` of `cancelled` (RFC 016 rule 6):
+
+| Value | Name | Meaning |
+|---|---|---|
+| 1 | `requested` | The owner's cancel |
+| 2 | `no-liquidity` | What is left of a market order when the book has no more on the other side: **a market order never rests**, and on an empty book it is cancelled whole |
+| 3 | `self-trade` | Rule 8 |
+| 4 | `faulted` | The owner faulted (rule 9); no message reaches it |

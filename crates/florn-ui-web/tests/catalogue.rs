@@ -69,6 +69,9 @@ fn both_catalogues_cover_every_code_and_enumeration_exactly() {
     for e in CATALOGUE {
         expected.insert(format!("code.{}", e.name));
     }
+    for (code, param) in florn_control::CLAUSES {
+        expected.insert(format!("code.{code}.when.{param}"));
+    }
     for (set, values) in ENUMERATIONS {
         for v in *values {
             expected.insert(format!("enum.{set}.{v}"));
@@ -146,7 +149,22 @@ fn both_catalogues_cover_every_code_and_enumeration_exactly() {
                 .map(|(_, v)| v.clone())
                 .unwrap()
         };
-        let (te, tj) = (text(&en), text(&ja));
+        // The sentence and its clauses name the parameters between them.
+        let (mut te, mut tj) = (text(&en), text(&ja));
+        for (code, param) in florn_control::CLAUSES {
+            if *code != e.name {
+                continue;
+            }
+            let key = format!("code.{code}.when.{param}");
+            let clause = |c: &[(String, String)]| {
+                let v = c.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone());
+                v.unwrap_or_else(|| panic!("{key}"))
+            };
+            assert!(clause(&en).contains(&format!("{{{param}}}")), "{key}");
+            assert!(clause(&ja).contains(&format!("{{{param}}}")), "{key}");
+            te.push_str(&clause(&en));
+            tj.push_str(&clause(&ja));
+        }
         assert_eq!(
             placeholders(&te),
             placeholders(&tj),
