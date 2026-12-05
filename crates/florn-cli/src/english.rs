@@ -478,6 +478,11 @@ pub const TABLE: &[(&str, &str)] = &[
          market agent's telemetry is a whole number, a true/false or a text.",
     ),
     (
+        "market.arithmetic",
+        "The market's venue could not complete a step of its arithmetic ({operation}); this is a \
+         defect of florn, not of the scenario.",
+    ),
+    (
         "market.tie-by-identity",
         "Messages that reach the venue at one instant are handled in the order of the actors' identities (tie = \"by-identity\"), so the lower identity wins every race; tie = \"by-seed\" shares them by the seed.",
     ),

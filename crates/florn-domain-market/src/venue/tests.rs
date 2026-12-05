@@ -12,6 +12,13 @@ const A: u32 = 10;
 const B: u32 = 20;
 const C: u32 = 30;
 
+impl Venue {
+    /// A session's account, for a test to set up what only a long run could reach.
+    fn account_mut(&mut self, session: u32) -> &mut Account {
+        self.accounts.get_mut(&session).expect("a session")
+    }
+}
+
 fn limits() -> SessionLimits {
     SessionLimits {
         latency: 1,
@@ -186,7 +193,6 @@ fn account(v: &Venue, session: u32) -> (i64, i64) {
 }
 
 #[test]
-#[ignore = "the matching is the next commit"]
 fn a_limit_buy_into_an_empty_book_rests() {
     let mut v = venue();
     assert_eq!(buy(&mut v, A, 1, 10_000, 5), [rested(A, 1, 5)]);
@@ -196,7 +202,6 @@ fn a_limit_buy_into_an_empty_book_rests() {
 }
 
 #[test]
-#[ignore = "the matching is the next commit"]
 fn a_buy_across_two_levels_fills_in_price_order_and_rests_the_remainder() {
     let mut v = venue();
     // The dearer ask arrives first: price comes before time.
@@ -218,7 +223,6 @@ fn a_buy_across_two_levels_fills_in_price_order_and_rests_the_remainder() {
 }
 
 #[test]
-#[ignore = "the matching is the next commit"]
 fn at_one_price_the_earlier_arrival_fills_first() {
     for (first, second) in [(B, C), (C, B)] {
         let mut v = venue();
@@ -235,7 +239,6 @@ fn at_one_price_the_earlier_arrival_fills_first() {
 }
 
 #[test]
-#[ignore = "the matching is the next commit"]
 fn a_sell_mirrors_a_buy() {
     let mut v = venue();
     buy(&mut v, B, 1, 9_990, 5);
@@ -254,7 +257,6 @@ fn a_sell_mirrors_a_buy() {
 }
 
 #[test]
-#[ignore = "the matching is the next commit"]
 fn a_market_order_never_rests() {
     // On an empty book it is cancelled whole.
     let mut v = venue();
@@ -279,7 +281,6 @@ fn a_market_order_never_rests() {
 }
 
 #[test]
-#[ignore = "the matching is the next commit"]
 fn an_order_stops_at_its_own_sessions_order() {
     let mut v = venue();
     sell(&mut v, A, 1, 10_010, 2);
@@ -301,7 +302,6 @@ fn an_order_stops_at_its_own_sessions_order() {
 }
 
 #[test]
-#[ignore = "the matching is the next commit"]
 fn a_buy_that_could_pass_the_position_limit_is_rejected_before_any_fill() {
     let mut v = venue();
     sell(&mut v, B, 1, 10_000, 100);
@@ -322,7 +322,6 @@ fn a_buy_that_could_pass_the_position_limit_is_rejected_before_any_fill() {
 }
 
 #[test]
-#[ignore = "the matching is the next commit"]
 fn resting_orders_count_against_the_position_limit_on_their_side() {
     let mut v = venue();
     assert_eq!(buy(&mut v, A, 1, 9_000, 100), [rested(A, 1, 100)]);
@@ -332,6 +331,8 @@ fn resting_orders_count_against_the_position_limit_on_their_side() {
     );
     assert_eq!(buy(&mut v, A, 3, 9_000, 50), [rested(A, 3, 50)]);
     // The sells are counted on their own side: the resting buys give no room and take none.
+    // One order leaves first, for rule 4 counts the resting orders before the position.
+    cancel(&mut v, A, 3);
     assert_eq!(sell(&mut v, A, 4, 11_000, 100), [rested(A, 4, 100)]);
     assert_eq!(
         sell(&mut v, A, 5, 11_000, 51),
@@ -340,7 +341,6 @@ fn resting_orders_count_against_the_position_limit_on_their_side() {
 }
 
 #[test]
-#[ignore = "the matching is the next commit"]
 fn a_cancel_removes_what_rests_and_no_more() {
     let mut v = venue();
     sell(&mut v, B, 1, 10_000, 5);
@@ -363,7 +363,6 @@ fn a_cancel_removes_what_rests_and_no_more() {
 }
 
 #[test]
-#[ignore = "the matching is the next commit"]
 fn a_client_id_is_never_used_twice() {
     let mut v = venue();
     assert_eq!(
@@ -391,7 +390,6 @@ fn a_client_id_is_never_used_twice() {
 }
 
 #[test]
-#[ignore = "the matching is the next commit"]
 fn while_halted_orders_are_rejected_and_cancels_handled() {
     let mut v = venue();
     sell(&mut v, B, 1, 10_000, 5);
@@ -410,7 +408,6 @@ fn while_halted_orders_are_rejected_and_cancels_handled() {
 
 /// Rule 4's order: the first check that fails gives the reason.
 #[test]
-#[ignore = "the matching is the next commit"]
 fn the_first_check_that_fails_rejects() {
     let mut v = venue();
     for id in 1..=3 {
@@ -486,7 +483,6 @@ fn the_first_check_that_fails_rejects() {
 }
 
 #[test]
-#[ignore = "the matching is the next commit"]
 fn a_malformed_message_is_rejected_and_a_readable_order_id_is_used_up() {
     let mut v = venue();
     let broken = |message: ToVenue| {
@@ -536,7 +532,6 @@ fn a_malformed_message_is_rejected_and_a_readable_order_id_is_used_up() {
 /// Rule 11: with the resting quantities after the order is counted, neither worst case may pass
 /// 2⁶². The cash is set by hand: only a long run of losses could bring a session there.
 #[test]
-#[ignore = "the matching is the next commit"]
 fn an_order_whose_worst_case_passes_the_cash_range_is_rejected() {
     const EDGE: i64 = 1 << 62;
     let mut v = venue();
@@ -561,7 +556,6 @@ fn an_order_whose_worst_case_passes_the_cash_range_is_rejected() {
 }
 
 #[test]
-#[ignore = "the matching is the next commit"]
 fn a_faulted_owners_orders_are_cancelled_when_met_and_never_filled() {
     let mut v = venue();
     sell(&mut v, B, 1, 10_000, 2);
@@ -575,4 +569,202 @@ fn a_faulted_owners_orders_are_cancelled_when_met_and_never_filled() {
     // What it did not meet stays until the venue's notice cancels it.
     assert_eq!(book(&v, Side::Sell), [(10_010, B, 2, 1)]);
     assert_eq!(account(&v, B), (0, 0));
+}
+
+/// Fault injection (RFC 015 rule 19): each checked step, made to fail, is the Host's defect named.
+#[test]
+fn a_failed_checked_step_is_market_arithmetic_naming_the_operation() {
+    for operation in ["execution-value", "position", "cash"] {
+        let mut v = venue();
+        sell(&mut v, B, 1, 10_000, 2);
+        v.fail = Some(operation);
+        let message = ToVenue::Order {
+            instrument: INSTRUMENT,
+            client_id: 1,
+            side: Side::Buy,
+            price: Some(10_000),
+            quantity: 2,
+        };
+        let failed = v.arrival(A, &message.encode()).expect_err(operation);
+        assert_eq!(failed.operation, operation);
+        let n = failed.notification();
+        assert_eq!(n.code, "market.arithmetic");
+        n.check().expect("as catalogued");
+        assert_eq!(
+            n.params,
+            [(
+                "operation".to_string(),
+                florn_control::Value::Text(operation.into())
+            )]
+        );
+        // Nothing of the failed execution was taken.
+        assert_eq!(account(&v, A), (0, 0));
+        assert_eq!(book(&v, Side::Sell), [(10_000, B, 1, 2)]);
+    }
+}
+
+/// A small deterministic generator (SplitMix64), so that a failure names its seed.
+struct Draws(u64);
+
+impl Draws {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+
+    /// A value of `1..=most`, as often at an end of the range as inside it.
+    fn lots(&mut self, most: u64) -> u64 {
+        match self.below(4) {
+            0 => most,
+            1 => 1,
+            _ => 1 + self.below(most),
+        }
+    }
+}
+
+/// What holds after every arrival, whatever came before it.
+fn holds(v: &Venue, sessions: &[u32], max_price: i64, cash_at_start: i128) {
+    const EDGE: i128 = 1 << 62;
+    let (bids, asks) = (v.orders(Side::Buy), v.orders(Side::Sell));
+    if let (Some(bid), Some(ask)) = (bids.first(), asks.first()) {
+        // The book is crossed only by orders that rule 8 would not let trade: a session's own
+        // never rest across each other, and a faulted owner's are gone when met.
+        assert!(bid.0 < ask.0, "crossed: {} and {}", bid.0, ask.0);
+    }
+    let (mut lots, mut money) = (0i128, 0i128);
+    for session in sessions {
+        let a = v.account(*session).expect("a session");
+        let on = |orders: &[(i64, Resting)]| {
+            orders
+                .iter()
+                .filter(|(_, o)| o.session == *session)
+                .map(|(_, o)| o.remaining)
+                .sum::<u64>()
+        };
+        let (buying, selling) = (a.resting(Side::Buy), a.resting(Side::Sell));
+        assert_eq!((buying, selling), (on(&bids), on(&asks)), "the resting");
+        let (position, cash) = (i128::from(a.position), i128::from(a.cash));
+        let most = i128::from(a.limits.max_position);
+        // Rule 7: no fill breaks the limit.
+        assert!(position + i128::from(buying) <= most);
+        assert!(position - i128::from(selling) >= -most);
+        // Rule 11: the two worst cases stay inside the range, so the cash does.
+        let max = i128::from(max_price);
+        assert!(cash - max * i128::from(buying) >= -EDGE);
+        assert!(cash + max * i128::from(selling) <= EDGE);
+        lots += position;
+        money += cash;
+    }
+    assert_eq!(lots, 0, "every lot bought was sold");
+    assert_eq!(money, cash_at_start, "money only moves");
+}
+
+/// RFC 016 section 10, money bounds: random orders within the declared bounds never fail a
+/// checked operation. The bounds are the largest validation allows, and half the runs start
+/// with the sessions' cash a few fills from ±2⁶², where `cash-range` has to answer.
+#[test]
+fn random_orders_within_the_declared_bounds_never_fail_a_checked_step() {
+    const MAX_PRICE: i64 = (1 << 24) - 1;
+    const SESSIONS: [u32; 4] = [1, 2, 3, 4];
+    let (mut fills, mut out_of_range, mut over_limit) = (0u32, 0u32, 0u32);
+    for seed in 0..400u64 {
+        let mut draws = Draws(seed);
+        // Small bounds on some runs, so that the limits are met often.
+        let max_order = if seed % 4 < 2 { u32::MAX } else { 1_000 };
+        let max_position = if seed % 8 < 4 { u32::MAX } else { 2_500 };
+        let limits = SessionLimits {
+            latency: 1,
+            max_order,
+            max_position,
+            max_resting: 8,
+            max_in_flight: 16,
+        };
+        let mut v = Venue::new(
+            INSTRUMENT,
+            1,
+            MAX_PRICE,
+            SESSIONS.map(|s| (s, 100 + s, limits)),
+        );
+        let mut cash_at_start = 0i128;
+        if seed % 2 == 1 {
+            for (i, s) in SESSIONS.iter().enumerate() {
+                // Within a few of the run's largest fills of the edge.
+                let off = draws.below(3 * (u64::from(max_order) << 24)) as i64;
+                let cash = if i % 2 == 0 {
+                    -(1 << 62) + off
+                } else {
+                    (1 << 62) - off
+                };
+                v.account_mut(*s).cash = cash;
+                cash_at_start += i128::from(cash);
+            }
+        }
+        let mut ids = [0u64; 4];
+        for step in 0..300 {
+            let who = draws.below(4) as usize;
+            let session = SESSIONS[who];
+            let message = if draws.below(5) == 0 {
+                ToVenue::Cancel {
+                    instrument: INSTRUMENT,
+                    client_id: draws.below(ids[who] + 2),
+                }
+            } else {
+                ids[who] += 1;
+                let price = match draws.below(8) {
+                    0 => None,
+                    1 => Some(1),
+                    2 => Some(MAX_PRICE),
+                    // Near each other, so that orders cross.
+                    _ => Some(MAX_PRICE - 20 + draws.below(21) as i64),
+                };
+                ToVenue::Order {
+                    instrument: INSTRUMENT,
+                    client_id: ids[who],
+                    side: if draws.below(2) == 0 {
+                        Side::Buy
+                    } else {
+                        Side::Sell
+                    },
+                    price,
+                    quantity: draws.lots(u64::from(max_order)),
+                }
+            };
+            if draws.below(97) == 0 {
+                v.set_halted(!v.halted());
+            }
+            if step == 250 && seed % 5 == 0 {
+                v.set_faulted(SESSIONS[draws.below(4) as usize]);
+            }
+            let told = v
+                .arrival(session, &message.encode())
+                .unwrap_or_else(|e| panic!("seed {seed}, step {step}: {e:?}"));
+            for out in &told {
+                match out {
+                    Out::Trade(_) => fills += 1,
+                    Out::Send {
+                        message: FromVenue::Rejected { reason, .. },
+                        ..
+                    } => match reason {
+                        Rejection::CashRange => out_of_range += 1,
+                        Rejection::PositionLimit => over_limit += 1,
+                        _ => {}
+                    },
+                    Out::Send { .. } => {}
+                }
+            }
+            holds(&v, &SESSIONS, MAX_PRICE, cash_at_start);
+        }
+    }
+    // The runs reach what they are for.
+    assert!(
+        fills > 10_000 && out_of_range > 1_000 && over_limit > 1_000,
+        "{fills} fills, {out_of_range} cash-range, {over_limit} position-limit"
+    );
 }

@@ -361,6 +361,17 @@ fn the_enumerations_are_rfc_016s() {
             })
             .collect()
     };
+    // The catalogue's sets of the same names (RFC 007 section 4.5) hold them in that order.
+    let catalogued = |set: &str, from: &str, to: &str| {
+        let (_, values) = florn_control::catalogue::ENUMERATIONS
+            .iter()
+            .find(|(s, _)| *s == set)
+            .expect("a set of the catalogue");
+        let names: Vec<String> = table(from, to).into_iter().map(|(_, name)| name).collect();
+        assert_eq!(values.to_vec(), names, "{set}");
+    };
+    catalogued("market-rejection", "**Rule 5.**", "**Rule 6.**");
+    catalogued("market-cancellation", "**Rule 6.**", "## 5.");
     let rejections = table("**Rule 5.**", "**Rule 6.**");
     assert_eq!(rejections.len(), guest::Rejection::ALL.len());
     for (number, name) in rejections {

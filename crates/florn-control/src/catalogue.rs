@@ -196,6 +196,7 @@ pub enum Code {
     MarketKindUnknown,
     MarketTelemetryFloat,
     MarketTieByIdentity,
+    MarketArithmetic,
 }
 
 impl Code {
@@ -1713,6 +1714,14 @@ pub const CATALOGUE: &[Entry] = &[
         scope: ScopeKind::File,
         ends: Ends::Nothing,
     },
+    Entry {
+        code: Code::MarketArithmetic,
+        name: "market.arithmetic",
+        params: &[("operation", ParamType::Text)],
+        severity: Severity::Error,
+        scope: ScopeKind::Run,
+        ends: Ends::Run,
+    },
 ];
 
 /// The count parameters that have a clause of their own, by code (RFC 007 section 4.8): a front
@@ -1819,6 +1828,27 @@ pub const ENUMERATIONS: &[(&str, &[&str])] = &[
     ),
     ("faulted-policy", &["drop", "stop-run"]),
     ("value-source", &["as-written", "the-default"]),
+    // RFC 016 rules 5 and 6, in the order of their numbers.
+    (
+        "market-rejection",
+        &[
+            "malformed",
+            "instrument-unknown",
+            "halted",
+            "quantity-zero",
+            "size-limit",
+            "price-range",
+            "id-not-increasing",
+            "resting-limit",
+            "position-limit",
+            "cash-range",
+            "order-unknown",
+        ],
+    ),
+    (
+        "market-cancellation",
+        &["requested", "no-liquidity", "self-trade", "faulted"],
+    ),
     (
         "end-reason",
         &[

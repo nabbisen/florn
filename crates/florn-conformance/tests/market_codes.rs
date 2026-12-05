@@ -992,6 +992,14 @@ fn a_sum_says_how_many_of_its_values_are_defaults() {
         &params(&notes[0]),
         &[("found", "21100"), ("defaults", "11")],
     );
+    // A value that was refused is held at the default, and counts as one.
+    let notes = crowd(201, "max-resting = 0\n");
+    let sum: Vec<_> = notes
+        .iter()
+        .filter(|n| n.code == "market.sum-maximum")
+        .collect();
+    assert_eq!((sum.len(), notes.len()), (1, 202), "{:?}", sum);
+    says(&params(sum[0]), &[("defaults", "201")]);
     // Written values are none; the sessions' own sum has no defaults to count.
     let notes = crowd(501, "max-resting = 1\nmax-in-flight = 1\n");
     assert_eq!(notes.len(), 1, "{notes:?}");
