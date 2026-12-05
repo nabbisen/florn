@@ -11,6 +11,7 @@ publish = true
 
 [dependencies]
 florn-host = { workspace = true }
+florn-admission = { workspace = true }
 florn-kernel = { workspace = true }
 florn-model = { workspace = true }
 florn-control = { workspace = true }

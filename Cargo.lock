@@ -823,6 +823,7 @@ dependencies = [
  "florn-engine",
  "florn-engine-wasmtime",
  "florn-guest-device",
+ "florn-guest-market",
  "florn-host",
  "florn-kernel",
  "florn-model",
@@ -865,6 +866,7 @@ name = "florn-domain-market"
 version = "0.4.1"
 dependencies = [
  "florn-abi",
+ "florn-admission",
  "florn-control",
  "florn-host",
  "florn-kernel",
@@ -943,6 +945,13 @@ dependencies = [
  "florn-guest",
  "libm",
  "wit-bindgen",
+]
+
+[[package]]
+name = "florn-guest-market"
+version = "0.4.1"
+dependencies = [
+ "florn-guest",
 ]
 
 [[package]]

@@ -25,16 +25,20 @@
 # found, kept under fuzz/seeds/module/ (a mutation of a shipped module whose contract section has a cycle
 # of packages: PR-55).
 #
+# The market target starts from one message of each layout (fuzz/seeds/market/).
+#
 # Input length: 64 KiB, except for the run record, whose valid files reach 112 KiB (a seed longer
 # than -max_len is cut off, and a cut ZIP is no file): 256 KiB; the checkpoint, whose seeds reach
-# a few hundred KB: 512 KiB; and the module, whose largest valid seed is 106 KB: 128 KiB.
+# a few hundred KB: 512 KiB; the module, whose largest valid seed is 106 KB: 128 KiB; and the
+# market's messages, the longest of them 64 bytes: 128 bytes.
 #
 # RSS limit: every target runs under one (libFuzzer's default of 2048 MB lets an allocation of
 # 1.9 GB, the size PR-32's parser bug asked for, go unseen). Measured over 60 seconds each on
 # 2026-11-03 the largest peak of the eight targets was 645 MB (manifest; checkpoint 499, control
 # 240, module 541, package 500, record 589, run_toml 515, trace 534), so 1024 leaves 1.6 times the
 # largest and still reports an allocation of half a gigabyte or more as a finding. The restore target
-# (PR-58) peaked at 541 MB over 60 seconds on 2026-12-02. Measure again
+# (PR-58) peaked at 541 MB over 60 seconds on 2026-12-02, the market target (PR-65) at 531 MB on
+# 2026-12-05. Measure again
 # when a target is added or its input length changes: run each with -print_final_stats=1 and read
 # stat::peak_rss_mb.
 #
@@ -62,6 +66,7 @@ for target in $targets; do
     record) max_len=262144 ;;
     checkpoint) max_len=524288 ;;
     module) max_len=131072 ;;
+    market) max_len=128 ;;
   esac
   case "$target" in
     manifest)
@@ -88,6 +93,11 @@ for target in $targets; do
       cp scenarios/modules/*.wasm "fuzz/corpus/$target/"
       # What an earlier run found, kept as a seed for good (fuzz/seeds/<target>/).
       cp fuzz/seeds/module/* "fuzz/corpus/$target/"
+      ;;
+    market)
+      # One well-formed message of each layout of RFC 015 rule 12.
+      mkdir -p "fuzz/corpus/$target"
+      cp fuzz/seeds/market/* "fuzz/corpus/$target/"
       ;;
     checkpoint)
       if [ -z "$checkpoint_seeds" ]; then

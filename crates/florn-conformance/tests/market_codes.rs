@@ -1,7 +1,7 @@
 //! The market's validation (RFC 015 rules 1 to 7, 9, 10 and 19; PR-64): each code from a
 //! scenario built for it, each end of every range one beyond and one within, and the money cases
-//! of RFC 015 section 10. The codes of an agent's module are not here yet, nor the instant's
-//! bound.
+//! of RFC 015 section 10. The codes of an agent's module are in `market_contract.rs`; the
+//! instant's bound is not here yet.
 use std::collections::BTreeMap;
 
 use florn_conformance::host;
@@ -815,6 +815,33 @@ fn a_port_the_core_refuses_is_told_once() {
     let notes = notes_on(&text);
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert_eq!(notes[0].code, "reference.unresolved");
+    // The refused port is also one too many on its session: still told once. A second owner
+    // beside it is a mistake of its own, and is told in the same pass.
+    let feed_port = "{ id = 0, name = \"x\", type = \"market/feed\" }";
+    let idle =
+        builtin(3, "idle", "market/flow", feed_port) + "[actors.config]\nmean-gap = \"10ns\"\n";
+    let second = builtin(4, "second", "market/flow", &session_port(0, "s"))
+        + "[actors.config]\nmean-gap = \"10ns\"\n";
+    let joined = |deck: Deck, ports: &str| -> Vec<String> {
+        let text = deck.text().replace(
+            r#"ports = ["venue.s1", "noise.s"]"#,
+            &format!("ports = [{ports}]"),
+        );
+        let mut codes: Vec<String> = notes_on(&text).into_iter().map(|n| n.code).collect();
+        codes.sort();
+        codes
+    };
+    assert_eq!(
+        joined(deck().more(&idle), r#""venue.s1", "noise.s", "idle.x""#),
+        ["reference.unresolved"]
+    );
+    assert_eq!(
+        joined(
+            deck().more(&idle).more(&second),
+            r#""venue.s1", "noise.s", "idle.x", "second.s""#
+        ),
+        ["market.session-ports", "reference.unresolved"]
+    );
     // On no session: a built-in's only port, and one beside its session's.
     let feed = "{ id = 0, name = \"x\", type = \"market/feed\" }";
     let alone = builtin(3, "idle", "market/flow", feed) + "[actors.config]\nmean-gap = \"10ns\"\n";

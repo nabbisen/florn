@@ -78,6 +78,8 @@ pub fn build(target_dir: &Path) -> PathBuf {
             "florn-guest-device",
             "-p",
             "florn-guest-cps",
+            "-p",
+            "florn-guest-market",
             "--examples",
             "--target-dir",
         ])
@@ -142,6 +144,22 @@ pub fn bare() -> Vec<u8> {
 "#,
     )
     .expect("the bare module parses")
+}
+
+/// A module that does nothing, with the given manifest text: for what a check of module
+/// manifests refuses, which needs no behaviour (RFC 015 rules 5 and 11).
+pub fn idle(manifest: &str) -> Vec<u8> {
+    with_manifest(
+        r#"
+(module
+  (memory (export "memory") 1)
+  (func (export "cabi_realloc") (param i32 i32 i32 i32) (result i32) (i32.const 1024))
+  (func (export "florn:core/actor@0.1.0#init") (param i64 i32 i32 i32 i32 i32))
+  (func (export "florn:core/actor@0.1.0#on-message") (param i64 i32 i32 i32))
+  (func (export "florn:core/actor@0.1.0#on-timer") (param i64 i32)))
+"#,
+        manifest,
+    )
 }
 
 /// A guest whose `cabi_realloc` loops for ever: the Host's lowering of the first message runs

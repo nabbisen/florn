@@ -340,3 +340,73 @@ fn cps_wit_parses_as_package_florn_cps_over_the_three_packages() {
         assert!(exports.iter().any(|i| i == want), "exports {exports:?}");
     }
 }
+
+/// RFC 015, wherever its life cycle has put it.
+fn rfc_015() -> String {
+    let name = "015-market-domain.md";
+    std::fs::read_to_string(root().join("rfcs/accepted").join(name))
+        .or_else(|_| std::fs::read_to_string(root().join("rfcs/done").join(name)))
+        .unwrap()
+}
+
+/// RFC 015 rule 11: the market contract's file equals the RFC's block (RFC 002 rule 19).
+#[test]
+fn market_wit_equals_rfc_015() {
+    let file =
+        std::fs::read_to_string(root().join("contracts/florn-market/wit/market.wit")).unwrap();
+    assert_eq!(
+        first_wit_block(&rfc_015()),
+        file,
+        "contracts/florn-market/wit/market.wit differs from RFC 015 rule 11"
+    );
+}
+
+/// RFC 015 rule 12: the message layouts' file equals the rule, byte for byte.
+#[test]
+fn market_messages_equal_rfc_015_rule_12() {
+    let rfc = rfc_015();
+    let from = rfc.find("**Rule 12.**").expect("rule 12");
+    let to = rfc.find("**Rule 13.**").expect("rule 13");
+    let file = std::fs::read_to_string(root().join("contracts/florn-market/messages.md")).unwrap();
+    assert_eq!(
+        format!("{}\n", rfc[from..to].trim_end()),
+        file,
+        "contracts/florn-market/messages.md differs from RFC 015 rule 12"
+    );
+}
+
+/// The market package resolves over the core package, with the world `agent`, which adds no
+/// import and no export to the core's.
+#[test]
+fn market_wit_adds_nothing_to_the_core_world() {
+    let mut resolve = wit_parser::Resolve::default();
+    resolve
+        .push_dir(root().join("contracts/florn-core/wit"))
+        .expect("the core WIT parses");
+    let core = resolve
+        .packages
+        .iter()
+        .find(|(_, p)| p.name.name == "core")
+        .map(|(id, _)| id)
+        .unwrap();
+    let guest = resolve.select_world(&[core], Some("guest")).unwrap();
+    let (market, _) = resolve
+        .push_dir(root().join("contracts/florn-market/wit"))
+        .expect("the market WIT parses");
+    let name = &resolve.packages[market].name;
+    assert_eq!(
+        (name.namespace.as_str(), name.name.as_str()),
+        ("florn", "market")
+    );
+    let agent = resolve
+        .select_world(&[market], Some("agent"))
+        .expect("the world agent");
+    let keys = |id: wit_parser::WorldId, exports: bool| -> std::collections::BTreeSet<String> {
+        let w = &resolve.worlds[id];
+        let map = if exports { &w.exports } else { &w.imports };
+        map.keys().map(|k| resolve.name_world_key(k)).collect()
+    };
+    for exports in [false, true] {
+        assert_eq!(keys(agent, exports), keys(guest, exports));
+    }
+}

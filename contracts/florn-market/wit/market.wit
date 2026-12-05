@@ -1,0 +1,7 @@
+package florn:market@0.1.0;
+
+/// A trading agent: the core world; everything it exchanges with the venue is a message of the
+/// layouts of RFC 015 rule 12 on its `market/session` port.
+world agent {
+    include florn:core/guest@0.1.0;
+}

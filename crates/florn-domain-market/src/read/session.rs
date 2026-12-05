@@ -142,23 +142,25 @@ pub(super) fn read(scenario: &Manifest, notes: &mut Notes) -> Sessions {
 fn ends(scenario: &Manifest, c: &Connection, notes: &mut Notes) {
     // A port of another type on a market connection is one the core has refused: the parser
     // allows one domain to a connection, and the market registers no other type. Nothing more
-    // is said of it.
-    let other = |p: &PortRef| {
+    // is said of that port; the others are held to their ends.
+    let refused = |p: &PortRef| {
         scenario
             .port(p.actor, p.port)
             .is_some_and(|port| port.r#type != SESSION)
     };
-    if c.ports.iter().any(other) {
-        return;
-    }
     // The first port that is one too many on its end. The core refuses a connection of fewer
-    // than two ports, so one with no such port has the venue's and an owner's.
+    // than two ports, so one with no such port and none refused has the venue's and an owner's.
     let (mut venue, mut owner) = (false, false);
-    let misplaced = c.ports.iter().copied().find(|p| match end(scenario, *p) {
-        End::Venue => std::mem::replace(&mut venue, true),
-        End::Owner => std::mem::replace(&mut owner, true),
-        End::Other => true,
-    });
+    let misplaced =
+        c.ports
+            .iter()
+            .copied()
+            .filter(|p| !refused(p))
+            .find(|p| match end(scenario, *p) {
+                End::Venue => std::mem::replace(&mut venue, true),
+                End::Owner => std::mem::replace(&mut owner, true),
+                End::Other => true,
+            });
     if let Some(p) = misplaced
         && let Some(port) = scenario.port(p.actor, p.port)
     {

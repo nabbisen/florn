@@ -2,6 +2,8 @@
 //! built-ins that yields what the domain composes and every refusal, with the codes of RFC 015
 //! rule 19. One reading serves `validate` and `compose`, so that what is checked is what runs.
 
+use std::collections::BTreeSet;
+
 use florn_control::{Code, Notification, Scope, Value};
 use florn_host::domain::{change_unsupported, refusal};
 use florn_host::{FaultPolicy, OtherDomain};
@@ -151,7 +153,7 @@ fn time(v: &DomainValue, tick: TickLength) -> Time {
 }
 
 /// A unit of the core (RFC 004 rules 25 and 26).
-fn is_core_unit(symbol: &str) -> bool {
+pub(crate) fn is_core_unit(symbol: &str) -> bool {
     Quantity::time_unit_femto_exponent(symbol).is_some()
         || matches!(symbol, "B" | "KiB" | "MiB" | "GiB")
 }
@@ -164,6 +166,13 @@ fn declared<'a>(
     others
         .iter()
         .filter(|o| scenario.domains.iter().any(|d| d == o.name))
+}
+
+/// The unit symbols of the other domains the scenario declares.
+pub(crate) fn declared_units(scenario: &Manifest, others: &[OtherDomain]) -> BTreeSet<String> {
+    declared(scenario, others)
+        .flat_map(|o| o.units.iter().map(|u| u.symbol.to_string()))
+        .collect()
 }
 
 /// Whether `symbol` is a unit of the core or of a domain the scenario declares (rule 5).

@@ -1,0 +1,23 @@
+[package]
+name = "florn-guest-market"
+description = "The guest library for a trading agent (florn:market/agent@0.1.0, RFC 015): the messages of a market session, the Agent trait and the agent! macro"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = true
+readme = "README.md"
+
+[dependencies]
+florn-guest = { workspace = true, default-features = false }
+
+[features]
+default = ["std"]
+std = ["florn-guest/std"]
+no-std = ["florn-guest/no-std"]
+
+[[example]]
+name = "market_listener"
+crate-type = ["cdylib"]

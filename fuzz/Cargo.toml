@@ -17,6 +17,8 @@ florn-control = { path = "../crates/florn-control" }
 florn-kernel = { path = "../crates/florn-kernel" }
 florn-domain-network = { path = "../crates/florn-domain-network" }
 florn-domain-circuit = { path = "../crates/florn-domain-circuit" }
+florn-domain-market = { path = "../crates/florn-domain-market" }
+florn-guest-market = { path = "../crates/florn-guest-market" }
 
 [[bin]]
 name = "manifest"
@@ -69,5 +71,11 @@ doc = false
 [[bin]]
 name = "restore"
 path = "fuzz_targets/restore.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "market"
+path = "fuzz_targets/market.rs"
 test = false
 doc = false

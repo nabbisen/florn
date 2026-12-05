@@ -457,8 +457,24 @@ pub const TABLE: &[(&str, &str)] = &[
         "Actor {actor} has {key} at {found} ({source}), outside {minimum} to {maximum}.",
     ),
     (
+        "market.param-unit",
+        "Module {module} declares the parameter {key} in a unit of money that is not the instrument's price step; its unit must be {expected}.",
+    ),
+    (
         "market.model-price-missing",
         "The scenario has a flow and its instrument no model-price: give the price the flows' model starts from.",
+    ),
+    (
+        "market.not-agent",
+        "Module {module} (kind {kind}) cannot be on a market session: an agent is built for the world florn:market/agent@0.1.0 with kind = \"agent\" in its [market] table and one port of type market/session.",
+    ),
+    (
+        "market.kind-unknown",
+        "Module {module} says its kind of market module is {kind}; the only kind is agent.",
+    ),
+    (
+        "market.telemetry-float",
+        "Module {module}: the field {field} of channel {channel} is not a whole number, a true/false or a text; a market agent reports no floating point.",
     ),
     (
         "market.tie-by-identity",

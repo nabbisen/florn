@@ -40,3 +40,4 @@ path = "src/main.rs"
 florn-ui-model = { workspace = true }
 florn-ui-scene = { workspace = true }
 florn-guest-device = { workspace = true }
+florn-guest-market = { workspace = true }

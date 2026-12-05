@@ -3,6 +3,9 @@
 //! instrument whose prices and money are integers, and the checks of RFC 015 rules 1 to 6, 9, 10
 //! and 19 on a scenario.
 //!
+//! An agent is a guest of the world [`AGENT_WORLD`] (rule 11), and what it exchanges with the
+//! venue is read by [`wire`] (rule 12).
+//!
 //! The domain is **discrete** (RFC 001 section 1.1): every value it computes is an integer, and
 //! nothing here uses floating point (FIN-012). The kernel knows nothing of this crate (ARCH-006).
 //!
@@ -13,15 +16,18 @@
 
 use std::collections::BTreeSet;
 
+use florn_admission::manifest::ModuleManifest;
 use florn_control::{Ends, Notification, Scope, Severity, Value};
-use florn_host::domain::{Action, BuiltinEvent, Domain, DomainEvent};
-use florn_host::{FaultPolicy, OtherDomain};
+use florn_host::domain::{Action, BuiltinEvent, Domain, DomainEvent, DomainWorld, Guest};
+use florn_host::{CallIn, FaultPolicy, OtherDomain};
 use florn_kernel::{Delivery, Identity, Instant, Sink};
 use florn_model::Manifest;
 use florn_model::manifest::DomainMap;
 
+mod modules;
 mod money;
 mod read;
+pub mod wire;
 
 pub use money::PriceStep;
 pub use read::{Config, FlowParams, Instrument, SessionLimits};
@@ -29,6 +35,8 @@ pub use read::{Config, FlowParams, Instrument, SessionLimits};
 pub const NAME: &str = "market";
 /// The port type and the connection type (RFC 015 rule 2).
 pub const SESSION: &str = "market/session";
+/// The world of an agent (rule 11): the core world under the market's name.
+pub const AGENT_WORLD: &str = "florn:market/agent@0.1.0";
 /// The built-in kinds (rule 7).
 pub const VENUE: &str = "market/venue";
 pub const FLOW: &str = "market/flow";
@@ -43,6 +51,8 @@ pub const CLASS_NOTICE: u8 = 11;
 pub struct MarketDomain {
     others: Vec<OtherDomain>,
     config: Option<Config>,
+    /// The unit symbols of the other domains the composed scenario declares (rule 5).
+    taken: BTreeSet<String>,
 }
 
 impl MarketDomain {
@@ -55,6 +65,7 @@ impl MarketDomain {
         Self {
             others,
             config: None,
+            taken: BTreeSet::new(),
         }
     }
 
@@ -89,12 +100,52 @@ impl Domain for MarketDomain {
         ]
     }
 
+    /// The agent's world adds no import and no export (rule 11): admission takes it from the
+    /// module's manifest, and the faulted policy is applied by it (RFC 012 finding F-14).
+    fn worlds(&self) -> Vec<DomainWorld> {
+        vec![DomainWorld {
+            name: AGENT_WORLD.into(),
+            imports_ids: Vec::new(),
+            exports_ids: Vec::new(),
+            imports: Vec::new(),
+            exports: Vec::new(),
+            compounds: Vec::new(),
+            records: Vec::new(),
+        }]
+    }
+
     fn validate(&self, scenario: &Manifest) -> Vec<Notification> {
         read::read(scenario, &self.others).1
     }
 
     fn compose(&mut self, scenario: &Manifest, _root_seed: u64) {
         self.config = read::read(scenario, &self.others).0;
+        self.taken = read::declared_units(scenario, &self.others);
+    }
+
+    fn validate_module(&self, module: &str, manifest: &ModuleManifest) -> Vec<Notification> {
+        modules::validate(module, manifest)
+    }
+
+    fn start_calling(
+        &mut self,
+        _calls: &mut dyn CallIn,
+        guests: &[Guest],
+    ) -> Result<Vec<Action>, Box<Notification>> {
+        if let Some(instrument) = self.config.as_ref().and_then(Config::instrument) {
+            modules::check_money(
+                guests,
+                &instrument.price_step,
+                &self.taken,
+                read::is_core_unit,
+            )?;
+        }
+        Ok(Vec::new())
+    }
+
+    /// A message of a session, whichever way it went (rule 12; OBS-006).
+    fn decode(&self, protocol: &str, payload: &[u8]) -> Option<Vec<(String, String)>> {
+        (protocol == NAME).then(|| wire::fields(payload)).flatten()
     }
 
     fn faulted_policy(&self) -> FaultPolicy {
