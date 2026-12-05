@@ -211,9 +211,10 @@ pub struct MarketData {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Throttled {
     pub instrument: u32,
-    /// How many of one activation's messages.
+    /// How many of the messages of one instant were not sent.
     pub dropped: u64,
-    /// The first and the last of them by `client_id` (for a cancel, the order's).
+    /// The first and the last of them in the order they were sent, named by `client_id` (for a
+    /// cancel, the order's).
     pub first: u64,
     pub last: u64,
     /// How many the session has not sent so far in the run.

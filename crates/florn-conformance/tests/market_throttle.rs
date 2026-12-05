@@ -41,6 +41,35 @@ fn what_passes_the_bound_is_not_sent_and_one_notice_per_instant_says_it() {
     );
 }
 
+/// RFC 016 rule 3: at one instant the notice is the owner's own delivery, so its place among the
+/// venue's messages follows RFC 001 rule 14 (the identity of the sender), and an agent must not
+/// rely on it. With the venue's identity above the owner's the notice comes first: the same
+/// scenario as the first case, whose venue is actor 1, with the venue as actor 20.
+#[test]
+fn a_notice_is_ahead_of_the_venues_messages_when_the_venue_is_above_its_owner() {
+    let mut m = market(vec![
+        agent("f", 5, "10:F,5,1,1;11:B,1,1;17:B,1,1").attrs("max-in-flight = 3"),
+    ]);
+    m.venue = 20;
+    let run = m.run();
+    assert_eq!(
+        told(&run, 2),
+        [
+            (5, instrument(100, 3)),
+            // Tick 20: the notice of tick 10 (its sender is the owner, 2) before the venue's
+            // three `rested` (its sender is 20); tick 21: the notice of tick 11 before the data.
+            (20, throttled(2, 4, 5, 3)),
+            (20, rested(1, 1)),
+            (20, rested(2, 1)),
+            (20, rested(3, 1)),
+            (21, throttled(1, 6, 6, 3)),
+            (21, data(Some((1, 3)), None, None, false)),
+            (27, rested(7, 1)),
+            (28, data(Some((1, 4)), None, None, false)),
+        ]
+    );
+}
+
 /// A cancel is named by the order's `client-id`.
 #[test]
 fn a_lost_cancel_is_named_by_its_orders_id() {

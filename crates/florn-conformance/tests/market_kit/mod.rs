@@ -16,6 +16,8 @@ use florn_host::Options;
 use florn_model::canonical::Encoder;
 use florn_model::manifest::{DomainMap, DomainValue};
 
+pub mod flow;
+
 pub const VENUE: u32 = 1;
 pub const INSTRUMENT: u32 = 7;
 /// The identity of `world:market`, the second domain declared.
@@ -74,6 +76,13 @@ pub struct Market {
     pub flow: bool,
     /// More attributes of the flow's session.
     pub flow_attrs: String,
+    /// The flow's parameters, as `key = value` lines.
+    pub flow_config: String,
+    /// More flows, each on a session of its own after the first: their parameters.
+    pub more_flows: Vec<String>,
+    /// The venue's identity, and the first agent's (the next ones follow, then the flow).
+    pub venue: u32,
+    pub first: u32,
 }
 
 pub fn market(agents: Vec<Agent>) -> Market {
@@ -88,6 +97,10 @@ pub fn market(agents: Vec<Agent>) -> Market {
         changes: String::new(),
         flow: false,
         flow_attrs: String::new(),
+        flow_config: "mean-gap = \"10ns\"\n".to_string(),
+        more_flows: Vec::new(),
+        venue: VENUE,
+        first: 2,
     }
 }
 
@@ -108,16 +121,44 @@ pub fn content(kind: &str, key: &str, value: &str) -> Vec<u8> {
     e.finish()
 }
 
+/// The name of the `i`-th flow.
+fn flow_name_ref(i: usize) -> &'static str {
+    ["flow", "flow2", "flow3", "flow4"][i]
+}
+
 impl Market {
+    /// The parameters of every flow, the first first.
+    fn flow_configs(&self) -> Vec<String> {
+        let first = self.flow.then(|| self.flow_config.clone());
+        first.into_iter().chain(self.more_flows.clone()).collect()
+    }
+
+    /// The identity of the `i`-th flow, after the agents.
+    pub fn flow_identity(&self, i: usize) -> u32 {
+        self.first + (self.agents.len() + i) as u32
+    }
+
+    /// The venue's port (and the connection's place) of the `i`-th flow's session.
+    pub fn flow_session(&self, i: usize) -> u32 {
+        (self.agents.len() + i) as u32
+    }
+
     pub fn scenario(&self) -> Scenario {
-        let sessions = self.agents.len() + usize::from(self.flow);
+        let flows = self.flow_configs();
+        let sessions = self.agents.len() + flows.len();
         let ports: Vec<String> = (0..sessions)
             .map(|i| format!("{{ id = {i}, name = \"s{i}\", type = \"market/session\" }}"))
             .collect();
-        let flow_price = if self.flow {
+        let flow_price = if !flows.is_empty() {
             "model-price = \"100.00CR\"\n"
         } else {
             ""
+        };
+        // The script module is declared when there are agents to run it.
+        let script_module = if self.agents.is_empty() {
+            ""
+        } else {
+            "[modules.script]\nsha256 = \"@script@\"\ncontract = \"florn:market/agent@0.1.0\"\n\n"
         };
         let mut text = format!(
             "florn = 1\nname = \"venue\"\ndomains = [\"core\", \"market\"]\n\n\
@@ -126,8 +167,7 @@ impl Market {
              [market]\nbar-span = \"{}ns\"\n{}\n\
              [[market.instruments]]\nid = {INSTRUMENT}\nname = \"ACME\"\ncurrency = \"CR\"\n\
              price-step = \"0.01CR\"\nmin-price = \"0.01CR\"\nmax-price = \"1000.00CR\"\n{flow_price}\n\
-             [modules.script]\nsha256 = \"@script@\"\ncontract = \"florn:market/agent@0.1.0\"\n\n\
-             [[actors]]\nid = {VENUE}\nname = \"venue\"\nkind = \"builtin\"\n\
+             {script_module}[[actors]]\nid = {}\nname = \"venue\"\nkind = \"builtin\"\n\
              builtin = \"market/venue\"\nports = [{}]\n",
             self.end,
             self.tie,
@@ -138,6 +178,7 @@ impl Market {
                 span => span,
             },
             self.table,
+            self.venue,
             ports.join(", "),
         );
         for (i, a) in self.agents.iter().enumerate() {
@@ -145,27 +186,28 @@ impl Market {
                 "\n[[actors]]\nid = {}\nname = \"{}\"\nkind = \"module\"\nmodule = \"script\"\n\
                  ports = [{{ id = 0, name = \"venue\", type = \"market/session\" }}]\n\
                  [actors.config]\nscript = \"{}\"\nreact = \"{}\"\ntrap-init = {}\n",
-                2 + i,
+                self.first + i as u32,
                 a.name,
                 a.script,
                 a.react,
                 a.trap_init,
             ));
         }
-        let flow = 2 + self.agents.len();
-        if self.flow {
+        for (i, config) in flows.iter().enumerate() {
+            let id = self.flow_identity(i);
+            let name = flow_name_ref(i);
             text.push_str(&format!(
-                "\n[[actors]]\nid = {flow}\nname = \"flow\"\nkind = \"builtin\"\n\
+                "\n[[actors]]\nid = {id}\nname = \"{name}\"\nkind = \"builtin\"\n\
                  builtin = \"market/flow\"\n\
                  ports = [{{ id = 0, name = \"venue\", type = \"market/session\" }}]\n\
-                 [actors.config]\nmean-gap = \"10ns\"\n"
+                 [actors.config]\n{config}"
             ));
         }
         let ends = self
             .agents
             .iter()
             .map(|a| (a.name.as_str(), a.latency, a.attrs.as_str()))
-            .chain(self.flow.then_some(("flow", 5, self.flow_attrs.as_str())));
+            .chain((0..flows.len()).map(|i| (flow_name_ref(i), 5, self.flow_attrs.as_str())));
         for (i, (name, latency, attrs)) in ends.enumerate() {
             text.push_str(&format!(
                 "\n[[connections]]\nid = {}\nname = \"{name}\"\ntype = \"market/session\"\n\
@@ -176,6 +218,9 @@ impl Market {
         }
         text.push_str(&self.changes);
         // The kit starts a run with the scenario's `seed`, not the text's root.
+        if self.agents.is_empty() {
+            return Scenario::raw("venue", self.end, text, &[]).seed(self.seed);
+        }
         Scenario::raw("venue", self.end, text, &["script"])
             .module("script", guests::bytes("market_script"))
             .seed(self.seed)
