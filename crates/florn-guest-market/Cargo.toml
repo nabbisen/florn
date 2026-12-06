@@ -25,3 +25,31 @@ crate-type = ["cdylib"]
 [[example]]
 name = "market_script"
 crate-type = ["cdylib"]
+
+[[example]]
+name = "market_maker"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "trend_follower"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "taker"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "crosser"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "flooder"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "bad_layout"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "agent_fault"
+crate-type = ["cdylib"]

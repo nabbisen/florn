@@ -73,7 +73,6 @@ fn numbers(run: &host::Host, actor: u32, channel: u32) -> Vec<(u64, Vec<u64>)> {
 /// ask having gone), but its orders are on their way and cannot be cancelled yet; at 59 they rest
 /// and each is cancelled in turn, the mid being 10006.
 #[test]
-#[ignore = "PR-69, until the guests are written"]
 fn the_market_maker_quotes_around_the_mid_and_moves_them() {
     let mut m = market(vec![
         agent("book", 3, "10:B,9990,5;10:S,10010,5;40:B,10002,5"),
@@ -110,7 +109,6 @@ fn the_market_maker_quotes_around_the_mid_and_moves_them() {
 /// second rise is seen and the follower buys one lot (id 1). It trades at 10004; the next last
 /// (10004, seen at 54) is only one rise since.
 #[test]
-#[ignore = "PR-69, until the guests are written"]
 fn the_trend_follower_buys_after_n_rises() {
     let m = trend(
         "5:S,10001,1;5:S,10002,1;5:S,10003,1;5:S,10004,1",
@@ -123,7 +121,6 @@ fn the_trend_follower_buys_after_n_rises() {
 
 /// The mirror: falling lasts of 10003, 10002 and 10001, the follower sells at 47.
 #[test]
-#[ignore = "PR-69, until the guests are written"]
 fn the_trend_follower_sells_after_n_falls() {
     let m = trend(
         "5:B,10003,1;5:B,10002,1;5:B,10001,1;5:B,10000,1",
@@ -135,7 +132,6 @@ fn the_trend_follower_sells_after_n_falls() {
 
 /// Three trades at one price are no move.
 #[test]
-#[ignore = "PR-69, until the guests are written"]
 fn trades_at_one_price_are_no_trend() {
     let m = trend("5:S,10001,3", "20:B,m,1;30:B,m,1;40:B,m,1");
     let run = m.run();
@@ -158,7 +154,6 @@ fn trend(book: &str, buys: &str) -> Market {
 /// The taker sends a market order every period, on the side its random stream says: the guest's
 /// stream is the kernel's of its identity (RFC 001 rule 31), and `below(2)` of it is the top bit.
 #[test]
-#[ignore = "PR-69, until the guests are written"]
 fn the_taker_sends_on_its_period_by_its_stream() {
     let taker = |seed: u64| {
         let mut m = market(vec![shipped(
@@ -191,7 +186,6 @@ fn the_taker_sends_on_its_period_by_its_stream() {
 /// and the crosser then sends a sell at the same price. It arrives at 19 and would trade with the
 /// crosser's own order: the rest of it is cancelled, `self-trade`, and the bid stays. No trade.
 #[test]
-#[ignore = "PR-69, until the guests are written"]
 fn the_crosser_meets_self_trade_prevention() {
     let mut m = market(vec![shipped(
         "crosser",
@@ -219,7 +213,6 @@ fn the_crosser_meets_self_trade_prevention() {
 /// takes 4 of the 104 it sends when the instrument arrives at 3, and 100 are lost: the notice at
 /// 9 says so, and the flooder is alive, unfaulted, at the end of the run.
 #[test]
-#[ignore = "PR-69, until the guests are written"]
 fn the_flooder_is_throttled_and_the_run_reaches_its_end() {
     let mut m = market(vec![
         shipped("flooder", "flooder", 3, "period = \"10ns\"\nsize = 1\n")
@@ -230,8 +223,11 @@ fn the_flooder_is_throttled_and_the_run_reaches_its_end() {
     assert_eq!(run.run_to_end(), EndReason::EndReached);
     assert!(host::faults(&run).is_empty());
     assert!(run.alive(2));
-    // The first notice: 100 lost, 100 so far.
-    assert_eq!(numbers(&run, 2, 1)[0], (9, vec![100, 100]));
+    // The first notice: 100 lost at tick 3. By the time it is written at 9 the four answers have
+    // arrived before it (the venue's identity is below the owner's) and the flooder has flooded
+    // at each: the first of them gets 4 through and loses 100, and the other three lose 104
+    // each, the loss being sticky for the instant: 100 + 100 + 3 * 104 = 512 not sent so far.
+    assert_eq!(numbers(&run, 2, 1)[0], (9, vec![100, 512]));
     assert_eq!(logged(&run, "market.throttled").len(), 1);
     // Four of the first 104 got through: their ids are 1 to 4.
     let first: Vec<_> = host::sends(&run, 2).into_iter().take(104).collect();
@@ -242,7 +238,6 @@ fn the_flooder_is_throttled_and_the_run_reaches_its_end() {
 /// each 6 ticks after the send: `malformed`, the request the kind says, the `client-id` it could
 /// read or zero. The orders' ids run 1 to 9 (a form that cannot be read still takes its id).
 #[test]
-#[ignore = "PR-69, until the guests are written"]
 fn bad_layout_sends_each_malformed_form_and_is_refused() {
     let mut m = market(vec![shipped("bad_layout", "bad", 3, "period = \"10ns\"\n")]);
     m.end = 160;
@@ -285,7 +280,6 @@ fn malformed(client_id: u64, request: Request) -> FromVenue {
 /// and the run goes on to its end; nothing of the faulted session trades. Under `stop-run` the
 /// same run ends with `actor-fault` at the fault.
 #[test]
-#[ignore = "PR-69, until the guests are written"]
 fn a_faulting_agent_is_dropped_or_stops_the_run() {
     let build = |policy: &str| {
         let mut m = market(vec![

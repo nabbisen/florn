@@ -1,0 +1,104 @@
+# market-shock: a scenario of the conformance kit, written by `florn-conformance scenarios`.
+# Its digest is recorded in digests.toml; the readme says how to run it.
+
+florn = 1
+name = "market-shock"
+domains = ["core", "market"]
+
+[time]
+tick = "1ns"
+end = "4000000000ns"
+
+[order]
+tie = "by-identity"
+
+[seed]
+root = 1
+
+[limits.default]
+memory = "2MiB"
+
+[market]
+bar-span = "1000000000ns"
+
+[[market.instruments]]
+id = 1
+name = "ACME"
+currency = "CR"
+price-step = "0.01CR"
+min-price = "0.01CR"
+max-price = "1000.00CR"
+model-price = "100.00CR"
+
+[modules.market_maker]
+sha256 = "3936ca1bc094474cfee48bae3391154662db5ef322e06d0fd3a474d083dc9a1b"
+contract = "florn:market/agent@0.1.0"
+
+[[actors]]
+id = 1
+name = "venue"
+kind = "builtin"
+builtin = "market/venue"
+ports = [{ id = 0, name = "s0", type = "market/session" }, { id = 1, name = "s1", type = "market/session" }]
+
+[[actors]]
+id = 2
+name = "flow"
+kind = "builtin"
+builtin = "market/flow"
+ports = [{ id = 0, name = "venue", type = "market/session" }]
+[actors.config]
+mean-gap = "5000000ns"
+max-offset = 10
+max-size = 10
+market-orders-per-thousand = 100
+max-walk = 1
+
+[[actors]]
+id = 3
+name = "maker"
+kind = "module"
+module = "market_maker"
+ports = [{ id = 0, name = "venue", type = "market/session" }]
+[actors.config]
+spread = 4
+size = 5
+
+[[connections]]
+id = 100
+name = "flow"
+type = "market/session"
+ports = ["venue.s0", "flow.venue"]
+[connections.attrs]
+latency = "1000000ns"
+
+
+[[connections]]
+id = 101
+name = "maker"
+type = "market/session"
+ports = ["venue.s1", "maker.venue"]
+[connections.attrs]
+latency = "1000000ns"
+
+
+[[changes]]
+at = "1000000000ns"
+target = "world:market"
+kind = "model-price"
+[changes.payload]
+price = "130.00CR"
+
+[[changes]]
+at = "2000000000ns"
+target = "world:market"
+kind = "trading"
+[changes.payload]
+state = "halted"
+
+[[changes]]
+at = "2500000000ns"
+target = "world:market"
+kind = "trading"
+[changes.payload]
+state = "open"

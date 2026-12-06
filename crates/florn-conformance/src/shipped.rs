@@ -358,6 +358,24 @@ fn definitions() -> Vec<Shipped> {
         normal(ospf_outside()),
         normal(bgp_lab()),
         normal(bgp_outside()),
+        // The market's ladder and the scenarios of RFC 015 rule 15: a flow alone, a market maker
+        // beside it, the same strategy at two latencies, a shock and a halt, an agent that trades
+        // with itself, one that floods, one that sends malformed messages, one that faults (under
+        // each policy), and the learning lab as a headless draft.
+        normal(crate::market_scenarios::market_quiet()),
+        normal(crate::market_scenarios::market_maker()),
+        normal(crate::market_scenarios::market_latency()),
+        normal(crate::market_scenarios::market_shock()),
+        normal(crate::market_scenarios::self_trade()),
+        normal(crate::market_scenarios::flood()),
+        normal(crate::market_scenarios::bad_layout()),
+        normal(crate::market_scenarios::agent_fault(false)),
+        // Under `stop-run` the run ends with `actor-fault`, not at its end.
+        Shipped {
+            scenario: crate::market_scenarios::agent_fault(true),
+            ends_normally: false,
+        },
+        normal(crate::market_scenarios::market_lab()),
         // The blackhole built-in drops every frame and reports the count.
         normal(
             Scenario::new("net-blackhole", 200)
@@ -569,17 +587,26 @@ pub fn record() -> Digests {
     d
 }
 
-/// Write every scenario file and the digests into `dir`.
-pub fn write(dir: &Path) -> Result<Digests, String> {
+/// Write every scenario file and the digests into `dir`. With `keep_modules` a module already
+/// there is left as it is: a build on another toolchain differs byte for byte, and the shipped
+/// bytes are the ones the digests are recorded over, so a unit that adds guests writes theirs
+/// and no others.
+pub fn write(dir: &Path, keep_modules: bool) -> Result<Digests, String> {
     let modules = dir.join("modules");
     std::fs::create_dir_all(&modules).map_err(|e| format!("{}: {e}", modules.display()))?;
     for n in guests::SDK {
         let path = modules.join(format!("{n}.wasm"));
+        if keep_modules && path.exists() {
+            continue;
+        }
         std::fs::write(&path, guests::bytes(n)).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     // The crossing benchmark's guest, for the browser Host's run of the benchmark.
     let path = modules.join("kit-crossing.wasm");
-    std::fs::write(&path, guests::crossing()).map_err(|e| format!("{}: {e}", path.display()))?;
+    if !(keep_modules && path.exists()) {
+        std::fs::write(&path, guests::crossing())
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+    }
     let hashes = module_hashes();
     for s in all() {
         let path = dir.join(format!("{}.toml", s.scenario.name));

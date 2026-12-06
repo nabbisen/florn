@@ -5,15 +5,19 @@
 recorded-on = "x86_64"
 
 [modules]
+agent_fault = "484fef8ac332d05016cd7a185b289d89b844c6479cae9af639f107b387914b9a"
 bad_controller = "1951646940689d36d7a2bbf7011b08c135bcb9a9bc2063b32f488f72676a79e4"
 bad_device = "590661d50b19cf023110869d542ea077b5ee9c925ed0ba15eab7765fe03086e9"
+bad_layout = "9402a16b17264e7befe0ff413312b7a9a11999ebc6655ebf306f30e809aea9e1"
 bench_compute = "e3be9161656c7b24219a37777451080121085f4ac9b0ca2117323b2305b5d805"
 bench_protocol = "41aea7b7015ae32f291fad4ae18dd5f3d6b69eec10373ae028a2f6c77ffdd246"
 bgp = "4a7e4cef19d7066993cc787c489a15e3224f1d795842fff39ff7a41cbfb75066"
 chatter = "7c07a779bbe8c824bba1617d3b739d294bbd53aedfa94d456dba22e95544be94"
 clock = "bc0d8f04413f925911a5ca4a8e340387f174e907093681aadb6a04432d188427"
+crosser = "2fe51c6657aabd991a810f090984c3701c2f18b9a1e054fb3e653d5b8d747830"
 distance_vector = "b486f9907f09f003855e29353c8d60f13a43041c94aafd271114f939f2890325"
 echo = "bd8c9ac1fd02ca203a836fbafd3e4b5da7c750fbf81a3eaf76ab7f3dcbbd6ce9"
+flooder = "d5fb8b0b75b652cc31f3b913900b8ac82e373cb70779fc61f1eed564e60f9910"
 guest_diode = "2ba5b1c290cd703f75a012a7f8443d04170191010589949ae5742be432403011"
 heap = "dc9a68877647a7baebd752b9c134f4b2d9223a14e74183bea8810aa0a0f92609"
 hostile_bad_pointer = "d973f3c8f8dd82760340959217d2824d80ecfc3b7c6c2f5b9f854a8bd4b74def"
@@ -22,6 +26,7 @@ hostile_grow = "5daddf3e685f3557b3b216d7cf43214b7ba139c2a59c2522534db593229625c8
 hostile_loop = "fa3a9cbcbfb43cc46dd88f2fbca1049a557de4d233db4f5b4155c77d1610f856"
 hostile_recurse = "64726678c4c86c00fab2a337e51cc20d75808b5c9bb3d5342383ba9ecb59c2ff"
 hostile_wasi = "19533c40fb84d27a6a1de3c6e22a39a0d6eb8ad42bdf9e6e9875a50451801d66"
+market_maker = "3936ca1bc094474cfee48bae3391154662db5ef322e06d0fd3a474d083dc9a1b"
 net_echo = "5dc3da14f1f22f5d29987e5f706aee780b381fc8f575d6fcd96173ee6b5e8d4a"
 networked_pid = "4dcd84cef7c33df41a2a6628f861e783860bab74a35dc1160187060ab8ba1e4a"
 ospf = "0bc1aef09394aba571a9dbdcc45ee397d63b42164443518851cd31dff097ca3b"
@@ -29,18 +34,24 @@ pid = "40f8dedf329d2bf42986f151185e4ce13781da8164b16877d45b13cd6869cd42"
 pinger = "d358c5781a35598551cc424553e62adc6af00e4413e4ff70cef3f847836cf448"
 probe = "b22cc218ab16f6f4d8cef621cc9c786bbef205fb670e4886c91cd516891138f0"
 set_point_source = "e4c6a1bdb93c16169af0a7a53db5723f3f049bb211287da7c08dd1be2b984bd2"
+taker = "5d92a4a0cfbea7771c659dca15110c7a7172a5cddcab55ab97611b47f042502b"
 timers = "926effa1c52c7c6749a188506af95543a90797c931d8822e2996face937732b2"
+trend_follower = "ea0fe246dbc8295817b6997baa23c58426a1d6795e2e133c4443d863e9412fc0"
 
 [admitted]
+agent_fault = "420f27850b6967a51e14f0e7842449b265ce253489869f58486a8fd3a21ef31d"
 bad_controller = "a0be631f1b50a8776cc887ef2c6a4c5be13345e01e78897801a39fb067ebfedb"
 bad_device = "06674682df64e6686612c36a5b8829d78ff250d6a95106501d89a4b6a7caa1f0"
+bad_layout = "253d139745c12dad5196830afe19e243a5ba99126ff3fad0a57cc9e036d902fc"
 bench_compute = "cbd34889b4f08ca44cf751b876681072c3e70866e35ae484943163a7f954a181"
 bench_protocol = "b74311395472ea8e7eb3022974d79cacd5e19b68a63aa18aeea4a29b0ce54994"
 bgp = "cfc6b8b3cbbd69e59c1c965e5655ea7cc3fbfab5efec1779b84faf9e8e67add0"
 chatter = "78623f509180442ceb5191307bd492ba92fb7829d0c413cb85f4ab668e4e404e"
 clock = "c6e1d5ab6f8f5a32c0970f5320702b3fffc0abf92ba3577f7632b2691b5a820d"
+crosser = "9aca6865bb9d3f20a542b72626a251344e1b1a015c66cbc39b1939c4ad937f7d"
 distance_vector = "e062c5f28fec28b8751ac65bf5d6f4e3fc3ce9ed59bd0bcd3bfbf4278187837d"
 echo = "0b20c4828d872a35548b429fef76e5dfbe15f5df4388743632393e0feefcc4d1"
+flooder = "2bd2101f7a316f6f3540f78491db209dc857a39e48e38ef5ee1ab5e021d096bc"
 guest_diode = "b5d04fa78a33eb67727b35f1587b19f2754e87a51f8d311446ea040685f0555e"
 heap = "c3c68bdda70b5db19527eb114e0e428b50ec91d59c0737b34578c3fabba4cb3c"
 hostile_bad_pointer = "5e26b9c4ecd7d1977af2768e9c78b78043d5e00c9223d0db485abef7fd3e2c03"
@@ -48,6 +59,7 @@ hostile_flood = "055cfa677a45de409174061ba9a4d604c3c37c000e738acdac9d8064020a29b
 hostile_grow = "840e755fae15f3ee8aededc96c21d269b7bfb91c9a3a1cf8ee251459740ca2de"
 hostile_loop = "18ab5d0d956ebdb490144d4490ba052c7529d7f1cd7adc18be0c24cb16d35233"
 hostile_recurse = "680d225c83299a6db166e69885da643cca3260ba9d812dbb93e3eafb4b2729e9"
+market_maker = "350aba2fa98d0cfa1788843520e16e493c196aa8ab6a82a1ae1655c5bfce381f"
 net_echo = "6e6c3b7a88c484867c055fc72ff19e4a978abdc6e617c874efb2c693b28b584c"
 networked_pid = "d420aa6b2e3e76b6b2dce661f36aa5bb7e2600ddc7d65f83d3394bfe8d789acd"
 ospf = "a29a2dab90588b906cada20bff18013c9ffc180e496f66bba2a2597a7480e00f"
@@ -55,18 +67,24 @@ pid = "9988ba0e2e4d0331c591dcc34e746b5166ca4007f1c3fdc2bed1b9cadc49a2c7"
 pinger = "85f545233379487d2f9d07359c5d41f9bfd7cce46bf6fc5c24bd6e12f5da46a1"
 probe = "2e1be795fa263ed2cf9f9805a203963d91526d20d712bc3e448ca8b45bb56ce9"
 set_point_source = "dbf5f0701fa3576c4817492f2616a5ae2b9adea43f3cb3df31ceeec8e9863afe"
+taker = "c07730b38986e76e7da2e4c93403e17a31fe6c95a6609817c52fdbcad7c57f58"
 timers = "25c0747caeee17a4d875e71d0eb4af998e24cd58c3bda19a754d3dd1074a0d25"
+trend_follower = "f993afa7c8eb6ea5eb5b78b6e33dc148d82fa5ef1df626ae7ecd460a7c13ad08"
 
 [admitted-2]
+agent_fault = "420f27850b6967a51e14f0e7842449b265ce253489869f58486a8fd3a21ef31d"
 bad_controller = "a0be631f1b50a8776cc887ef2c6a4c5be13345e01e78897801a39fb067ebfedb"
 bad_device = "06674682df64e6686612c36a5b8829d78ff250d6a95106501d89a4b6a7caa1f0"
+bad_layout = "253d139745c12dad5196830afe19e243a5ba99126ff3fad0a57cc9e036d902fc"
 bench_compute = "cbd34889b4f08ca44cf751b876681072c3e70866e35ae484943163a7f954a181"
 bench_protocol = "b74311395472ea8e7eb3022974d79cacd5e19b68a63aa18aeea4a29b0ce54994"
 bgp = "cfc6b8b3cbbd69e59c1c965e5655ea7cc3fbfab5efec1779b84faf9e8e67add0"
 chatter = "78623f509180442ceb5191307bd492ba92fb7829d0c413cb85f4ab668e4e404e"
 clock = "c6e1d5ab6f8f5a32c0970f5320702b3fffc0abf92ba3577f7632b2691b5a820d"
+crosser = "9aca6865bb9d3f20a542b72626a251344e1b1a015c66cbc39b1939c4ad937f7d"
 distance_vector = "e062c5f28fec28b8751ac65bf5d6f4e3fc3ce9ed59bd0bcd3bfbf4278187837d"
 echo = "0b20c4828d872a35548b429fef76e5dfbe15f5df4388743632393e0feefcc4d1"
+flooder = "2bd2101f7a316f6f3540f78491db209dc857a39e48e38ef5ee1ab5e021d096bc"
 guest_diode = "b5d04fa78a33eb67727b35f1587b19f2754e87a51f8d311446ea040685f0555e"
 heap = "c3c68bdda70b5db19527eb114e0e428b50ec91d59c0737b34578c3fabba4cb3c"
 hostile_bad_pointer = "5e26b9c4ecd7d1977af2768e9c78b78043d5e00c9223d0db485abef7fd3e2c03"
@@ -74,6 +92,7 @@ hostile_flood = "055cfa677a45de409174061ba9a4d604c3c37c000e738acdac9d8064020a29b
 hostile_grow = "840e755fae15f3ee8aededc96c21d269b7bfb91c9a3a1cf8ee251459740ca2de"
 hostile_loop = "18ab5d0d956ebdb490144d4490ba052c7529d7f1cd7adc18be0c24cb16d35233"
 hostile_recurse = "680d225c83299a6db166e69885da643cca3260ba9d812dbb93e3eafb4b2729e9"
+market_maker = "350aba2fa98d0cfa1788843520e16e493c196aa8ab6a82a1ae1655c5bfce381f"
 net_echo = "6e6c3b7a88c484867c055fc72ff19e4a978abdc6e617c874efb2c693b28b584c"
 networked_pid = "d420aa6b2e3e76b6b2dce661f36aa5bb7e2600ddc7d65f83d3394bfe8d789acd"
 ospf = "a29a2dab90588b906cada20bff18013c9ffc180e496f66bba2a2597a7480e00f"
@@ -81,7 +100,27 @@ pid = "9988ba0e2e4d0331c591dcc34e746b5166ca4007f1c3fdc2bed1b9cadc49a2c7"
 pinger = "85f545233379487d2f9d07359c5d41f9bfd7cce46bf6fc5c24bd6e12f5da46a1"
 probe = "2e1be795fa263ed2cf9f9805a203963d91526d20d712bc3e448ca8b45bb56ce9"
 set_point_source = "dbf5f0701fa3576c4817492f2616a5ae2b9adea43f3cb3df31ceeec8e9863afe"
+taker = "c07730b38986e76e7da2e4c93403e17a31fe6c95a6609817c52fdbcad7c57f58"
 timers = "25c0747caeee17a4d875e71d0eb4af998e24cd58c3bda19a754d3dd1074a0d25"
+trend_follower = "f993afa7c8eb6ea5eb5b78b6e33dc148d82fa5ef1df626ae7ecd460a7c13ad08"
+
+[runs."agent-fault"]
+seed = 1
+chain = "90197030a60ab1c5388fb1910bd08d8199a7a897aa6e17579d21d9ddf9b8662c"
+records = 677
+ended = "end-reached"
+
+[runs."agent-fault-stop"]
+seed = 1
+chain = "5dd93b2c2b672243bf5d0177558c3fec50bf430f544fb8c870f38d7745c92f4a"
+records = 134
+ended = "actor-fault"
+
+[runs."bad-layout"]
+seed = 1
+chain = "8475815705df1fefe8a8891fd18d835662b7c5e5216eebbeb9ef563046ec5da8"
+records = 40
+ended = "end-reached"
 
 [runs."bench-compute"]
 seed = 1
@@ -149,6 +188,12 @@ chain = "9dbd61be3d9ab2b1563c0d18741319bdbf4f48266ab409f4d71db401540db6bc"
 records = 5285
 ended = "end-reached"
 
+[runs."flood"]
+seed = 1
+chain = "a540d57e826a2c70c6750d356b2a359c9d3c7bc31fe7172ad025eff44eadf3a0"
+records = 69829
+ended = "end-reached"
+
 [runs."guest-diode"]
 seed = 1
 chain = "bb7ce51802bd0dfafd5e14ba13d894a5515610a5112e5df970643d88081d5e96"
@@ -201,6 +246,36 @@ ended = "end-reached"
 seed = 1
 chain = "ae4d19e61169ed7bfad730f3703f987a89eaa1e94bc7c13cc7ac3f02e4c59bb4"
 records = 18
+ended = "end-reached"
+
+[runs."market-lab"]
+seed = 1
+chain = "890a854f894fc2a6098fa9d57cb7c7823b56f6c8af911f2ac999a069b62e70ea"
+records = 92602
+ended = "end-reached"
+
+[runs."market-latency"]
+seed = 1
+chain = "819169cae1855fab153015ab62239ba8cb1cd77801163c394f78ae6842f5375c"
+records = 4248
+ended = "end-reached"
+
+[runs."market-maker"]
+seed = 1
+chain = "b4ed4e225d2dbcf93e68f9a535ece09b8dac3022eb3d83260d0f63e8ad0148c0"
+records = 2183
+ended = "end-reached"
+
+[runs."market-quiet"]
+seed = 1
+chain = "6702b37869f9da1aed0e4110bbf616ecf10b7bf9380b0c6932f5d845b36dd3e0"
+records = 1548
+ended = "end-reached"
+
+[runs."market-shock"]
+seed = 1
+chain = "50d20d0aae7936e3e9e6e5b47eb4cfc9369638da6f285eb8c052e2114ae203fd"
+records = 6442
 ended = "end-reached"
 
 [runs."motor-lab"]
@@ -297,6 +372,12 @@ ended = "end-reached"
 seed = 1
 chain = "a87a14d25604a95bde108a557ab29528052816022bfc4944e7dfddf0624cba0f"
 records = 54
+ended = "end-reached"
+
+[runs."self-trade"]
+seed = 1
+chain = "8b047ae2571d535ba747e1a9f3144950f06021c17f602f2b0d665ac10e491784"
+records = 11
 ended = "end-reached"
 
 [runs."zero-delay"]

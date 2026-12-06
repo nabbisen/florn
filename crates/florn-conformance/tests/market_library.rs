@@ -121,7 +121,6 @@ fn follow(
 /// for the count, and 15, the fifth message on the way, is lost to the throttle. At 150 trading is
 /// halted; the data of tick 151 reaches the agent at 154 and the order at 160 is refused for it.
 #[test]
-#[ignore = "PR-69, until the library is written"]
 fn the_library_says_what_the_venue_says_for_every_limit() {
     use Step::*;
     let steps: Vec<(u64, Step)> = vec![
@@ -228,7 +227,6 @@ fn the_library_says_what_the_venue_says_for_every_limit() {
 /// `f` offers 4 at 105 at 40 (id 2); `g` buys 2 at market at 60 and takes them (`f` is told at
 /// 66). `f` is long 3 less 2 = 1 lot with 2 resting on each side.
 #[test]
-#[ignore = "PR-69, until the library is written"]
 fn the_library_follows_the_venues_account_through_fills() {
     let mut m = market(vec![
         agent("f", 3, "10:B,100,5;40:S,105,4"),

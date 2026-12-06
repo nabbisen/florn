@@ -1,0 +1,146 @@
+# market-lab: a scenario of the conformance kit, written by `florn-conformance scenarios`.
+# Its digest is recorded in digests.toml; the readme says how to run it.
+
+florn = 1
+name = "market-lab"
+domains = ["core", "market"]
+
+[time]
+tick = "1ns"
+end = "180000000000ns"
+
+[order]
+tie = "by-seed"
+
+[seed]
+root = 1
+
+[limits.default]
+memory = "2MiB"
+
+[market]
+bar-span = "1000000000ns"
+
+[[market.instruments]]
+id = 1
+name = "ACME"
+currency = "CR"
+price-step = "0.01CR"
+min-price = "0.01CR"
+max-price = "1000.00CR"
+model-price = "100.00CR"
+
+[modules.market_maker]
+sha256 = "3936ca1bc094474cfee48bae3391154662db5ef322e06d0fd3a474d083dc9a1b"
+contract = "florn:market/agent@0.1.0"
+
+[modules.trend_follower]
+sha256 = "ea0fe246dbc8295817b6997baa23c58426a1d6795e2e133c4443d863e9412fc0"
+contract = "florn:market/agent@0.1.0"
+
+[[actors]]
+id = 1
+name = "venue"
+kind = "builtin"
+builtin = "market/venue"
+ports = [{ id = 0, name = "s0", type = "market/session" }, { id = 1, name = "s1", type = "market/session" }, { id = 2, name = "s2", type = "market/session" }, { id = 3, name = "s3", type = "market/session" }]
+
+[[actors]]
+id = 2
+name = "flow"
+kind = "builtin"
+builtin = "market/flow"
+ports = [{ id = 0, name = "venue", type = "market/session" }]
+[actors.config]
+mean-gap = "30000000ns"
+max-offset = 10
+max-size = 10
+market-orders-per-thousand = 100
+max-walk = 1
+
+[[actors]]
+id = 3
+name = "maker"
+kind = "module"
+module = "market_maker"
+ports = [{ id = 0, name = "venue", type = "market/session" }]
+[actors.config]
+spread = 4
+size = 5
+
+[[actors]]
+id = 4
+name = "fast"
+kind = "module"
+module = "trend_follower"
+ports = [{ id = 0, name = "venue", type = "market/session" }]
+[actors.config]
+n = 3
+size = 1
+
+[[actors]]
+id = 5
+name = "slow"
+kind = "module"
+module = "trend_follower"
+ports = [{ id = 0, name = "venue", type = "market/session" }]
+[actors.config]
+n = 3
+size = 1
+
+[[connections]]
+id = 100
+name = "flow"
+type = "market/session"
+ports = ["venue.s0", "flow.venue"]
+[connections.attrs]
+latency = "1000000ns"
+
+
+[[connections]]
+id = 101
+name = "maker"
+type = "market/session"
+ports = ["venue.s1", "maker.venue"]
+[connections.attrs]
+latency = "1000000ns"
+
+
+[[connections]]
+id = 102
+name = "fast"
+type = "market/session"
+ports = ["venue.s2", "fast.venue"]
+[connections.attrs]
+latency = "1000000ns"
+
+
+[[connections]]
+id = 103
+name = "slow"
+type = "market/session"
+ports = ["venue.s3", "slow.venue"]
+[connections.attrs]
+latency = "20000000ns"
+
+
+[[changes]]
+at = "60000000000ns"
+target = "world:market"
+kind = "model-price"
+[changes.payload]
+price = "110.00CR"
+
+[[changes]]
+at = "120000000000ns"
+target = "world:market"
+kind = "trading"
+[changes.payload]
+state = "halted"
+
+[[changes]]
+at = "130000000000ns"
+target = "world:market"
+kind = "trading"
+[changes.payload]
+state = "open"

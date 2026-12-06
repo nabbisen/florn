@@ -60,6 +60,15 @@ The `zero-delay` scenario ends with the run fault of RFC 001 rule 13 by design; 
 | `guest-diode` | RFC 012 rules 19 to 21 and 27: `diode-clip` with the guest device `guest_diode` in the diode's place; the two voltmeters' samples agree (to the last bit, measured) |
 | `hostile-stamp` | RFC 012 rules 17 and 20: a `bad_device` that answers a NaN stamp at its fifth evaluation; a Fault of kind contract (12020) keyed by the advance, `circuit.stamp-invalid` and `circuit.device-faulted`, and the plant goes on without it |
 | `hostile-diverge` | RFC 013 rule 17: a `bad_device` whose stamps never converge; the run ends with `circuit.non-convergence` and the end reason `non-convergence` |
+| `market-quiet` | RFC 015 rule 15: a venue and one flow, no agent; the flow's model alone forms a book and trades with itself for two seconds |
+| `market-maker` | RFC 015 rule 14: `market_maker` keeps a bid and an ask four steps apart (five lots) around the mid price beside a flow, and moves them when the market data changes |
+| `market-latency` | RFC 015 rule 14, FIN-005: `trend_follower` twice, at 1 ms and at 20 ms, against a flow whose model price walks; the same rule earns differently because the slow one sees the past |
+| `market-shock` | RFC 015 rule 15: a flow and a maker; the model price jumps to 130.00 at one second, trading halts at two seconds and resumes at two and a half |
+| `self-trade` | RFC 016 rule 8: `crosser` rests a bid and sends a sell at its price; the venue cancels the sell for `self-trade` |
+| `flood` | RFC 016 rule 3: `flooder` sends 108 orders at each activation against 8 in flight beside a maker; it stays alive, its excess is not sent and the run reaches its end |
+| `bad-layout` | RFC 015 rule 12: `bad_layout` sends each malformed form every 10 ms; each is refused `malformed` |
+| `agent-fault`, `agent-fault-stop` | RFC 001 rule 26, RFC 016 rule 6: `agent_fault` rests a bid and an ask and traps at 150 ms beside a flow; under `drop` the run reaches its end, under `stop-run` it ends with `actor-fault` |
+| `market-lab` | RFC 017 rule 8, the headless draft of 0.5's learning lab: a flow (one order every 30 ms on average), a maker and two trend followers at 1 ms and 20 ms, for three minutes, `tie = "by-seed"`; the model price rises at one minute and trading halts from two minutes for ten seconds; its run record keeps a fifth of the budget spare (RFC 016 rule 17) |
 | `bench-protocol`, `bench-compute` | The kernel-path benchmarks of RFC 005 section 11 |
 
 ## The circuit's results across engines

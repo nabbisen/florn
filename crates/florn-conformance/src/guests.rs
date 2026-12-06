@@ -36,6 +36,13 @@ pub const SDK: &[&str] = &[
     "bad_device",
     "networked_pid",
     "set_point_source",
+    "market_maker",
+    "trend_follower",
+    "taker",
+    "crosser",
+    "flooder",
+    "bad_layout",
+    "agent_fault",
 ];
 
 /// The workspace root.

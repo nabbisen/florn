@@ -136,7 +136,6 @@ impl Session {
 }
 
 #[test]
-#[ignore = "PR-69, until the session is written"]
 fn before_the_instrument_nothing_can_be_checked() {
     let s = Session::new(3);
     assert_eq!(s.port(), 3);
@@ -151,7 +150,6 @@ fn before_the_instrument_nothing_can_be_checked() {
 
 /// Each limit of the instrument gives the reason the venue gives, by the enumeration's name.
 #[test]
-#[ignore = "PR-69, until the session is written"]
 fn each_limit_gives_the_reason_the_venue_would_give() {
     let s = told();
     let buy = |id, kind, q| order(id, Side::Buy, kind, q);
@@ -211,7 +209,6 @@ fn each_limit_gives_the_reason_the_venue_would_give() {
 }
 
 #[test]
-#[ignore = "PR-69, until the session is written"]
 fn a_halt_refuses_orders_and_not_cancels() {
     let mut s = resting(&[Side::Buy]);
     s.observe(&data(true));
@@ -242,7 +239,6 @@ fn a_halt_refuses_orders_and_not_cancels() {
 /// is not seen; then the instrument, trading, the quantity, the price, the resting count and the
 /// position.
 #[test]
-#[ignore = "PR-69, until the session is written"]
 fn the_checks_come_in_the_venues_order() {
     let mut s = told();
     s.observe(&data(true));
@@ -264,7 +260,6 @@ fn the_checks_come_in_the_venues_order() {
 /// Three limit orders rest: a fourth limit order is refused, a market order is not (it never
 /// rests). Orders on their way count as resting.
 #[test]
-#[ignore = "PR-69, until the session is written"]
 fn orders_on_the_way_count_against_the_resting_limit() {
     let sell = |id, kind| order(id, Side::Sell, kind, 1);
     let s = resting(&[Side::Buy, Side::Buy, Side::Buy]);
@@ -290,7 +285,6 @@ fn orders_on_the_way_count_against_the_resting_limit() {
 
 /// The position limit counts what rests and what is on its way as if it filled (RFC 016 rule 7).
 #[test]
-#[ignore = "PR-69, until the session is written"]
 fn the_position_limit_counts_what_could_fill() {
     let mut s = told();
     let buy = |id, q| order(id, Side::Buy, OrderKind::Market, q);
@@ -324,7 +318,6 @@ fn the_position_limit_counts_what_could_fill() {
 }
 
 #[test]
-#[ignore = "PR-69, until the session is written"]
 fn a_cancel_is_for_an_order_that_rests() {
     let mut s = resting(&[Side::Buy]);
     let unknown = Err(WouldRefuse::Rejection(Rejection::OrderUnknown));
@@ -352,7 +345,6 @@ fn a_cancel_is_for_an_order_that_rests() {
 /// A limit order for 10 at 100: sent, rested, filled in two parts. The reports are the venue's
 /// (RFC 016 rule 4): `rested`, then `filled` to the resting order's owner.
 #[test]
-#[ignore = "PR-69, until the session is written"]
 fn a_resting_order_is_followed_through_its_fills() {
     let mut s = told();
     let id = s.send_order_book(Side::Buy, 100, 10);
@@ -388,7 +380,6 @@ impl Session {
 /// An incoming limit order for 5 at 100 meets 3 lots: `filled` as the incoming order (remaining
 /// 2), then `rested` for what is left. A sell of 3 lots then trades 2 of them away.
 #[test]
-#[ignore = "PR-69, until the session is written"]
 fn an_incoming_order_that_trades_and_rests() {
     let mut s = told();
     s.send_order_book(Side::Buy, 100, 5);
@@ -406,7 +397,6 @@ fn an_incoming_order_that_trades_and_rests() {
 
 /// A market order never rests: on an empty book it is cancelled whole, with no fill before.
 #[test]
-#[ignore = "PR-69, until the session is written"]
 fn a_market_order_with_no_liquidity_leaves_nothing() {
     let mut s = told();
     let id = s.send_book(Side::Sell, OrderKind::Market, 4);
@@ -429,7 +419,6 @@ fn a_market_order_with_no_liquidity_leaves_nothing() {
 }
 
 #[test]
-#[ignore = "PR-69, until the session is written"]
 fn a_cancel_is_answered_by_its_order_leaving_or_by_a_rejection() {
     let mut s = resting(&[Side::Buy, Side::Sell]);
     s.send_cancel_booked(1);
@@ -459,7 +448,6 @@ impl Session {
 }
 
 #[test]
-#[ignore = "PR-69, until the session is written"]
 fn a_rejected_order_leaves_nothing_behind() {
     let mut s = told();
     let id = s.send_book(Side::Buy, OrderKind::Limit(100), 10);
@@ -475,7 +463,6 @@ fn a_rejected_order_leaves_nothing_behind() {
 }
 
 #[test]
-#[ignore = "PR-69, until the session is written"]
 fn a_refused_order_takes_no_client_id() {
     let mut s = told();
     assert_eq!(s.next_client_id(), 1);
@@ -509,7 +496,6 @@ fn a_refused_order_takes_no_client_id() {
 /// The throttle: the venue takes the first four of six sends and loses the last two, and says so
 /// with `throttled`, naming the first and last in the order sent.
 #[test]
-#[ignore = "PR-69, until the session is written"]
 fn a_lost_run_leaves_the_flight() {
     let mut s = told();
     for _ in 0..6 {
@@ -533,7 +519,6 @@ fn a_lost_run_leaves_the_flight() {
 /// A lost run may hold a cancel, named by its order's id: the sends are order 2, order 3 and the
 /// cancel of order 1, and the last two were lost.
 #[test]
-#[ignore = "PR-69, until the session is written"]
 fn a_lost_run_may_end_in_a_cancel() {
     let mut s = resting(&[Side::Buy]);
     s.send_book(Side::Buy, OrderKind::Limit(100), 1);
@@ -559,7 +544,6 @@ fn a_lost_run_may_end_in_a_cancel() {
 
 /// The data is kept as it came, beside the instrument's limits.
 #[test]
-#[ignore = "PR-69, until the session is written"]
 fn market_data_is_kept_as_it_came() {
     let mut s = told();
     assert!(s.data().is_none());
@@ -580,4 +564,165 @@ fn market_data_is_kept_as_it_came() {
         })
     );
     assert_eq!(s.info().map(|i| i.max_position), Some(20));
+}
+
+/// An agent that floods without the check is remembered up to a bound and no further: its ids go
+/// on, and what it holds in memory does not grow with its sends.
+#[test]
+fn a_flood_without_the_check_is_remembered_only_up_to_a_bound() {
+    let mut s = told();
+    for _ in 0..10_000 {
+        s.order_unchecked(Side::Buy, OrderKind::Market, 1);
+    }
+    assert_eq!(s.next_client_id(), 10_001);
+    assert_eq!(s.in_flight(), 4_096);
+    // The run the notice names is found while it is remembered: 4,000 to 4,096 sent as one run.
+    s.observe(&throttled(97, 4_000, 4_096, 97));
+    assert_eq!(s.in_flight(), 4_096 - 97);
+}
+
+/// A session with wide limits, so that the cash range (RFC 016 rule 11.2) can be reached: prices
+/// to 2^20 steps, orders and positions to 2^50 lots, four messages in flight.
+fn wide() -> Session {
+    let mut s = Session::new(0);
+    s.observe(&VenueMessage::Instrument(InstrumentInfo {
+        max_price: 1 << 20,
+        max_order: 1 << 50,
+        max_position: 1 << 50,
+        max_resting: 10,
+        ..info()
+    }));
+    s
+}
+
+fn refuses(s: &Session, id: u64, side: Side, quantity: u64) -> Option<&'static str> {
+    s.would_send(&order(id, side, OrderKind::Limit(1_000), quantity))
+        .err()
+        .map(WouldRefuse::name)
+}
+
+/// The cash range, hand-worked at its bound. With nothing resting and cash 0, a buy of 2^42 lots
+/// takes the first worst case to `0 - 2^20 * 2^42 = -2^62`, which is allowed; one lot more is
+/// `cash-range`. The same for a sell and the second worst case, `0 + 2^62`.
+#[test]
+fn the_cash_range_is_refused_at_its_bound() {
+    let s = wide();
+    assert_eq!(refuses(&s, 1, Side::Buy, 1 << 42), None);
+    assert_eq!(refuses(&s, 1, Side::Buy, (1 << 42) + 1), Some("cash-range"));
+    assert_eq!(refuses(&s, 1, Side::Sell, 1 << 42), None);
+    assert_eq!(
+        refuses(&s, 1, Side::Sell, (1 << 42) + 1),
+        Some("cash-range")
+    );
+}
+
+/// The cash follows the fills: a buy of 1 lot at 1,000 (id 1, filled whole as the incoming order)
+/// leaves cash -1,000 and a position of 1. The first worst case for a buy of 2^42 lots is then
+/// `-1,000 - 2^62`, refused; for 2^42 - 1 it is `-1,000 - 2^62 + 2^20`, allowed. A sell of 2^42
+/// lots makes the second `-1,000 + 2^62`, allowed; one lot more makes it `-1,000 + 2^62 + 2^20`,
+/// over. A sell of 3 lots at 500 then brings the cash to `-1,000 + 1,500 = 500`.
+#[test]
+fn the_cash_follows_the_fills() {
+    let mut s = wide();
+    s.order_unchecked(Side::Buy, OrderKind::Limit(1_000), 1);
+    s.observe(&filled(1, 1_000, 1, 0, Liquidity::Incoming));
+    assert_eq!((s.cash(), s.position()), (-1_000, 1));
+    assert_eq!(refuses(&s, 2, Side::Buy, 1 << 42), Some("cash-range"));
+    assert_eq!(refuses(&s, 2, Side::Buy, (1 << 42) - 1), None);
+    assert_eq!(refuses(&s, 2, Side::Sell, 1 << 42), None);
+    assert_eq!(
+        refuses(&s, 2, Side::Sell, (1 << 42) + 1),
+        Some("cash-range")
+    );
+    s.order_unchecked(Side::Sell, OrderKind::Limit(500), 3);
+    s.observe(&filled(2, 500, 3, 0, Liquidity::Incoming));
+    assert_eq!((s.cash(), s.position()), (500, -2));
+}
+
+/// The check never forgets a send in flight. The venue lets 10,000 messages be in flight here,
+/// more than the library remembers (4,096), so the check answers `in-flight` at 4,096: sure of
+/// what it says, it never lets a send past what it keeps.
+#[test]
+fn the_check_stops_at_what_it_remembers() {
+    let mut s = Session::new(0);
+    s.observe(&VenueMessage::Instrument(InstrumentInfo {
+        max_position: 1_000_000,
+        max_in_flight: 10_000,
+        ..info()
+    }));
+    for _ in 0..4_096 {
+        assert!(s.order(Side::Buy, OrderKind::Market, 1).is_ok());
+    }
+    assert_eq!(s.in_flight(), 4_096);
+    assert_eq!(
+        s.order(Side::Buy, OrderKind::Market, 1),
+        Err(WouldRefuse::InFlight)
+    );
+}
+
+/// A flood past what the library remembers still agrees with the venue once it is told. 5,000
+/// market buys go in one instant against 4 in flight; the venue takes ids 1 to 4 and loses 5 to
+/// 5,000 (4,996 of them), saying so in one notice (first 5, last 5,000, total 4,996). The library
+/// remembers 4,096 (ids 1 to 4,096), so the run's end is not among them: it still clears the
+/// run it remembers (ids 5 to 4,096), leaves 1 to 4 in flight, and when those four are answered
+/// (rejected for `halted`) nothing is in flight and the next order is allowed.
+#[test]
+fn a_flood_past_what_is_remembered_agrees_with_the_venue_once_told() {
+    let mut s = told();
+    for _ in 0..5_000 {
+        s.order_unchecked(Side::Buy, OrderKind::Market, 1);
+    }
+    assert_eq!((s.in_flight(), s.next_client_id()), (4_096, 5_001));
+    s.observe(&throttled(4_996, 5, 5_000, 4_996));
+    assert_eq!((s.in_flight(), s.not_sent()), (4, 4_996));
+    assert_eq!(
+        s.would_send(&order(5_001, Side::Buy, OrderKind::Market, 1)),
+        Err(WouldRefuse::InFlight)
+    );
+    for id in 1..=4 {
+        s.observe(&rejected(id, Request::Order, Rejection::Halted));
+    }
+    assert_eq!(s.in_flight(), 0);
+    assert_eq!(
+        s.would_send(&order(5_001, Side::Buy, OrderKind::Market, 1)),
+        Ok(())
+    );
+}
+
+/// The same flood, with the four answers reaching the agent before the notice: 4,092 remain
+/// remembered (ids 5 to 4,096) and the notice (first 5, last 5,000) clears them, nothing in
+/// flight.
+#[test]
+fn a_notice_that_follows_the_answers_still_clears_what_is_remembered() {
+    let mut s = told();
+    for _ in 0..5_000 {
+        s.order_unchecked(Side::Buy, OrderKind::Market, 1);
+    }
+    for id in 1..=4 {
+        s.observe(&rejected(id, Request::Order, Rejection::Halted));
+    }
+    assert_eq!(s.in_flight(), 4_092);
+    s.observe(&throttled(4_996, 5, 5_000, 4_996));
+    assert_eq!(s.in_flight(), 0);
+    assert_eq!(
+        s.would_send(&order(5_001, Side::Buy, OrderKind::Market, 1)),
+        Ok(())
+    );
+}
+
+/// The count of what was not sent is the last notice's total, not a sum: two notices, of 2 lost
+/// (total 2) and of 3 lost (total 5), leave 5.
+#[test]
+fn the_count_not_sent_is_the_last_notice_s_total() {
+    let mut s = told();
+    for _ in 0..6 {
+        s.order_unchecked(Side::Buy, OrderKind::Market, 1);
+    }
+    s.observe(&throttled(2, 5, 6, 2));
+    assert_eq!(s.not_sent(), 2);
+    for _ in 0..3 {
+        s.order_unchecked(Side::Buy, OrderKind::Market, 1);
+    }
+    s.observe(&throttled(3, 7, 9, 5));
+    assert_eq!(s.not_sent(), 5);
 }

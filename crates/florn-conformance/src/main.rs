@@ -1,7 +1,7 @@
 //! `florn-conformance`: the kit's command.
 //!
 //! ```text
-//! florn-conformance scenarios [--out <dir>]   write the shipped scenarios and their digests
+//! florn-conformance scenarios [--out <dir>] [--keep-modules]   write the shipped scenarios and their digests
 //! florn-conformance figures [--quick]         run the benchmarks and print the figures
 //! florn-conformance cross-engine              this machine's results against the recorded files, as a table
 //! florn-conformance results <record> <scenario> [--modules <dir>] [--out <file>]
@@ -23,7 +23,8 @@ fn main() -> ExitCode {
                 },
                 None => florn_conformance::shipped::directory(),
             };
-            match florn_conformance::shipped::write(&out) {
+            let keep = args.iter().any(|a| a == "--keep-modules");
+            match florn_conformance::shipped::write(&out, keep) {
                 Ok(d) => {
                     for (name, r) in &d.runs {
                         println!(
@@ -159,7 +160,7 @@ fn results(args: &[String]) -> ExitCode {
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage:\n  florn-conformance scenarios [--out <dir>]\n  florn-conformance figures [--quick]\n  florn-conformance cross-engine\n  florn-conformance results <record> <scenario> [--modules <dir>] [--out <file>]\n  florn-conformance fuzz-seeds --out <dir>"
+        "usage:\n  florn-conformance scenarios [--out <dir>] [--keep-modules]\n  florn-conformance figures [--quick]\n  florn-conformance cross-engine\n  florn-conformance results <record> <scenario> [--modules <dir>] [--out <file>]\n  florn-conformance fuzz-seeds --out <dir>"
     );
     ExitCode::from(1)
 }

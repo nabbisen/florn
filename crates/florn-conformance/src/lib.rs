@@ -16,6 +16,7 @@ pub mod circuit_scenarios;
 pub mod goldens;
 pub mod guests;
 pub mod host;
+pub mod market_scenarios;
 pub mod results;
 pub mod scenario;
 pub mod seeds;

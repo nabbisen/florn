@@ -1,0 +1,84 @@
+# agent-fault-stop: a scenario of the conformance kit, written by `florn-conformance scenarios`.
+# Its digest is recorded in digests.toml; the readme says how to run it.
+
+florn = 1
+name = "agent-fault-stop"
+domains = ["core", "market"]
+
+[time]
+tick = "1ns"
+end = "1000000000ns"
+
+[order]
+tie = "by-identity"
+
+[seed]
+root = 1
+
+[limits.default]
+memory = "2MiB"
+
+[market]
+bar-span = "999999999ns"
+faulted-policy = "stop-run"
+
+[[market.instruments]]
+id = 1
+name = "ACME"
+currency = "CR"
+price-step = "0.01CR"
+min-price = "0.01CR"
+max-price = "1000.00CR"
+model-price = "100.00CR"
+
+[modules.agent_fault]
+sha256 = "484fef8ac332d05016cd7a185b289d89b844c6479cae9af639f107b387914b9a"
+contract = "florn:market/agent@0.1.0"
+
+[[actors]]
+id = 1
+name = "venue"
+kind = "builtin"
+builtin = "market/venue"
+ports = [{ id = 0, name = "s0", type = "market/session" }, { id = 1, name = "s1", type = "market/session" }]
+
+[[actors]]
+id = 2
+name = "flow"
+kind = "builtin"
+builtin = "market/flow"
+ports = [{ id = 0, name = "venue", type = "market/session" }]
+[actors.config]
+mean-gap = "5000000ns"
+max-offset = 10
+max-size = 10
+market-orders-per-thousand = 100
+max-walk = 1
+
+[[actors]]
+id = 3
+name = "faulter"
+kind = "module"
+module = "agent_fault"
+ports = [{ id = 0, name = "venue", type = "market/session" }]
+[actors.config]
+start = "50000000ns"
+after = "100000000ns"
+
+[[connections]]
+id = 100
+name = "flow"
+type = "market/session"
+ports = ["venue.s0", "flow.venue"]
+[connections.attrs]
+latency = "1000000ns"
+
+
+[[connections]]
+id = 101
+name = "faulter"
+type = "market/session"
+ports = ["venue.s1", "faulter.venue"]
+[connections.attrs]
+latency = "1000000ns"
+

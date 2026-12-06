@@ -86,12 +86,15 @@ fn ac_001_every_shipped_scenario_produces_its_recorded_digest() {
             s.scenario.module_names().len(),
             "{name}: every module admitted"
         );
-        // `hostile-diverge`'s device never faults: the solver gives up on it (RFC 013 rule 17).
+        // `hostile-diverge`'s device never faults: the solver gives up on it (RFC 013 rule 17);
+        // the market's `agent-fault` and its `stop-run` twin fault by their purpose (RFC 015
+        // rule 15).
         let faulted = run.log().codes().contains(&"actor.faulted");
         assert_eq!(
             faulted,
-            name.starts_with("hostile-") && name != "hostile-diverge",
-            "{name}: only the hostile scenarios fault"
+            (name.starts_with("hostile-") && name != "hostile-diverge")
+                || name.starts_with("agent-fault"),
+            "{name}: only the hostile scenarios and the agent that traps fault"
         );
     }
     // Tier 1: the same scenario twice under one Host gives one digest.

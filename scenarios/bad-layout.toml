@@ -1,0 +1,59 @@
+# bad-layout: a scenario of the conformance kit, written by `florn-conformance scenarios`.
+# Its digest is recorded in digests.toml; the readme says how to run it.
+
+florn = 1
+name = "bad-layout"
+domains = ["core", "market"]
+
+[time]
+tick = "1ns"
+end = "400000000ns"
+
+[order]
+tie = "by-identity"
+
+[seed]
+root = 1
+
+[limits.default]
+memory = "2MiB"
+
+[market]
+bar-span = "399999999ns"
+
+[[market.instruments]]
+id = 1
+name = "ACME"
+currency = "CR"
+price-step = "0.01CR"
+min-price = "0.01CR"
+max-price = "1000.00CR"
+
+[modules.bad_layout]
+sha256 = "9402a16b17264e7befe0ff413312b7a9a11999ebc6655ebf306f30e809aea9e1"
+contract = "florn:market/agent@0.1.0"
+
+[[actors]]
+id = 1
+name = "venue"
+kind = "builtin"
+builtin = "market/venue"
+ports = [{ id = 0, name = "s0", type = "market/session" }]
+
+[[actors]]
+id = 2
+name = "bad"
+kind = "module"
+module = "bad_layout"
+ports = [{ id = 0, name = "venue", type = "market/session" }]
+[actors.config]
+period = "10000000ns"
+
+[[connections]]
+id = 100
+name = "bad"
+type = "market/session"
+ports = ["venue.s0", "bad.venue"]
+[connections.attrs]
+latency = "1000000ns"
+
