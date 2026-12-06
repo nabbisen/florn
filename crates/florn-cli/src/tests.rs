@@ -50,24 +50,30 @@ fn a_replay_prints_its_word_and_exits_as_rfc_013_rule_20_says() {
     }
 }
 
-/// The runner does not hold the market yet: it refuses a market scenario at load, and never
-/// loads one that would do nothing.
+/// The runner holds the market (PR-69; it was `domain.unknown` until the market traded): a
+/// shipped market scenario loads, runs to its end and gives records, as the kit's does.
 #[test]
-fn a_market_scenario_is_domain_unknown() {
-    let scenario = "florn = 1\nname = \"m\"\ndomains = [\"core\", \"market\"]\n\
-                    [time]\ntick = \"1ns\"\nend = \"10ns\"\n\
-                    [order]\ntie = \"by-seed\"\n[seed]\nroot = 1\n";
-    let args = parse_args(&["run".into(), "m.toml".into()]).expect("arguments");
+fn a_market_scenario_loads_and_runs_to_its_end() {
+    let scenario = include_bytes!("../../../scenarios/market-quiet.toml");
+    let args = parse_args(&["run".into(), "market-quiet.toml".into()]).expect("arguments");
     let mut c = controller(&args).expect("a Host");
-    let replies = c.handle(Envelope::new(Message::Command(Command::LoadScenario {
-        bytes: scenario.as_bytes().to_vec(),
-    })));
-    let codes: Vec<&str> = replies
-        .iter()
-        .filter_map(|m| match m {
-            Message::Notification(n) => Some(n.code.as_str()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(codes, ["domain.unknown"]);
+    let (_, error) = send(
+        &mut c,
+        Message::Command(Command::LoadScenario {
+            bytes: scenario.to_vec(),
+        }),
+    );
+    assert!(!error, "the market scenario loads");
+    let (_, error) = send(
+        &mut c,
+        Message::Command(Command::NewRun {
+            seed: SeedChoice::Given(1),
+            residency: florn_control::Residency::Resident,
+        }),
+    );
+    assert!(!error, "the run starts");
+    run_to_end(&mut c).expect("the run completes");
+    let state = print_state(&mut c).expect("the state");
+    assert_eq!(state.ended.as_deref(), Some("end-reached"));
+    assert!(state.records > 0, "{} records", state.records);
 }

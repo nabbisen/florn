@@ -27,7 +27,7 @@ pub fn kit_limits() -> ClassLimits {
 
 /// The Host's domains as the shells compose them: the core, the network domain (RFC 008) and the
 /// circuit domain (RFC 012) with the native Host's maxima (RFC 013 rule 18); and the market
-/// domain (RFC 015), which the kit composes and no shell does yet.
+/// domain (RFC 015), which the runner and the application hold from PR-69 (its views come later).
 pub fn domains() -> Domains {
     Domains::core()
         .with(florn_domain_network::NetworkDomain::new)

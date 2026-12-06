@@ -802,6 +802,7 @@ version = "0.4.1"
 dependencies = [
  "florn-control",
  "florn-domain-circuit",
+ "florn-domain-market",
  "florn-domain-network",
  "florn-engine-wasmtime",
  "florn-host",
@@ -1053,6 +1054,7 @@ dependencies = [
  "console_error_panic_hook",
  "florn-control",
  "florn-domain-circuit",
+ "florn-domain-market",
  "florn-domain-network",
  "florn-engine",
  "florn-engine-web",

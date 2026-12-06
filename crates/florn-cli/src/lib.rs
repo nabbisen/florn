@@ -24,6 +24,7 @@ use std::process::ExitCode;
 
 use florn_control::{Answer, Command, Envelope, ExportKind, Message, Query, SeedChoice, Unit};
 use florn_domain_circuit::{CircuitDomain, Limits as CircuitLimits};
+use florn_domain_market::MarketDomain;
 use florn_domain_network::NetworkDomain;
 use florn_engine_wasmtime::{Limits, WasmtimeEngine};
 use florn_host::Domains;
@@ -175,12 +176,13 @@ fn send(c: &mut Controller<WasmtimeEngine>, m: Message) -> (Option<Answer>, bool
     report(c.handle(Envelope::new(m)))
 }
 
-/// The domains of the runner's Host. The market is not among them: the runner holds it from the
-/// unit in which it trades, and until then a market scenario is `domain.unknown`.
+/// The domains of the runner's Host: the network, the circuit and the market, which trades from
+/// PR-67 and is held by every Host from PR-69 (its views in the application come later).
 fn domains() -> Domains {
     Domains::core()
         .with(NetworkDomain::new)
         .with(|| CircuitDomain::new(CircuitLimits::native()))
+        .with_others(MarketDomain::new)
         .with_composed(
             florn_domain_circuit::CPS_WORLD,
             &[
