@@ -3,6 +3,10 @@
 //! for a moment the Host holds the run twice. The case measures the process's peak above the
 //! level before the move, and prints the checkpoint's size. It is alone in its file because the
 //! peak is the whole process's.
+//!
+//! The peak is read from Linux's `/proc` (`VmHWM`, reset through `clear_refs`), so the file is
+//! Linux's alone; PR-72 decides the bound it asserts, in the application's own go-back.
+#![cfg(target_os = "linux")]
 
 mod market_kit;
 

@@ -143,8 +143,9 @@ for (const name of browsers) {
     }
     const fault = faultOf(r);
     // The fault and the actor that has it: the hostile guests are actor 1, the device of
-    // `hostile-stamp` (a contract violation of RFC 012 rule 20) is actor 3.
-    const expected = { "hostile-loop": ["fault.budget", 1], "hostile-recurse": ["fault.stack", 1], "hostile-grow": ["fault.trap", 1], "hostile-flood": ["fault.quota", 1], "hostile-bad-pointer": ["fault.contract", 1], "hostile-stamp": ["fault.contract", 3] }[s];
+    // `hostile-stamp` (a contract violation of RFC 012 rule 20) is actor 3, and so is the market's
+    // faulting agent, `agent-fault` and its `stop-run` twin (RFC 015 rule 15): venue 1, flow 2.
+    const expected = { "hostile-loop": ["fault.budget", 1], "hostile-recurse": ["fault.stack", 1], "hostile-grow": ["fault.trap", 1], "hostile-flood": ["fault.quota", 1], "hostile-bad-pointer": ["fault.contract", 1], "hostile-stamp": ["fault.contract", 3], "agent-fault": ["fault.trap", 3], "agent-fault-stop": ["fault.trap", 3] }[s];
     if (expected) {
       check(fault && fault.fault === expected[0] && fault.actor === expected[1] && fault.metered > 0, `${name}: ${s} faults with ${expected[0]}`, fault || {});
     } else if (s !== "zero-delay") {
