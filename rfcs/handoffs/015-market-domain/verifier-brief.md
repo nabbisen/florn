@@ -9,6 +9,7 @@ You are the **verifier** for one unit of florn's Phase 5. florn is a local-first
 **Your unit** is named by the owner in the message that starts the session:
 
 - **PR-67, the matching engine** (with PR-66 before it): RFC 016 rules 3 to 13 against the hand-worked cases of RFC 016 section 10 and your own.
+- **PR-70a, a flow trades with itself** (the owner's decision of 2026-12-08): RFC 016 rule 8 as amended (self-trade prevention applies to an agent's session; a flow's orders trade with one another) and the flow's book-keeping of an execution with itself on both sides, rule 10. **Work at least five cases by hand** with every expected message in order: a flow's market order meeting its own resting order, alone and behind an agent's better order; a flow's limit order crossing its own; two flows on one book; an agent's self-trade beside a flow; the bar, the flow's profit row and its unsent and resting counts after a self-execution.
 - **PR-70, the exit criterion**: every market scenario has one digest under both Hosts and on every engine, and a checkpoint at the half restores in the other Host to the same digest.
 
 You are never the session that implemented it.
