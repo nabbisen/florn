@@ -191,6 +191,8 @@ async function request(worker) {
         modules,
         seed: seed === null ? null : seed,
         replay: query.get("replay") === "1",
+        // `record=1`: the run record with its trace; `record=notrace`: the record without it.
+        record: query.get("record"),
         results,
         display,
         resume,

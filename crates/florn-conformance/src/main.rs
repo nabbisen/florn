@@ -6,6 +6,8 @@
 //! florn-conformance cross-engine              this machine's results against the recorded files, as a table
 //! florn-conformance results <record> <scenario> [--modules <dir>] [--out <file>]
 //!                                             the results file of a run record with its trace and payloads
+//! florn-conformance compare-records <record> <record>
+//!                                             two run records of one run, field by field (exit 1 on a difference)
 //! ```
 #![forbid(unsafe_code)]
 
@@ -62,7 +64,34 @@ fn main() -> ExitCode {
         }
         Some("results") => results(&args[1..]),
         Some("fuzz-seeds") => fuzz_seeds(&args[1..]),
+        Some("compare-records") => compare_records(&args[1..]),
         _ => usage(),
+    }
+}
+
+/// `compare-records <record> <record>`: the table of the fields that are not identical, and
+/// whether the records agree (PR-70). Exit 0 when they agree, 1 when they differ or one is no record.
+fn compare_records(args: &[String]) -> ExitCode {
+    let [left, right] = args else {
+        return usage();
+    };
+    let read = |p: &String| std::fs::read(p).map_err(|e| format!("cannot read {p}: {e}"));
+    let compared = read(left)
+        .and_then(|l| Ok((l, read(right)?)))
+        .and_then(|(l, r)| florn_conformance::records::compare(&l, &r));
+    match compared {
+        Ok(c) => {
+            print!("{}", c.table());
+            if c.agrees() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            }
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::from(1)
+        }
     }
 }
 
@@ -160,7 +189,7 @@ fn results(args: &[String]) -> ExitCode {
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage:\n  florn-conformance scenarios [--out <dir>] [--keep-modules]\n  florn-conformance figures [--quick]\n  florn-conformance cross-engine\n  florn-conformance results <record> <scenario> [--modules <dir>] [--out <file>]\n  florn-conformance fuzz-seeds --out <dir>"
+        "usage:\n  florn-conformance scenarios [--out <dir>] [--keep-modules]\n  florn-conformance figures [--quick]\n  florn-conformance cross-engine\n  florn-conformance results <record> <scenario> [--modules <dir>] [--out <file>]\n  florn-conformance fuzz-seeds --out <dir>\n  florn-conformance compare-records <record> <record>"
     );
     ExitCode::from(1)
 }

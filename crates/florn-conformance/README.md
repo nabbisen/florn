@@ -63,7 +63,7 @@ The same tables by the RFC they verify: which file of `tests/` (or which crate's
 | 013 | The solver | `circuit_transient.rs`, `circuit_transient_verifier.rs` (against an independent model), `circuit_results.rs` and `replay_tier2.rs` (the results across engines and the comparison), `circuit_limited.rs` (`limited by: solver`); the kit's `cross-engine` command |
 | 014 | Waveforms and the workspace | `ui_series.rs`, `ui_schematic.rs`, `ui_inspect.rs`, `display_samples.rs`; the journeys J1 to J7 and the draw budget in `ci/browser/journeys.js` |
 
-The kit's commands: `scenarios` (writes the shipped scenarios, their digests and the circuit scenarios' results files), `figures`, `cross-engine` (the table of results across engines), `results` (the results text of a run record) and `fuzz-seeds --out <dir>` (the checkpoint seeds of the fuzz job).
+The kit's commands: `scenarios` (writes the shipped scenarios, their digests and the circuit scenarios' results files), `figures`, `cross-engine` (the table of results across engines), `results` (the results text of a run record), `compare-records <record> <record>` (two run records of one run, field by field: the same but for the fields that name the Host or the run, PR-70; exit 1 on any other difference) and `fuzz-seeds --out <dir>` (the checkpoint seeds of the fuzz job).
 
 ### RFC 001 section 14
 

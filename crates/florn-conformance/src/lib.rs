@@ -17,6 +17,7 @@ pub mod goldens;
 pub mod guests;
 pub mod host;
 pub mod market_scenarios;
+pub mod records;
 pub mod results;
 pub mod scenario;
 pub mod seeds;

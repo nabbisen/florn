@@ -6,7 +6,9 @@
 // (rule 14; checklist C18): identical records, the transport's cell at 2,000 records per frame,
 // the drops reported; the circuit's results against the files the kit recorded and the bits of
 // the solver's arithmetic (RFC 013 rules 19 to 21), the table printed; the crossing and cost
-// benchmarks' figures.
+// benchmarks' figures; and the market's identity (PR-70): every market scenario's digest under
+// each engine and the native Host, a checkpoint at its half (and in a halt) crossing the Hosts
+// both ways, and the run records of the two Hosts compared field by field.
 //
 // Usage: node run.js --browsers chromium,firefox[,webkit] [--quick] [--port N]
 import { dirname, join, resolve } from "node:path";
@@ -52,6 +54,14 @@ function parseDigests(text) {
 const digests = parseDigests(await readFile(join(root, "scenarios/digests.toml"), "utf8"));
 const scenarios = Object.keys(digests.runs);
 const digests_of = (s) => digests.runs[s];
+// The market scenarios (RFC 015 rule 15) are the shipped ones whose manifest holds a `[market]` table.
+const marketScenarios = [];
+for (const s of scenarios) {
+  if (/^\[market\]/m.test(await readFile(join(root, `scenarios/${s}.toml`), "utf8"))) marketScenarios.push(s);
+}
+// PR-70's table: for each market scenario, the chain value under the native Host and under each
+// browser engine, to be printed at the end beside the recorded one.
+const identity = Object.fromEntries(marketScenarios.map((s) => [s, {}]));
 const { server, origin } = await startServer({
   www: join(root, "crates/florn-ui-web/www"),
   scenarios: join(root, "scenarios"),
@@ -136,6 +146,7 @@ for (const name of browsers) {
       continue;
     }
     first = first || r;
+    if (identity[s]) identity[s][name] = r.chain;
     const same = r.chain === rec.chain && r.records === rec.records && r.ended === rec.ended;
     check(same, `${name}: ${s} gives the recorded digest`, { chain: r.chain, records: r.records, ended: r.ended, ...t(r.ms), error: r.error });
     for (const [mod, hash] of Object.entries(r.admitted || {})) {
@@ -370,27 +381,95 @@ for (const name of browsers) {
   if (existsSync(runner)) {
     const run = promisify(execFile);
     await mkdir(checkpoints, { recursive: true });
-    for (const s of ["ospf-lab", "net-lan", "rc-step", "motor-loop", "cps-loop", "cps-link", "comparator-latch", "guest-diode", "hostile-stamp"].filter((x) => digests.runs[x])) {
+    // The market's scenarios cross the Hosts too (PR-70; RFC 015 section 10, Checkpoint): at the
+    // half, and for a scenario with a halt (a `trading` change to `halted` and the next to
+    // `open`) in the middle of it, where the venue's trading state is part of what is restored. A run
+    // that ends before its half (the faulting agent's `stop-run` twin ends at its fault, 150 ms)
+    // is checkpointed at the half of its own life.
+    const earlyHalf = { "agent-fault-stop": 75000000 };
+    const midHalt = (text) => {
+      const changes = text.split("[[changes]]").slice(1).map((b) => ({ at: parseInt((/^at = "(\d+)ns"/m.exec(b) || [])[1], 10), state: (/^state = "(\w+)"/m.exec(b) || [])[1] }));
+      const h = changes.findIndex((c) => c.state === "halted");
+      const o = changes.findIndex((c, i) => i > h && c.state === "open");
+      return h >= 0 && o > h ? [Math.floor((changes[h].at + changes[o].at) / 2)] : [];
+    };
+    for (const s of ["ospf-lab", "net-lan", "rc-step", "motor-loop", "cps-loop", "cps-link", "comparator-latch", "guest-diode", "hostile-stamp", ...marketScenarios].filter((x) => digests.runs[x])) {
       const rec = digests.runs[s];
       // The scenario's end, from its manifest: the checkpoint is taken at its half.
-      const end = parseInt((/^end = "(\d+)/m.exec(await readFile(join(root, `scenarios/${s}.toml`), "utf8")) || [])[1] || "0", 10);
-      const at = Math.floor(end / 2);
+      const text = await readFile(join(root, `scenarios/${s}.toml`), "utf8");
+      const end = parseInt((/^end = "(\d+)/m.exec(text) || [])[1] || "0", 10);
+      const points = [earlyHalf[s] ?? Math.floor(end / 2), ...(marketScenarios.includes(s) ? midHalt(text) : [])];
+      // A run that ends with a fault the policy `stop-run` names exits 3 (RFC 005's runner): the
+      // output is what is read.
+      const runs = async (args) => {
+        try {
+          return (await run(runner, args)).stdout;
+        } catch (err) {
+          if (err.code === 3 && rec.ended !== "end-reached" && err.stdout) return err.stdout;
+          throw err;
+        }
+      };
+      for (const at of points) {
+        const label = points.length > 1 ? `${s} at ${at}` : s;
+        try {
+          // Native to browser.
+          const file = `${s}-${at}-${name}-native.florn-checkpoint`;
+          await runs(["run", join(root, `scenarios/${s}.toml`), "--modules", join(root, "scenarios/modules"), "--seed", String(rec.seed), "--checkpoint-at", String(at), "--checkpoint-out", join(checkpoints, file), "--out", join(checkpoints, `${s}-${name}.florn-run`)]);
+          const r = await open(`scenario=${s}&seed=${rec.seed}&resume=checkpoints/${file}`);
+          check(r.chain === rec.chain && r.records === rec.records && r.ended === rec.ended && at > 0, `${name}: a checkpoint of ${label} taken natively resumes in the browser to the recorded digest`, { chain: r.chain, records: r.records, ended: r.ended, at, expected: rec.chain });
+          // Browser to native.
+          const b = await open(`scenario=${s}&seed=${rec.seed}&checkpoint-at=${at}`);
+          check(b.checkpoint && b.checkpoint.bytes > 0 && b.chain === rec.chain, `${name}: the page writes a checkpoint of ${label} and runs on to the recorded digest`, { bytes: b.checkpoint && b.checkpoint.bytes, chain: b.chain });
+          const back = `${s}-${at}-${name}-browser.florn-checkpoint`;
+          await writeFile(join(checkpoints, back), Buffer.from(b.checkpoint.base64, "base64"));
+          const stdout = await runs(["resume", join(checkpoints, back), join(root, `scenarios/${s}.toml`), "--modules", join(root, "scenarios/modules"), "--out", join(checkpoints, `${s}-${name}-resumed.florn-run`)]);
+          const chain = (/^chain = (\S+)$/m.exec(stdout) || [])[1];
+          const ended = (/^ended = (\S+)$/m.exec(stdout) || [])[1];
+          check(chain === rec.chain && ended === rec.ended, `${name}: a checkpoint of ${label} taken in the browser resumes natively to the recorded digest`, { chain, ended, expected: rec.chain });
+        } catch (err) {
+          check(false, `${name}: checkpoint across the Hosts (${label})`, { error: String(err).split("\n")[0] });
+        }
+      }
+    }
+    // The run records of the two Hosts for each market scenario, field by field (PR-70): the
+    // native runner's and the page's (`record=1`, which keeps the trace), differing only where a
+    // record names its Host or its run. The native run's chain is the native column of the
+    // identity table.
+    // `flood`'s trace is 285 MB (about 4 KB a record), which the page would hold and base64 whole: its
+    // records are compared without the trace, by the chain values stored at every 1,000 records.
+    const noTrace = new Set(["flood"]);
+    const kit = ["release", "debug"].map((d) => join(root, `target/${d}/florn-conformance`)).find((f) => existsSync(f));
+    if (!kit) console.log(JSON.stringify({ notice: `${name}: the kit's command is not built; the run records are not compared` }));
+    for (const s of marketScenarios) {
+      const rec = digests.runs[s];
       try {
-        // Native to browser.
-        const file = `${s}-${name}-native.florn-checkpoint`;
-        await run(runner, ["run", join(root, `scenarios/${s}.toml`), "--modules", join(root, "scenarios/modules"), "--seed", String(rec.seed), "--checkpoint-at", String(at), "--checkpoint-out", join(checkpoints, file), "--out", join(checkpoints, `${s}-${name}.florn-run`)]);
-        const r = await open(`scenario=${s}&seed=${rec.seed}&resume=checkpoints/${file}`);
-        check(r.chain === rec.chain && r.records === rec.records && at > 0, `${name}: a checkpoint of ${s} taken natively resumes in the browser to the recorded digest`, { chain: r.chain, records: r.records, at, expected: rec.chain });
-        // Browser to native.
-        const b = await open(`scenario=${s}&seed=${rec.seed}&checkpoint-at=${at}`);
-        check(b.checkpoint && b.checkpoint.bytes > 0 && b.chain === rec.chain, `${name}: the page writes a checkpoint of ${s} and runs on to the recorded digest`, { bytes: b.checkpoint && b.checkpoint.bytes, chain: b.chain });
-        const back = `${s}-${name}-browser.florn-checkpoint`;
-        await writeFile(join(checkpoints, back), Buffer.from(b.checkpoint.base64, "base64"));
-        const { stdout } = await run(runner, ["resume", join(checkpoints, back), join(root, `scenarios/${s}.toml`), "--modules", join(root, "scenarios/modules"), "--out", join(checkpoints, `${s}-${name}-resumed.florn-run`)]);
-        const chain = (/^chain = (\S+)$/m.exec(stdout) || [])[1];
-        check(chain === rec.chain, `${name}: a checkpoint of ${s} taken in the browser resumes natively to the recorded digest`, { chain, expected: rec.chain });
+        const nativeRecord = join(checkpoints, `${s}-native.florn-run`);
+        let stdout;
+        try {
+          stdout = (await run(runner, ["run", join(root, `scenarios/${s}.toml`), "--modules", join(root, "scenarios/modules"), "--seed", String(rec.seed), ...(noTrace.has(s) ? [] : ["--trace"]), "--out", nativeRecord], { maxBuffer: 64 * 1024 * 1024 })).stdout;
+        } catch (err) {
+          if (err.code !== 3 || !err.stdout) throw err;
+          stdout = err.stdout;
+        }
+        identity[s].native = (/^chain = (\S+)$/m.exec(stdout) || [])[1];
+        if (!kit) continue;
+        const r = await open(`scenario=${s}&seed=${rec.seed}&record=${noTrace.has(s) ? "notrace" : "1"}`);
+        const browserRecord = join(checkpoints, `${s}-${name}-record.florn-run`);
+        await writeFile(browserRecord, Buffer.from(r.record.base64, "base64"));
+        let table = "";
+        let agrees = false;
+        try {
+          table = (await run(kit, ["compare-records", nativeRecord, browserRecord])).stdout;
+          agrees = true;
+        } catch (err) {
+          table = (err.stdout || "") + (err.stderr || "");
+        }
+        // The lab's table is printed whole, and any that disagrees; the last line says the rest.
+        const lines = table.trim().split("\n");
+        check(agrees, `${name}: the run record of ${s} from the native Host and from the browser differ only where they name their Host or their run`, { summary: lines[lines.length - 1], bytes: r.record.bytes });
+        if (s === "market-lab" || !agrees) console.log(`\n${name}: ${s}, the native record against the browser's\n\n${table}`);
       } catch (err) {
-        check(false, `${name}: checkpoint across the Hosts (${s})`, { error: String(err).split("\n")[0] });
+        check(false, `${name}: the run records of ${s}`, { error: String(err).split("\n")[0] });
       }
     }
     // RFC 009 rules 10 to 12 (checklist C26): a branch in the browser at the lab's half runs on
@@ -509,6 +588,22 @@ for (const name of browsers) {
 }
 server.close();
 plain.server.close();
+// PR-70: every market scenario has one digest under the native Host and under each browser
+// engine, the recorded one. Each cell is a chain value this run measured.
+{
+  const haveNative = marketScenarios.every((s) => identity[s].native);
+  const columns = [...(haveNative ? ["native"] : []), ...browsers];
+  if (!haveNative) console.log(JSON.stringify({ notice: "the runner is not built; the native column of the identity table is left out" }));
+  for (const s of marketScenarios) {
+    const recorded = digests.runs[s].chain;
+    check(columns.every((c) => identity[s][c] === recorded), `identity: ${s} has one digest, the recorded one, under ${columns.join(", ")}`, { recorded, ...identity[s] });
+  }
+  console.log(`\n| market scenario | records | ended | ${columns.join(" | ")} |\n|---|---:|---|${columns.map(() => "---").join("|")}|`);
+  for (const s of marketScenarios) {
+    const cell = (c) => (identity[s][c] ? `\`${identity[s][c].slice(0, 16)}\`${identity[s][c] === digests.runs[s].chain ? "" : " **≠ recorded**"}` : "—");
+    console.log(`| \`${s}\` | ${digests.runs[s].records} | ${digests.runs[s].ended} | ${columns.map(cell).join(" | ")} |`);
+  }
+}
 // The browsers' part of the cross-engine table (RFC 013 rule 21), in the form the kit's
 // `cross-engine` prints for the native engine: the release notes put them side by side.
 for (const name of browsers) {
