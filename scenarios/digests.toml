@@ -106,14 +106,14 @@ trend_follower = "f993afa7c8eb6ea5eb5b78b6e33dc148d82fa5ef1df626ae7ecd460a7c13ad
 
 [runs."agent-fault"]
 seed = 1
-chain = "908f9d0a6d67e9bc5efbc0d2cbb211d85b486a0d4fe9fc298272ef888fb84484"
-records = 677
+chain = "4f7c3c0ac77d9ccd9e7a8080bf8e0dc8e4d7c55d929f28445c879ff6164b97a2"
+records = 880
 ended = "end-reached"
 
 [runs."agent-fault-stop"]
 seed = 1
-chain = "66e448da27a359664bc9b4ea210fa7cacbddcb48aa96f6a4ab75ce1f213b5278"
-records = 134
+chain = "e0d9504a59c85e9ed407db5ebc811c91b3d7ba7602843956b06b521ef44aa158"
+records = 155
 ended = "actor-fault"
 
 [runs."bad-layout"]
@@ -190,8 +190,8 @@ ended = "end-reached"
 
 [runs."flood"]
 seed = 1
-chain = "43e202d3e54063cd68a8defd774720c733a3efc7619aa36528c8fd23df63810c"
-records = 63600
+chain = "f2dad5942264efe0a4b4660fe2138222f8bc13e92102cbfeca96b94aa2d073ce"
+records = 63318
 ended = "end-reached"
 
 [runs."guest-diode"]
@@ -250,32 +250,32 @@ ended = "end-reached"
 
 [runs."market-lab"]
 seed = 1
-chain = "890a854f894fc2a6098fa9d57cb7c7823b56f6c8af911f2ac999a069b62e70ea"
-records = 92602
+chain = "673c49375f577c22613db5a31cee6265f818c298829c9e7869d47f7c89fde545"
+records = 132923
 ended = "end-reached"
 
 [runs."market-latency"]
 seed = 1
-chain = "fe058f40fdb3aa5290152b8271ce9b5d76c35f5de1e3e395c6289c034715a769"
-records = 4248
+chain = "47c32ab9e3da1aba3d4aff5f1877c2592c0c6caeee7b55d0cce20b79ffa84380"
+records = 5848
 ended = "end-reached"
 
 [runs."market-maker"]
 seed = 1
-chain = "a990d314ad1698ba45bf891c9528861d382d3ba2c408a7bdcd2794a152be0a68"
-records = 2183
+chain = "47f1cb8a765dd015044e3eaa8db80e44dd3de6348ac2a63356d3f24575a61fef"
+records = 3348
 ended = "end-reached"
 
 [runs."market-quiet"]
 seed = 1
-chain = "a63fa00bbf7ca8f6d3a0fe5ffc07fb49b72b8219851934be150f14ad920ecf89"
-records = 1548
+chain = "915eb3998e1f168b685402206f3cea66f402fe9abff78cddf2312cc8186b8877"
+records = 1845
 ended = "end-reached"
 
 [runs."market-shock"]
 seed = 1
-chain = "7d95c7f1ecabfda236ef5a59b13b2f7b83227a0a138772730ceb04585f6e446e"
-records = 6442
+chain = "03b88ff777363e9b37f145db99d20515856bb0190b5f786bc729c740ab43867a"
+records = 8525
 ended = "end-reached"
 
 [runs."motor-lab"]

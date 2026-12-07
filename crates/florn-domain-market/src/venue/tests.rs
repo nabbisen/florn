@@ -741,7 +741,7 @@ fn holds(v: &Venue, sessions: &[u32], max_price: i64, cash_at_start: i128) {
 fn random_orders_within_the_declared_bounds_never_fail_a_checked_step() {
     const MAX_PRICE: i64 = (1 << 24) - 1;
     const SESSIONS: [u32; 4] = [1, 2, 3, 4];
-    let (mut fills, mut out_of_range, mut over_limit) = (0u32, 0u32, 0u32);
+    let (mut fills, mut out_of_range, mut over_limit, mut itself) = (0u32, 0u32, 0u32, 0u32);
     for seed in 0..400u64 {
         let mut draws = Draws(seed);
         // Small bounds on some runs, so that the limits are met often.
@@ -760,6 +760,12 @@ fn random_orders_within_the_declared_bounds_never_fail_a_checked_step() {
             MAX_PRICE,
             SESSIONS.map(|s| (s, 100 + s, limits)),
         );
+        // A third of the runs have two flows: the book is never crossed, and the lots and the
+        // money still sum to what they were, with a flow trading with itself (rule 8).
+        if seed % 3 == 0 {
+            v.set_flow(1);
+            v.set_flow(2);
+        }
         let mut cash_at_start = 0i128;
         if seed % 2 == 1 {
             for (i, s) in SESSIONS.iter().enumerate() {
@@ -815,7 +821,10 @@ fn random_orders_within_the_declared_bounds_never_fail_a_checked_step() {
                 .unwrap_or_else(|e| panic!("seed {seed}, step {step}: {e:?}"));
             for out in &told {
                 match out {
-                    Out::Trade(_) => fills += 1,
+                    Out::Trade(t) => {
+                        fills += 1;
+                        itself += u32::from(t.buyer == t.seller);
+                    }
                     Out::Send {
                         message: FromVenue::Rejected { reason, .. },
                         ..
@@ -832,7 +841,165 @@ fn random_orders_within_the_declared_bounds_never_fail_a_checked_step() {
     }
     // The runs reach what they are for.
     assert!(
-        fills > 10_000 && out_of_range > 1_000 && over_limit > 1_000,
-        "{fills} fills, {out_of_range} cash-range, {over_limit} position-limit"
+        fills > 10_000 && out_of_range > 1_000 && over_limit > 1_000 && itself > 100,
+        "{fills} fills, {out_of_range} cash-range, {over_limit} position-limit, {itself} by a flow with itself"
     );
+}
+
+// PR-70a: a flow trades with itself (RFC 016 rule 8 as amended on the owner's decision of
+// 2026-12-08). Decision D3 stays for an agent: its order that meets its own resting order is
+// cancelled `self-trade`. A flow is the model of many owners: its orders trade with one another
+// as with anyone's, at the resting price, and the execution is told to the flow twice, once for
+// each of its orders, resting order first. It moves the flow's cash and position by zero. These
+// cases were worked by hand before the venue's condition changed.
+
+/// The venue of the three sessions, with the sessions in `flows` a flow's.
+fn venue_with_flows(flows: &[u32]) -> Venue {
+    let mut v = venue();
+    for session in flows {
+        v.set_flow(*session);
+    }
+    v
+}
+
+/// Case F1. A rests an ask of 2 at 10,010 and then buys one lot at the market: it meets its own
+/// ask. One execution of 1 lot at the resting price; the resting order keeps 1; the market order
+/// is filled to nothing, so nothing is cancelled. Cash and position of A stay 0, the last trade
+/// is 1 lot at 10,010, and the book keeps one lot of A's ask.
+#[test]
+fn a_flows_market_order_meets_its_own_resting_order() {
+    let mut v = venue_with_flows(&[A]);
+    assert_eq!(sell(&mut v, A, 1, 10_010, 2), [rested(A, 1, 2)]);
+    let told = order(&mut v, A, 2, Side::Buy, None, 1);
+    // The resting order's message (1 left), the incoming's (0 left), then the report naming the
+    // flow as the buyer and the seller.
+    let want = execution(10_010, 1, (A, 1, 1), (A, 2, 0), Side::Buy);
+    assert_eq!(told, want);
+    assert_eq!(account(&v, A), (0, 0));
+    assert_eq!(book(&v, Side::Sell), [(10_010, A, 1, 1)]);
+    assert_eq!(
+        v.last(),
+        Some(Level {
+            price: 10_010,
+            quantity: 1
+        })
+    );
+    // The agent's version of it, B on the same book with its ask at the better price, is
+    // prevented as it was: B's market order stops at its own ask, before the flow's.
+    sell(&mut v, B, 1, 10_005, 2);
+    assert_eq!(
+        order(&mut v, B, 2, Side::Buy, None, 5),
+        [cancelled(B, 2, 5, Cancellation::SelfTrade)]
+    );
+}
+
+/// Case F2. B (an agent) rests an ask of 2 at 10,000, A (a flow) one of 2 at 10,010; A buys 3 at
+/// the market. First the better price, B's, for 2 lots; then A's own ask, for 1 lot. A's cash and
+/// position are those of the first execution alone: +2 lots for 20,000; the self-execution adds
+/// nothing.
+#[test]
+fn a_flows_market_order_behind_an_agents_better_order() {
+    let mut v = venue_with_flows(&[A]);
+    sell(&mut v, B, 1, 10_000, 2);
+    sell(&mut v, A, 1, 10_010, 2);
+    let told = order(&mut v, A, 2, Side::Buy, None, 3);
+    let mut want = Vec::new();
+    want.extend(execution(10_000, 2, (B, 1, 0), (A, 2, 1), Side::Buy));
+    want.extend(execution(10_010, 1, (A, 1, 1), (A, 2, 0), Side::Buy));
+    assert_eq!(told, want);
+    assert_eq!(account(&v, A), (2, -20_000));
+    assert_eq!(account(&v, B), (-2, 20_000));
+    assert_eq!(book(&v, Side::Sell), [(10_010, A, 1, 1)]);
+}
+
+/// Case F3. A rests a bid of 3 at 10,000 and sends a limit sell of 2 at 9,990: the sell crosses
+/// the bid and trades at the resting price, 10,000. Told twice, the bid keeping 1.
+#[test]
+fn a_flows_limit_order_crosses_its_own() {
+    let mut v = venue_with_flows(&[A]);
+    assert_eq!(buy(&mut v, A, 1, 10_000, 3), [rested(A, 1, 3)]);
+    let told = sell(&mut v, A, 2, 9_990, 2);
+    let want = execution(10_000, 2, (A, 1, 1), (A, 2, 0), Side::Sell);
+    assert_eq!(told, want);
+    assert_eq!(account(&v, A), (0, 0));
+    assert_eq!(book(&v, Side::Buy), [(10_000, A, 1, 1)]);
+    assert_eq!(book(&v, Side::Sell), []);
+    // A remainder rests as it does for anyone: a sell of 3 at 9,990 takes the 1 left and rests 2.
+    let told = sell(&mut v, A, 3, 9_990, 3);
+    let mut want = Vec::new();
+    want.extend(execution(10_000, 1, (A, 1, 0), (A, 3, 2), Side::Sell));
+    want.push(rested(A, 3, 2));
+    assert_eq!(told, want);
+    assert_eq!(book(&v, Side::Sell), [(9_990, A, 3, 2)]);
+}
+
+/// Case F4. Two flows, A and B, and an agent C, on one book. A's ask of 1 at 10,000 (first),
+/// B's of 1 at 10,000 (second), B's of 2 at 10,010. B buys 4 at the market: A's ask first (price
+/// and time), then its own two (the same price, then the next level); the self-executions leave
+/// B's account as the one with A made it.
+#[test]
+fn two_flows_trade_with_each_other_and_each_with_itself() {
+    let mut v = venue_with_flows(&[A, B]);
+    sell(&mut v, A, 1, 10_000, 1);
+    sell(&mut v, B, 1, 10_000, 1);
+    sell(&mut v, B, 2, 10_010, 2);
+    let told = order(&mut v, B, 3, Side::Buy, None, 4);
+    let mut want = Vec::new();
+    want.extend(execution(10_000, 1, (A, 1, 0), (B, 3, 3), Side::Buy));
+    want.extend(execution(10_000, 1, (B, 1, 0), (B, 3, 2), Side::Buy));
+    want.extend(execution(10_010, 2, (B, 2, 0), (B, 3, 0), Side::Buy));
+    assert_eq!(told, want);
+    assert_eq!(account(&v, A), (-1, 10_000));
+    assert_eq!(account(&v, B), (1, -10_000));
+    assert_eq!(book(&v, Side::Sell), []);
+}
+
+/// Case F5. An agent's self-trade beside a flow is prevented as before: C's ask of 2 at 10,010
+/// is behind a flow A's ask of 1 at 10,000; C buys 3 at 10,010: it trades with A, then meets its
+/// own ask and the remainder of 2 is cancelled `self-trade`, C's ask staying where it is. A flow
+/// resting on the book changes nothing for an agent.
+#[test]
+fn an_agents_self_trade_beside_a_flow_is_still_prevented() {
+    let mut v = venue_with_flows(&[A]);
+    sell(&mut v, A, 1, 10_000, 1);
+    sell(&mut v, C, 1, 10_010, 2);
+    let told = buy(&mut v, C, 2, 10_010, 3);
+    let mut want = Vec::new();
+    want.extend(execution(10_000, 1, (A, 1, 0), (C, 2, 2), Side::Buy));
+    want.push(cancelled(C, 2, 2, Cancellation::SelfTrade));
+    assert_eq!(told, want);
+    assert_eq!(account(&v, C), (1, -10_000));
+    assert_eq!(book(&v, Side::Sell), [(10_010, C, 1, 2)]);
+    // And C's market order into its own ask, with the flow's ask gone, says the same.
+    assert_eq!(
+        order(&mut v, C, 3, Side::Buy, None, 1),
+        [cancelled(C, 3, 1, Cancellation::SelfTrade)]
+    );
+}
+
+/// Case F6. No order is ever cancelled `self-trade` for a flow, whatever the book holds: every
+/// order of a flow that meets its own is filled or rests behind price and time as anyone's.
+#[test]
+fn no_self_trade_is_ever_addressed_to_a_flow() {
+    let mut v = venue_with_flows(&[A]);
+    let mut told = Vec::new();
+    told.extend(sell(&mut v, A, 1, 10_000, 3));
+    told.extend(buy(&mut v, A, 2, 10_000, 3));
+    told.extend(buy(&mut v, A, 3, 9_990, 1));
+    told.extend(order(&mut v, A, 4, Side::Sell, None, 1));
+    told.extend(order(&mut v, A, 5, Side::Buy, None, 2));
+    assert!(
+        told.iter().all(|o| !matches!(
+            o,
+            Out::Send {
+                message: FromVenue::Cancelled {
+                    reason: Cancellation::SelfTrade,
+                    ..
+                },
+                ..
+            }
+        )),
+        "{told:?}"
+    );
+    assert_eq!(account(&v, A), (0, 0));
 }

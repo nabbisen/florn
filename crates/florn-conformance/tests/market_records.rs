@@ -54,7 +54,7 @@ fn a_market_run_twice_gives_records_of_which_every_field_is_identical() {
     );
     // The trace is among them: 1,548 records of the recorded run.
     let trace = c.rows.iter().find(|r| r.field == "trace").unwrap();
-    assert_eq!(trace.left, "1548 records");
+    assert_eq!(trace.left, "1845 records");
 }
 
 #[test]

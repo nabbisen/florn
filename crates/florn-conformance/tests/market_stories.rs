@@ -1,10 +1,10 @@
 //! The shipped market scenarios show what RFC 015 rule 15 says they show, with the tie policy
 //! the rule asks of them, `by-seed` (PR-70, after the verifier's report: nine of the ten
 //! stated `by-identity`, which lets the lower identity win every race). `flood` and
-//! `market-lab` have their cases in `market_budget.rs`. `market-quiet` and `market-latency` are
-//! not here: nothing trades in either (a flow of one owner meets its own orders, and the
-//! venue cancels them for `self-trade`), so there is no story to assert; that is a finding for
-//! the architect, in the review request of PR-70.
+//! `market-lab` have their cases in `market_budget.rs`. `market-quiet` and `market-latency` show
+//! their stories since PR-70a: a flow trades with its own orders (RFC 016 rule 8 as amended on
+//! the owner's decision of 2026-12-08), so a flow alone forms a price and bars, and the two
+//! followers of `market-latency` have a last price to follow.
 
 mod market_kit;
 
@@ -23,6 +23,71 @@ fn run(name: &str) -> host::Host {
         .find(|s| s.name == name)
         .unwrap_or_else(|| panic!("the shipped scenario {name}"));
     host::run(&s)
+}
+
+/// The flow's model alone forms a price and bars: its orders trade with one another, none is
+/// cancelled `self-trade`, and its account stays where it began (every execution is with itself).
+#[test]
+fn market_quiet_forms_a_price_and_bars_from_the_flow_alone() {
+    let run = run("market-quiet");
+    assert_eq!(host::ended(&run), EndReason::EndReached);
+    assert!(trades(&run).len() > 20, "{} trades", trades(&run).len());
+    assert!(!bars(&run).is_empty());
+    // The flow is on the venue's first port.
+    let told = venue_sent(&run, 0);
+    assert!(
+        told.iter().all(|(_, m)| !matches!(
+            m,
+            FromVenue::Cancelled {
+                reason: Cancellation::SelfTrade,
+                ..
+            }
+        )),
+        "a self-trade told to a flow"
+    );
+    assert!(
+        told.iter()
+            .any(|(_, m)| matches!(m, FromVenue::Filled { .. }))
+    );
+    // A flow alone has a price to mark and nothing it holds: its profit and loss is zero.
+    let sessions = field(&run, VENUE, "sessions");
+    let row: Vec<&str> = sessions.split(';').next().unwrap().split('|').collect();
+    assert_eq!(
+        (row[3], row[4], row[5]),
+        ("0", "0.00 CR", "0.00 CR"),
+        "{sessions}"
+    );
+}
+
+/// Both followers trade, and what each earns differs: the same rule at 1 ms and at 20 ms of
+/// latency, against a flow whose model price walks (RFC 015 rules 14 and 15; FIN-005).
+#[test]
+fn market_latency_has_two_followers_that_trade_and_earn_differently() {
+    let run = run("market-latency");
+    assert_eq!(host::ended(&run), EndReason::EndReached);
+    // Actors: venue 1, flow 2, fast 3, slow 4.
+    let (fast, slow) = (host::sends(&run, 3), host::sends(&run, 4));
+    assert!(
+        !fast.is_empty() && !slow.is_empty(),
+        "{} and {} orders",
+        fast.len(),
+        slow.len()
+    );
+    let sessions = field(&run, VENUE, "sessions");
+    let rows: Vec<Vec<&str>> = sessions
+        .split(';')
+        .map(|r| r.split('|').collect())
+        .collect();
+    let row = |name: &str| {
+        rows.iter()
+            .find(|r| r[0] == name)
+            .unwrap_or_else(|| panic!("{sessions}"))
+    };
+    let (fast, slow) = (row("fast"), row("slow"));
+    for r in [fast, slow] {
+        assert_ne!(r[5], "no price yet", "{sessions}");
+    }
+    assert_ne!(fast[5], slow[5], "the same earnings: {sessions}");
 }
 
 /// The maker rests a bid and an ask, and moves them when the market data changes; the flow trades

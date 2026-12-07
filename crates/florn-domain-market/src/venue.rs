@@ -94,6 +94,8 @@ pub struct Account {
     /// The last `client-id` ordered with.
     last_client_id: u64,
     faulted: bool,
+    /// A flow's session (RFC 016 rule 8): its orders may trade with one another.
+    flow: bool,
 }
 
 impl Account {
@@ -199,6 +201,7 @@ impl Venue {
                     selling: 0,
                     last_client_id: 0,
                     faulted: false,
+                    flow: false,
                 };
                 (session, account)
             })
@@ -214,6 +217,19 @@ impl Venue {
             accounts,
             fail: None,
         }
+    }
+
+    /// Mark a session as a flow's: self-trade prevention (decision D3) is for an agent's session
+    /// (rule 8). It is a property of the scenario, not of the state a checkpoint holds.
+    pub fn set_flow(&mut self, session: u32) {
+        if let Some(a) = self.accounts.get_mut(&session) {
+            a.flow = true;
+        }
+    }
+
+    /// Whether a session is a flow's.
+    fn is_flow(&self, session: u32) -> bool {
+        self.accounts.get(&session).is_some_and(|a| a.flow)
     }
 
     pub fn halted(&self) -> bool {
@@ -442,8 +458,9 @@ impl Venue {
                 ));
                 continue;
             }
-            // Self-trades are prevented: matching stops at the session's own order.
-            if head.session == order.session {
+            // Self-trades are prevented for an agent: matching stops at the session's own order.
+            // A flow is the model of many owners, and its orders trade with one another (rule 8).
+            if head.session == order.session && !self.is_flow(order.session) {
                 own = true;
                 break;
             }
@@ -482,19 +499,23 @@ impl Venue {
         let (Some(b), Some(s)) = (self.accounts.get(&buyer), self.accounts.get(&seller)) else {
             return Ok(());
         };
-        let bought = (
-            self.checked("position", b.position.checked_add_unsigned(quantity))?,
-            self.checked("cash", b.cash.checked_sub(value))?,
-        );
-        let sold = (
-            self.checked("position", s.position.checked_sub_unsigned(quantity))?,
-            self.checked("cash", s.cash.checked_add(value))?,
-        );
         let (buyer_owner, seller_owner) = (b.owner, s.owner);
-        for (session, (position, cash)) in [(buyer, bought), (seller, sold)] {
-            if let Some(a) = self.accounts.get_mut(&session) {
-                a.position = position;
-                a.cash = cash;
+        // A flow's execution with its own order: the same session buys and sells, so its cash and
+        // position move by zero (rule 10); nothing is computed, and nothing can overflow.
+        if buyer != seller {
+            let bought = (
+                self.checked("position", b.position.checked_add_unsigned(quantity))?,
+                self.checked("cash", b.cash.checked_sub(value))?,
+            );
+            let sold = (
+                self.checked("position", s.position.checked_sub_unsigned(quantity))?,
+                self.checked("cash", s.cash.checked_add(value))?,
+            );
+            for (session, (position, cash)) in [(buyer, bought), (seller, sold)] {
+                if let Some(a) = self.accounts.get_mut(&session) {
+                    a.position = position;
+                    a.cash = cash;
+                }
             }
         }
         order.remaining -= quantity;

@@ -128,12 +128,18 @@ impl Live {
             };
             links.insert(*session, link);
         }
-        let venue = Venue::new(
+        let mut venue = Venue::new(
             instrument.id,
             instrument.min_price,
             instrument.max_price,
             links.iter().map(|(id, l)| (*id, l.owner, l.limits)),
         );
+        // A flow's session trades with its own orders (RFC 016 rule 8); an agent's does not.
+        for (session, link) in &links {
+            if link.flow {
+                venue.set_flow(*session);
+            }
+        }
         let flows = config
             .flows()
             .iter()
