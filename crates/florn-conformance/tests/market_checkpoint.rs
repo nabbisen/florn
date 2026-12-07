@@ -6,7 +6,8 @@
 
 mod market_kit;
 
-use florn_conformance::host;
+use florn_conformance::scenario::Scenario;
+use florn_conformance::{host, shipped};
 use florn_domain_market::MarketDomain;
 use florn_host::{Advance, Checkpoint, Domain, Options, Run};
 use market_kit::flow::{Params, alone};
@@ -272,4 +273,118 @@ fn a_run_restored_in_place_goes_on_to_the_same_digest() {
     run.restore_in_place(&c).expect("restores");
     run.run_to_end();
     assert_eq!(run.chain_hex(), whole.chain_hex());
+}
+
+/// A shipped scenario, by name.
+fn shipped_scenario(name: &str) -> Scenario {
+    shipped::all()
+        .into_iter()
+        .map(|s| s.scenario)
+        .find(|s| s.name == name)
+        .unwrap_or_else(|| panic!("the shipped scenario {name}"))
+}
+
+/// A checkpoint's market state, restored in a market domain composed from the scenario and nothing
+/// else, and exported at once.
+fn restored_domain_exports(manifest: &florn_model::Manifest, state: &[u8]) -> Vec<u8> {
+    let mut d = MarketDomain::new(Vec::new());
+    d.compose(manifest, 1);
+    assert!(d.restore(state), "the state restores");
+    d.export()
+}
+
+/// What a restore leaves is what was exported (RFC 016 rule 16; the verifier's finding A2 on PR-70):
+/// the digest of a run restored does not see a session's faulted mark or a flow's count of orders
+/// not sent, which an inspection shows and nothing the run then sends. So the restored state is
+/// compared with the state it came from, byte for byte, in a market composed afresh each time (one
+/// that was restored before would keep what the last restore gave it): at every instant of the
+/// small scenarios (the faulting agent's two runs, where a session is faulted; the flow alone; the
+/// maker beside a flow; the shock, where trading halts and a flow does not send, so that its count
+/// of orders not sent is not zero), and at forty ticks of the two large ones, `flood` and the lab
+/// (halted from 120 s to 130 s).
+#[test]
+fn a_restored_market_exports_the_state_it_was_restored_from() {
+    let mut taken = 0;
+    for name in [
+        "agent-fault-stop",
+        "agent-fault",
+        "market-quiet",
+        "market-maker",
+        "market-shock",
+    ] {
+        let s = shipped_scenario(name);
+        let manifest = s.manifest();
+        let mut run = host::try_start(&s, options()).expect("starts");
+        let mut instant = 0;
+        while run.ended().is_none() {
+            let state = run.checkpoint().expect("a checkpoint").domains["market"].clone();
+            assert_eq!(
+                restored_domain_exports(&manifest, &state),
+                state,
+                "{name}: the market's state, restored at instant {instant}"
+            );
+            taken += 1;
+            instant += 1;
+            run.advance(Advance::OneInstant);
+        }
+    }
+    for (name, end) in [
+        ("flood", 1_000_000_000_u64),
+        ("market-lab", 180_000_000_000),
+    ] {
+        let s = shipped_scenario(name);
+        let manifest = s.manifest();
+        let mut run = host::try_start(&s, options()).expect("starts");
+        for k in 1..=40 {
+            run.advance(Advance::ToTick(end / 41 * k));
+            let state = run.checkpoint().expect("a checkpoint").domains["market"].clone();
+            assert_eq!(
+                restored_domain_exports(&manifest, &state),
+                state,
+                "{name}: the market's state, restored at {k}/41 of the run"
+            );
+            taken += 1;
+        }
+    }
+    assert!(taken > 4_000, "{taken} states");
+}
+
+/// The same, a checkpoint file through a Host that never saw the run, at a few instants: the whole
+/// file is what the restored Host exports (the kernel's part with the market's).
+#[test]
+fn a_host_restored_from_a_checkpoint_file_exports_that_file() {
+    for (name, ticks) in [
+        (
+            "agent-fault",
+            [30_000_000_u64, 149_999_999, 150_000_001, 400_000_000],
+        ),
+        (
+            "market-maker",
+            [1, 250_000_000, 1_000_000_000, 1_900_000_000],
+        ),
+    ] {
+        let s = shipped_scenario(name);
+        let mut run = host::try_start(&s, options()).expect("starts");
+        for tick in ticks {
+            run.advance(Advance::ToTick(tick));
+            let file = run.checkpoint().expect("a checkpoint").encode();
+            let c = Checkpoint::decode_file(&file, u64::MAX).expect("a checkpoint file");
+            let mut fresh = Run::from_checkpoint(
+                host::engine(),
+                host::admission(),
+                &mut florn_platform::FixedPlatform::default(),
+                &host::domains(),
+                s.manifest(),
+                &s.modules(),
+                &c,
+                options(),
+            )
+            .expect("restores");
+            assert_eq!(
+                fresh.checkpoint().expect("a checkpoint").encode(),
+                file,
+                "{name}: restored at {tick}"
+            );
+        }
+    }
 }

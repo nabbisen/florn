@@ -1024,6 +1024,29 @@ fn a_tie_by_identity_is_warned_of_and_refuses_nothing() {
     notes[0].check().expect("as catalogued");
 }
 
+/// RFC 015 rule 10: every shipped market scenario states `tie = "by-seed"`, so none validates
+/// with the warning. A fixed order would make the lower identity win every race, and a learner
+/// must not learn that bias as if it were the market. (Found by the verifier of PR-70.)
+#[test]
+fn no_shipped_market_scenario_is_warned_of_a_tie_by_identity() {
+    let mut market = 0;
+    for shipped in florn_conformance::shipped::all() {
+        let s = shipped.scenario;
+        if !s.text(&s.hashes()).contains("\n[market]\n") {
+            continue;
+        }
+        market += 1;
+        let notes = florn_domain_market::MarketDomain::new(Vec::new()).validate(&s.manifest());
+        let codes: Vec<&str> = notes.iter().map(|n| n.code.as_str()).collect();
+        assert!(
+            !codes.contains(&"market.tie-by-identity"),
+            "{}: {codes:?}",
+            s.name
+        );
+    }
+    assert_eq!(market, 10, "the ten market scenarios");
+}
+
 #[test]
 fn a_change_the_market_would_not_apply_is_refused() {
     for target in ["world:market", "s1"] {

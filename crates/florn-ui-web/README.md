@@ -28,12 +28,16 @@ cd ci/browser && npm ci && node serve.js
 
 The application is `http://127.0.0.1:8765/`; the kit's page is `kit.html`:
 
-Open `http://127.0.0.1:8765/kit.html?scenario=echo-pair&seed=42`, or `?bench=crossing`, `?bench=cost`, `?bench=hash`; the 0.3 parameters `&cost-model=`, `&residency=swap&resident=N`, `&checkpoint-at=TICK`, `&resume=<file>`, `&branch-at=TICK` and `&replay=<file>` run the checkpoint, swapping, branching and replay checks the kit's `run.js` drives; `?scenario=dv-triangle&seed=1&display=1` runs in slices and reads the display stream once per frame, reporting what was read beside what was written (`&slice=`, `&period=`, `&pad=`, `&stall=` set the kit's transport cell). The server sets the isolation headers and the policy of RFC 005 rule 33; `scenarios/` is served under `/scenarios`.
+Open `http://127.0.0.1:8765/kit.html?scenario=echo-pair&seed=42`, or `?bench=crossing`, `?bench=cost`, `?bench=hash`; the 0.3 parameters `&cost-model=`, `&residency=swap&resident=N`, `&checkpoint-at=TICK`, `&resume=<file>`, `&branch-at=TICK`, `&replay=<file>` and `&record=1` (the run's record with its trace in the reply; `&record=notrace` without it) run the checkpoint, swapping, branching and replay checks the kit's `run.js` drives; `?scenario=dv-triangle&seed=1&display=1` runs in slices and reads the display stream once per frame, reporting what was read beside what was written (`&slice=`, `&period=`, `&pad=`, `&stall=` set the kit's transport cell). The server sets the isolation headers and the policy of RFC 005 rule 33; `scenarios/` is served under `/scenarios`.
 
 The conformance kit's browser run, as CI does it (`npx playwright install` first):
 
 ```sh
+ci/build-shell.sh                      # first: the page's module, florn_host.wasm
+cargo build --release -p florn -p florn-conformance   # the runner and the kit's command
 cd ci/browser && node run.js --browsers chromium,firefox,webkit
 ```
+
+`ci/build-shell.sh` comes first: a `florn_host.wasm` older than the tree is another Host under test, and `run.js` prints the module's SHA-256 at its start. Where the runner or the kit's command is not built, `run.js` fails under `CI` and elsewhere ends its output with a line `NOT RUN:` that names what it skipped.
 
 It runs every shipped scenario, compares the digests and the admitted hashes with `scenarios/digests.toml`, checks the hostile scenarios' faults, the isolation, the policy, the network log, the start from the cache offline, the transport's refusal, the display stream over the ring and over messages (a second origin without the isolation headers), and prints the crossing, cost and display figures.

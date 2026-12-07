@@ -27,6 +27,8 @@ struct Made {
     trace: Option<Vec<Record>>,
     payloads: Option<Vec<(Digest, Vec<u8>)>>,
     log: Vec<Notification>,
+    /// A readme of its own, else the one the record writes from the run.
+    readme: Option<&'static str>,
 }
 
 fn tie() -> Notification {
@@ -78,6 +80,7 @@ fn native() -> Made {
         trace: Some(vec![intervention(1), intervention(2), intervention(3)]),
         payloads: Some(vec![([9; 32], vec![1, 2, 3])]),
         log: vec![capacity(100_000, 4 << 30), tie(), ended()],
+        readme: None,
     }
 }
 
@@ -146,7 +149,7 @@ fn write(m: &Made) -> Vec<u8> {
         trace: m.trace.clone(),
         payloads: m.payloads.clone().map(|p| p.into_iter().collect()),
         log,
-        readme: None,
+        readme: m.readme.map(String::from),
     })
     .unwrap()
 }
@@ -225,7 +228,8 @@ fn a_different_seed_is_a_difference_and_names_the_field() {
         },
     );
     assert!(!c.agrees());
-    assert_eq!(named(&c, Class::Differs), ["inputs.seed"]);
+    // The readme the record writes says the seed too, and is read as text: the seed shows twice.
+    assert_eq!(named(&c, Class::Differs), ["inputs.seed", "README.md"]);
     let row = c.rows.iter().find(|r| r.field == "inputs.seed").unwrap();
     assert_eq!((row.left.as_str(), row.right.as_str()), ("1", "2"));
 }
@@ -367,9 +371,12 @@ fn the_table_lists_what_is_not_identical_and_counts_the_rest() {
     // The identical fields are counted, not listed.
     assert!(!text.contains("| inputs.seed |"), "{text}");
     let same = c.rows.iter().filter(|r| r.class == Class::Same).count();
-    assert!(text.ends_with(&format!(
-        "{same} fields identical, 5 name the Host, 3 name the run, 0 differ: the records agree\n"
-    )));
+    assert!(
+        text.contains(&format!(
+            "{same} fields identical, 5 name the Host, 3 name the run, 0 differ: the records agree\n"
+        )),
+        "{text}"
+    );
 }
 
 #[test]
@@ -381,7 +388,11 @@ fn a_difference_ends_the_table_with_the_word_disagree() {
             ..browser()
         },
     );
-    assert!(c.table().ends_with("1 differ: the records disagree\n"));
+    assert!(
+        c.table().contains("2 differ: the records disagree\n"),
+        "{}",
+        c.table()
+    );
 }
 
 #[test]
@@ -391,4 +402,112 @@ fn what_is_no_record_is_refused_with_the_side_that_is_not() {
     assert!(err.starts_with("right: "), "{err}");
     let err = compare(b"", &good).unwrap_err();
     assert!(err.starts_with("left: "), "{err}");
+}
+
+/// The capacity line of a log whose severity, scope or end is not the usual one.
+fn capacity_as(severity: Severity, ends: Ends) -> Notification {
+    Notification::new("host.capacity", severity, Scope::run(), ends)
+        .with("instances", Value::Count(120))
+        .with("memory", Value::Bytes(1 << 30))
+}
+
+/// The ruling on the verifier's report (A4): the first line is excused, and in it only the two
+/// values the Hosts differ in; its code, severity, scope and end are compared like any line's.
+#[test]
+fn the_capacity_lines_severity_is_compared() {
+    let mut log = browser().log;
+    log[0] = capacity_as(Severity::Error, Ends::Nothing);
+    let c = of(&native(), &Made { log, ..browser() });
+    assert!(!c.agrees(), "{}", c.table());
+    assert_eq!(named(&c, Class::Differs), ["diagnostic.log[0]"]);
+}
+
+#[test]
+fn the_capacity_lines_end_is_compared() {
+    let mut log = browser().log;
+    log[0] = capacity_as(Severity::Info, Ends::Run);
+    let c = of(&native(), &Made { log, ..browser() });
+    assert_eq!(named(&c, Class::Differs), ["diagnostic.log[0]"]);
+}
+
+#[test]
+fn a_parameter_more_on_the_capacity_line_is_a_difference() {
+    let mut log = browser().log;
+    log[0] = capacity(120, 1 << 30).with("sockets", Value::Count(3));
+    let c = of(&native(), &Made { log, ..browser() });
+    assert_eq!(named(&c, Class::Differs), ["diagnostic.log[0]"]);
+}
+
+/// A log that holds two capacity lines excuses the first only: the second names no Host.
+#[test]
+fn only_the_first_line_may_be_the_capacity() {
+    let two = |instances: u64| vec![capacity(instances, 1 << 30), capacity(instances, 1 << 30)];
+    let c = of(
+        &Made {
+            log: two(100_000),
+            ..native()
+        },
+        &Made {
+            log: two(120),
+            ..browser()
+        },
+    );
+    assert_eq!(named(&c, Class::NamesHost).len(), 5, "{}", c.table());
+    assert!(named(&c, Class::NamesHost).contains(&"diagnostic.log[0]"));
+    assert_eq!(named(&c, Class::Differs), ["diagnostic.log[1]"]);
+    // The same value on both sides is the same, whatever the line's place.
+    let c = of(
+        &Made {
+            log: two(120),
+            ..native()
+        },
+        &Made {
+            log: two(120),
+            ..browser()
+        },
+    );
+    assert!(c.agrees(), "{}", c.table());
+}
+
+/// The ruling on the verifier's report (A5): the readme is compared as text.
+#[test]
+fn a_readme_that_differs_is_a_difference() {
+    let c = of(
+        &Made {
+            readme: Some("# a record\n"),
+            ..native()
+        },
+        &Made {
+            readme: Some("# a record, changed\n"),
+            ..browser()
+        },
+    );
+    assert!(!c.agrees());
+    assert_eq!(named(&c, Class::Differs), ["README.md"]);
+    // The readme the record writes from the run is the same in both Hosts.
+    let c = of(&native(), &browser());
+    assert!(named(&c, Class::Same).contains(&"README.md"));
+}
+
+/// The table says what it does not read, last.
+#[test]
+fn the_table_ends_with_what_is_not_compared() {
+    for c in [
+        of(&native(), &browser()),
+        of(
+            &native(),
+            &Made {
+                seed: 2,
+                ..browser()
+            },
+        ),
+    ] {
+        let text = c.table();
+        assert!(
+            text.ends_with(
+                "not compared: `diagnostic.bin` (the log's encoding), the zip container\n"
+            ),
+            "{text}"
+        );
+    }
 }

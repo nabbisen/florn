@@ -10,6 +10,11 @@
 // each engine and the native Host, a checkpoint at its half (and in a halt) crossing the Hosts
 // both ways, and the run records of the two Hosts compared field by field.
 //
+// What a run could not do (the runner or the kit's command is not built) is a failure under CI
+// (`CI` set), and elsewhere the last line of the output, `NOT RUN: ...`, so that a smaller run does
+// not read as a whole one. The page's module, `florn_host.wasm`, is built by `ci/build-shell.sh`,
+// which comes first: a stale module is a different Host under test, so its SHA-256 is printed.
+//
 // Usage: node run.js --browsers chromium,firefox[,webkit] [--quick] [--port N]
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,6 +22,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { chromium, firefox, webkit } from "playwright";
 import { startServer } from "./serve.js";
 import { makeOpener } from "./open.js";
@@ -90,6 +96,20 @@ function check(ok, what, detail) {
   if (!ok) failures += 1;
   const page = ok ? null : pageMissing();
   console.log(JSON.stringify({ check: what, ok: Boolean(ok), ...(detail || {}), ...(page ? { page } : {}) }));
+}
+// A part of the run that could not be made because a command is not built: a failure under CI,
+// and a line at the end of the output elsewhere (PR-70, the verifier's report).
+const notRun = [];
+function skipped(what) {
+  if (process.env.CI) check(false, `${what}: a command it needs is not built`);
+  else {
+    notRun.push(what);
+    console.log(JSON.stringify({ notice: `NOT RUN: ${what}` }));
+  }
+}
+{
+  const wasm = join(root, "crates/florn-ui-web/www/florn_host.wasm");
+  console.log(JSON.stringify({ module: "florn_host.wasm", sha256: existsSync(wasm) ? createHash("sha256").update(await readFile(wasm)).digest("hex") : null }));
 }
 function faultOf(result) {
   const e = (result.events || []).find((x) => x.code === "actor.faulted");
@@ -425,7 +445,8 @@ for (const name of browsers) {
           const stdout = await runs(["resume", join(checkpoints, back), join(root, `scenarios/${s}.toml`), "--modules", join(root, "scenarios/modules"), "--out", join(checkpoints, `${s}-${name}-resumed.florn-run`)]);
           const chain = (/^chain = (\S+)$/m.exec(stdout) || [])[1];
           const ended = (/^ended = (\S+)$/m.exec(stdout) || [])[1];
-          check(chain === rec.chain && ended === rec.ended, `${name}: a checkpoint of ${label} taken in the browser resumes natively to the recorded digest`, { chain, ended, expected: rec.chain });
+          const records = Number((/^records = (\d+)$/m.exec(stdout) || [])[1]);
+          check(chain === rec.chain && ended === rec.ended && records === rec.records, `${name}: a checkpoint of ${label} taken in the browser resumes natively to the recorded digest`, { chain, ended, records, expected: rec.chain });
         } catch (err) {
           check(false, `${name}: checkpoint across the Hosts (${label})`, { error: String(err).split("\n")[0] });
         }
@@ -439,7 +460,7 @@ for (const name of browsers) {
     // records are compared without the trace, by the chain values stored at every 1,000 records.
     const noTrace = new Set(["flood"]);
     const kit = ["release", "debug"].map((d) => join(root, `target/${d}/florn-conformance`)).find((f) => existsSync(f));
-    if (!kit) console.log(JSON.stringify({ notice: `${name}: the kit's command is not built; the run records are not compared` }));
+    if (!kit) skipped(`${name}: the run records of the two Hosts are not compared (the kit's command, \`cargo build --release -p florn-conformance\`, is not built)`);
     for (const s of marketScenarios) {
       const rec = digests.runs[s];
       try {
@@ -464,9 +485,10 @@ for (const name of browsers) {
         } catch (err) {
           table = (err.stdout || "") + (err.stderr || "");
         }
-        // The lab's table is printed whole, and any that disagrees; the last line says the rest.
-        const lines = table.trim().split("\n");
-        check(agrees, `${name}: the run record of ${s} from the native Host and from the browser differ only where they name their Host or their run`, { summary: lines[lines.length - 1], bytes: r.record.bytes });
+        // The lab's table is printed whole, and any that disagrees; the line that counts says the rest
+        // (the table's last line says what it does not read).
+        const summary = table.trim().split("\n").find((l) => /: the records (agree|disagree)$/.test(l));
+        check(agrees, `${name}: the run record of ${s} from the native Host and from the browser differ only where they name their Host or their run`, { summary, bytes: r.record.bytes });
         if (s === "market-lab" || !agrees) console.log(`\n${name}: ${s}, the native record against the browser's\n\n${table}`);
       } catch (err) {
         check(false, `${name}: the run records of ${s}`, { error: String(err).split("\n")[0] });
@@ -497,7 +519,7 @@ for (const name of browsers) {
     }
     await rm(checkpoints, { recursive: true, force: true });
   } else {
-    console.log(JSON.stringify({ notice: `${name}: the runner is not built; the cross-Host checkpoint and branch checks are skipped` }));
+    skipped(`${name}: the cross-Host checkpoints, the run records and the branch are not checked (the runner, \`cargo build --release -p florn\`, is not built)`);
   }
 
   // Rules 32 and 35: a start from the service worker's cache, offline, with the headers. The
@@ -593,7 +615,7 @@ plain.server.close();
 {
   const haveNative = marketScenarios.every((s) => identity[s].native);
   const columns = [...(haveNative ? ["native"] : []), ...browsers];
-  if (!haveNative) console.log(JSON.stringify({ notice: "the runner is not built; the native column of the identity table is left out" }));
+  if (!haveNative) skipped("the identity table's native column (the runner is not built)");
   for (const s of marketScenarios) {
     const recorded = digests.runs[s].chain;
     check(columns.every((c) => identity[s][c] === recorded), `identity: ${s} has one digest, the recorded one, under ${columns.join(", ")}`, { recorded, ...identity[s] });
@@ -615,4 +637,5 @@ for (const name of browsers) {
   }
 }
 console.log(JSON.stringify({ failures }));
+if (notRun.length) console.log(`NOT RUN: ${notRun.join("; ")}`);
 process.exit(failures ? 1 : 0);

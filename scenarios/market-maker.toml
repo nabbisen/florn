@@ -10,7 +10,7 @@ tick = "1ns"
 end = "2000000000ns"
 
 [order]
-tie = "by-identity"
+tie = "by-seed"
 
 [seed]
 root = 1

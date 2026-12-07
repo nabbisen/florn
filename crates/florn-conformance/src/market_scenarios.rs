@@ -81,7 +81,8 @@ impl Market {
         Self {
             name,
             end,
-            tie: "by-identity",
+            // RFC 015 rule 10: every shipped market scenario states `by-seed`.
+            tie: "by-seed",
             seed: 1,
             table: String::new(),
             seats,
@@ -323,7 +324,6 @@ pub fn market_lab() -> Scenario {
             agent("trend_follower", "slow", 20 * MS, "n = 3\nsize = 1\n"),
         ],
     );
-    m.tie = "by-seed";
     m.changes = change(60 * S, "model-price", "price", "110.00CR")
         + &change(120 * S, "trading", "state", "halted")
         + &change(130 * S, "trading", "state", "open");

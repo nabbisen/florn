@@ -6,16 +6,20 @@
 //! the same in every field but those that name the Host that wrote them or the run itself:
 //!
 //! - **names the Host:** `identity.host`, `identity.engine`, `identity.engine-version` and
-//!   `identity.arch`; and the line of the diagnostic log that reports the Host's capacity
-//!   (`host.capacity`), which differs because the Hosts differ;
+//!   `identity.arch`; and, in the diagnostic log's first line, when it reports the Host's
+//!   capacity (`host.capacity`), the two values the Hosts differ in, `instances` and `memory`;
+//!   the line's code, severity, scope, end and every other parameter are compared like any
+//!   line's;
 //! - **names the run:** `metadata.run-id` and `metadata.created-ms` (RFC 001 rule 42), and the
 //!   wall clock and run id that begin every line of the diagnostic log.
 //!
 //! Every other field must be equal, the trace record by record. A field that differs is named
 //! with its place, so that a difference is found by reading the table, not by a digest.
 //!
+//! What is read is `run.toml`, the trace, the payloads, the log's lines and the readme (as text).
 //! `diagnostic.bin` is the log's canonical encoding, of the same entries the log's lines give
-//! (the record writes both from one log); the lines are what is compared.
+//! (the record writes both from one log), and the zip container's own bytes are the archiver's;
+//! neither is compared, and the table says so in its last line (`NOT_COMPARED`).
 
 use std::collections::BTreeMap;
 
@@ -72,6 +76,9 @@ const NAMES_HOST: [&str; 4] = [
 ];
 /// The fields of `run.toml` that name the run.
 const NAMES_RUN: [&str; 2] = ["metadata.created-ms", "metadata.run-id"];
+/// What the table does not read, said in its last line.
+const NOT_COMPARED: &str =
+    "not compared: `diagnostic.bin` (the log's encoding), the zip container\n";
 
 impl Comparison {
     /// Whether the records are the same but for the Host and the run they name.
@@ -107,6 +114,7 @@ impl Comparison {
             self.count(Class::Differs),
             if self.agrees() { "agree" } else { "disagree" },
         ));
+        s.push_str(NOT_COMPARED);
         s
     }
 }
@@ -186,6 +194,25 @@ fn params_of(notification: &str) -> &str {
         .nth(1)
         .and_then(|rest| rest.split(",\"ends\"").next())
         .unwrap_or(notification)
+}
+
+/// The capacity notification with the values of its two parameters taken out: what the Hosts
+/// differ in. A parameter of another type, another parameter, or any other part is left in.
+fn without_capacity_values(notification: &str) -> String {
+    let mut s = notification.to_string();
+    for (name, kind) in [("instances", "count"), ("memory", "bytes")] {
+        let head = format!("\"{name}\":{{\"type\":\"{kind}\",\"value\":");
+        if let Some(at) = s.find(&head) {
+            let from = at + head.len();
+            if let Some(len) = s[from..].find('}')
+                && len > 0
+                && s[from..from + len].bytes().all(|b| b.is_ascii_digit())
+            {
+                s.replace_range(from..from + len, "*");
+            }
+        }
+    }
+    s
 }
 
 /// Compare two run records field by field. An error names the side that is no record.
@@ -277,6 +304,10 @@ pub fn compare(left: &[u8], right: &[u8]) -> Result<Comparison, String> {
         },
     );
 
+    // The readme, as text.
+    let readme = |x: &record::Read_| x.readme.clone().unwrap_or_else(|| "(absent)".to_string());
+    rows.push(row("README.md", readme(&l), readme(&r), Class::Differs));
+
     // The diagnostic log, a line at a time: the clock and the run id that begin a line name the
     // run; the notification after them is the same, but for the capacity line, which names the Host.
     let split = |text: &str| -> Vec<(String, String)> {
@@ -315,7 +346,11 @@ pub fn compare(left: &[u8], right: &[u8]) -> Result<Comparison, String> {
         },
     });
     for (i, ((_, a), (_, b))) in ll.iter().zip(&rl).enumerate() {
-        let capacity = code_of(a) == "host.capacity" && code_of(b) == "host.capacity";
+        // Only the first line, only when both are the capacity, and only its two values.
+        let capacity = i == 0
+            && code_of(a) == "host.capacity"
+            && code_of(b) == "host.capacity"
+            && without_capacity_values(a) == without_capacity_values(b);
         // A line that is the same shows its code; the capacity line its parameters; any other
         // line that differs, whole.
         let (shown_a, shown_b) = if a == b {

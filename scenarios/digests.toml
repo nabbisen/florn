@@ -106,19 +106,19 @@ trend_follower = "f993afa7c8eb6ea5eb5b78b6e33dc148d82fa5ef1df626ae7ecd460a7c13ad
 
 [runs."agent-fault"]
 seed = 1
-chain = "90197030a60ab1c5388fb1910bd08d8199a7a897aa6e17579d21d9ddf9b8662c"
+chain = "908f9d0a6d67e9bc5efbc0d2cbb211d85b486a0d4fe9fc298272ef888fb84484"
 records = 677
 ended = "end-reached"
 
 [runs."agent-fault-stop"]
 seed = 1
-chain = "5dd93b2c2b672243bf5d0177558c3fec50bf430f544fb8c870f38d7745c92f4a"
+chain = "66e448da27a359664bc9b4ea210fa7cacbddcb48aa96f6a4ab75ce1f213b5278"
 records = 134
 ended = "actor-fault"
 
 [runs."bad-layout"]
 seed = 1
-chain = "8475815705df1fefe8a8891fd18d835662b7c5e5216eebbeb9ef563046ec5da8"
+chain = "96aefab0c5bdec4eba17a8239310c599ed43fdabb487fee1f987d20ad843c0f1"
 records = 40
 ended = "end-reached"
 
@@ -190,8 +190,8 @@ ended = "end-reached"
 
 [runs."flood"]
 seed = 1
-chain = "a540d57e826a2c70c6750d356b2a359c9d3c7bc31fe7172ad025eff44eadf3a0"
-records = 69829
+chain = "43e202d3e54063cd68a8defd774720c733a3efc7619aa36528c8fd23df63810c"
+records = 63600
 ended = "end-reached"
 
 [runs."guest-diode"]
@@ -256,25 +256,25 @@ ended = "end-reached"
 
 [runs."market-latency"]
 seed = 1
-chain = "819169cae1855fab153015ab62239ba8cb1cd77801163c394f78ae6842f5375c"
+chain = "fe058f40fdb3aa5290152b8271ce9b5d76c35f5de1e3e395c6289c034715a769"
 records = 4248
 ended = "end-reached"
 
 [runs."market-maker"]
 seed = 1
-chain = "b4ed4e225d2dbcf93e68f9a535ece09b8dac3022eb3d83260d0f63e8ad0148c0"
+chain = "a990d314ad1698ba45bf891c9528861d382d3ba2c408a7bdcd2794a152be0a68"
 records = 2183
 ended = "end-reached"
 
 [runs."market-quiet"]
 seed = 1
-chain = "6702b37869f9da1aed0e4110bbf616ecf10b7bf9380b0c6932f5d845b36dd3e0"
+chain = "a63fa00bbf7ca8f6d3a0fe5ffc07fb49b72b8219851934be150f14ad920ecf89"
 records = 1548
 ended = "end-reached"
 
 [runs."market-shock"]
 seed = 1
-chain = "50d20d0aae7936e3e9e6e5b47eb4cfc9369638da6f285eb8c052e2114ae203fd"
+chain = "7d95c7f1ecabfda236ef5a59b13b2f7b83227a0a138772730ceb04585f6e446e"
 records = 6442
 ended = "end-reached"
 
@@ -376,7 +376,7 @@ ended = "end-reached"
 
 [runs."self-trade"]
 seed = 1
-chain = "8b047ae2571d535ba747e1a9f3144950f06021c17f602f2b0d665ac10e491784"
+chain = "d3ae3068530e212335bd3457ae260edf0d773d82a09d6830fdfcffccdc433c02"
 records = 11
 ended = "end-reached"
 

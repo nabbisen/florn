@@ -127,6 +127,8 @@ pub struct Read_ {
     pub trace: Option<Vec<Record>>,
     pub payloads: BTreeMap<Digest, Vec<u8>>,
     pub log_jsonl: String,
+    /// The readme's text, when the record has one (read for a comparison; replay does not use it).
+    pub readme: Option<String>,
     pub entries: Vec<String>,
 }
 
@@ -178,6 +180,7 @@ pub fn read(bytes: &[u8]) -> Result<Read_, String> {
     let log_jsonl = get("diagnostic.log")?
         .map(|b| String::from_utf8_lossy(&b).into_owned())
         .unwrap_or_default();
+    let readme = get("README.md")?.map(|b| String::from_utf8_lossy(&b).into_owned());
     let mut trace: Option<Vec<Record>> = None;
     let mut n = 0;
     while let Some(chunk) = get(&format!("trace/{n}.bin"))? {
@@ -207,6 +210,7 @@ pub fn read(bytes: &[u8]) -> Result<Read_, String> {
         trace,
         payloads,
         log_jsonl,
+        readme,
         entries,
     })
 }
