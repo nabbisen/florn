@@ -1,8 +1,10 @@
-//! The market maker (RFC 015 rule 14): keeps one bid and one ask around the last mid price,
-//! `spread` price steps apart, and moves them when market data changes. It sends only what the
-//! library's check allows, so a position limit or a halt leaves a quote unplaced rather than
-//! refused. A quote is moved by a cancel and, once the venue says the order is gone, a new order:
-//! an order on its way cannot be cancelled yet, so it waits until it rests.
+//! The market maker (RFC 015 rule 14): keeps one bid and one ask around the last trade price,
+//! `spread` price steps apart, and moves them only when the last price changes, so that it never
+//! chases its own quotes (the mid of the best bid and ask would move with them). Before the first
+//! trade it quotes nothing. It sends only what the library's check allows, so a position limit
+//! or a halt leaves a quote unplaced rather than refused. A quote is moved by a cancel and, once
+//! the venue says the order is gone, a new order: an order on its way cannot be cancelled yet, so
+//! it waits until it rests.
 // The example guests are WebAssembly modules; on another target the file is empty.
 #![cfg(target_arch = "wasm32")]
 #![cfg_attr(target_arch = "wasm32", no_std)]
@@ -14,7 +16,7 @@ use florn_guest_market::{
 florn_guest_market::agent! {
     agent: Maker,
     kind: "market-maker",
-    description: "Keeps one bid and one ask around the last mid price, and moves them as it changes",
+    description: "Keeps one bid and one ask around the last trade price, and moves them when it changes",
     params: [
         (spread, "spread", u64, false, default = 4),
         (size, "size", u64, false, default = 5),
@@ -57,8 +59,8 @@ impl Leg {
 struct Maker {
     spread: i64,
     size: u64,
-    /// The mid price as last seen.
-    mid: Option<i64>,
+    /// The last trade price as last seen; none before the first trade.
+    last: Option<i64>,
     bid: Leg,
     ask: Leg,
     /// The quote last reported.
@@ -66,10 +68,10 @@ struct Maker {
 }
 
 impl Maker {
-    /// Bring each side to the quote the mid says, by what the leg allows.
+    /// Bring each side to the quote the last price says, by what the leg allows.
     fn step(&mut self, session: &mut Session) {
-        let Some(mid) = self.mid else { return };
-        let bid = mid - self.spread / 2;
+        let Some(last) = self.last else { return };
+        let bid = last - self.spread / 2;
         let size = self.size;
         for (side, target) in [(Side::Buy, bid), (Side::Sell, bid + self.spread)] {
             let leg = if side == Side::Buy {
@@ -119,7 +121,7 @@ impl Agent for Maker {
         Self {
             spread: c.spread as i64,
             size: c.size,
-            mid: None,
+            last: None,
             bid: Leg::Idle,
             ask: Leg::Idle,
             told: (0, 0),
@@ -127,11 +129,11 @@ impl Agent for Maker {
     }
 
     fn on_market_data(&mut self, session: &mut Session, m: &MarketData) {
-        self.mid = match (m.bid, m.ask, m.last) {
-            (Some(b), Some(a), _) => Some((b.price + a.price).div_euclid(2)),
-            (_, _, Some(l)) => Some(l.price),
-            _ => self.mid,
-        };
+        // Only the last trade moves the quotes. The best bid and ask are not read: they include
+        // the maker's own quotes, so a quote moved would move the price it is moved to.
+        if let Some(l) = m.last {
+            self.last = Some(l.price);
+        }
         self.step(session);
     }
 

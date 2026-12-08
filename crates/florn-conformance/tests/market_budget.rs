@@ -75,26 +75,38 @@ fn the_shipped_agents_keep_within_every_limit_in_the_lab() {
 }
 
 /// The run record's budget (RFC 016 rule 17): at most 200,000 trace records and 32 MiB of run
-/// record with its trace and payloads, for a run of the lab to its end.
+/// record with its trace and payloads, for a run of the lab to its end, with a fifth to spare:
+/// 160,000 records and 25.6 MiB. The fifth is for what a learner changes, and the cheapest change
+/// is the seed; so the lab is run at seeds 1 to 8, and every one keeps within it. (Measured at
+/// PR-70a: before the maker quoted around the last price and not the mid, three of the eight fit.)
 #[test]
 fn the_lab_keeps_within_the_run_records_budget() {
-    let run = host::run(&shipped_scenario("market-lab"));
-    let records = run.kernel().trace.records();
-    let contents = Contents {
-        run: Some(run.run_toml()),
-        trace: run.records().map(|r| r.to_vec()),
-        payloads: Some(run.payloads().clone()),
-        log: run.log().clone(),
-        readme: None,
-    };
-    let bytes = record::write(&contents).expect("the record").len();
-    eprintln!(
-        "market-lab: {records} trace records, a run record of {bytes} bytes with payloads, {} trades",
-        trades(&run).len()
-    );
-    // The budget with a fifth to spare (RFC 016 rule 17): 160,000 records and 25.6 MiB.
-    assert!(records <= 200_000 / 5 * 4, "{records} trace records");
-    assert!(bytes <= (32 << 20) / 5 * 4, "{bytes} bytes");
+    let (max_records, max_bytes) = (200_000 / 5 * 4, (32 << 20) / 5 * 4);
+    let mut over = Vec::new();
+    for seed in 1..=8 {
+        let mut scenario = shipped_scenario("market-lab");
+        scenario.seed = seed;
+        let run = host::run(&scenario);
+        let records = run.kernel().trace.records();
+        let contents = Contents {
+            run: Some(run.run_toml()),
+            trace: run.records().map(|r| r.to_vec()),
+            payloads: Some(run.payloads().clone()),
+            log: run.log().clone(),
+            readme: None,
+        };
+        let bytes = record::write(&contents).expect("the record").len();
+        eprintln!(
+            "market-lab, seed {seed}: {records} trace records, a run record of {bytes} bytes with payloads, {} trades",
+            trades(&run).len()
+        );
+        if records > max_records || bytes > max_bytes {
+            over.push(format!(
+                "seed {seed}: {records} trace records (at most {max_records}), {bytes} bytes (at most {max_bytes})"
+            ));
+        }
+    }
+    assert!(over.is_empty(), "over the budget:\n{}", over.join("\n"));
 }
 
 /// The flooder is throttled and the run reaches its end, beside a maker that keeps quoting

@@ -31,7 +31,7 @@ max-price = "1000.00CR"
 model-price = "100.00CR"
 
 [modules.market_maker]
-sha256 = "3936ca1bc094474cfee48bae3391154662db5ef322e06d0fd3a474d083dc9a1b"
+sha256 = "3331898d351c3fcd9e48ec9680ef8e936298d3664617b752cef1dd567e635570"
 contract = "florn:market/agent@0.1.0"
 
 [modules.trend_follower]

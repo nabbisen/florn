@@ -26,7 +26,7 @@ hostile_grow = "5daddf3e685f3557b3b216d7cf43214b7ba139c2a59c2522534db593229625c8
 hostile_loop = "fa3a9cbcbfb43cc46dd88f2fbca1049a557de4d233db4f5b4155c77d1610f856"
 hostile_recurse = "64726678c4c86c00fab2a337e51cc20d75808b5c9bb3d5342383ba9ecb59c2ff"
 hostile_wasi = "19533c40fb84d27a6a1de3c6e22a39a0d6eb8ad42bdf9e6e9875a50451801d66"
-market_maker = "3936ca1bc094474cfee48bae3391154662db5ef322e06d0fd3a474d083dc9a1b"
+market_maker = "3331898d351c3fcd9e48ec9680ef8e936298d3664617b752cef1dd567e635570"
 net_echo = "5dc3da14f1f22f5d29987e5f706aee780b381fc8f575d6fcd96173ee6b5e8d4a"
 networked_pid = "4dcd84cef7c33df41a2a6628f861e783860bab74a35dc1160187060ab8ba1e4a"
 ospf = "0bc1aef09394aba571a9dbdcc45ee397d63b42164443518851cd31dff097ca3b"
@@ -59,7 +59,7 @@ hostile_flood = "055cfa677a45de409174061ba9a4d604c3c37c000e738acdac9d8064020a29b
 hostile_grow = "840e755fae15f3ee8aededc96c21d269b7bfb91c9a3a1cf8ee251459740ca2de"
 hostile_loop = "18ab5d0d956ebdb490144d4490ba052c7529d7f1cd7adc18be0c24cb16d35233"
 hostile_recurse = "680d225c83299a6db166e69885da643cca3260ba9d812dbb93e3eafb4b2729e9"
-market_maker = "350aba2fa98d0cfa1788843520e16e493c196aa8ab6a82a1ae1655c5bfce381f"
+market_maker = "7cd92cd3434916979c3152e9c012e0b19c5cbdddd35e80ccc5460c248d2e3bca"
 net_echo = "6e6c3b7a88c484867c055fc72ff19e4a978abdc6e617c874efb2c693b28b584c"
 networked_pid = "d420aa6b2e3e76b6b2dce661f36aa5bb7e2600ddc7d65f83d3394bfe8d789acd"
 ospf = "a29a2dab90588b906cada20bff18013c9ffc180e496f66bba2a2597a7480e00f"
@@ -92,7 +92,7 @@ hostile_flood = "055cfa677a45de409174061ba9a4d604c3c37c000e738acdac9d8064020a29b
 hostile_grow = "840e755fae15f3ee8aededc96c21d269b7bfb91c9a3a1cf8ee251459740ca2de"
 hostile_loop = "18ab5d0d956ebdb490144d4490ba052c7529d7f1cd7adc18be0c24cb16d35233"
 hostile_recurse = "680d225c83299a6db166e69885da643cca3260ba9d812dbb93e3eafb4b2729e9"
-market_maker = "350aba2fa98d0cfa1788843520e16e493c196aa8ab6a82a1ae1655c5bfce381f"
+market_maker = "7cd92cd3434916979c3152e9c012e0b19c5cbdddd35e80ccc5460c248d2e3bca"
 net_echo = "6e6c3b7a88c484867c055fc72ff19e4a978abdc6e617c874efb2c693b28b584c"
 networked_pid = "d420aa6b2e3e76b6b2dce661f36aa5bb7e2600ddc7d65f83d3394bfe8d789acd"
 ospf = "a29a2dab90588b906cada20bff18013c9ffc180e496f66bba2a2597a7480e00f"
@@ -190,8 +190,8 @@ ended = "end-reached"
 
 [runs."flood"]
 seed = 1
-chain = "f2dad5942264efe0a4b4660fe2138222f8bc13e92102cbfeca96b94aa2d073ce"
-records = 63318
+chain = "a2018719bfcafe8348f3f11fb698e0daccabfddd670165dc1e2b7b0f8f219b64"
+records = 67509
 ended = "end-reached"
 
 [runs."guest-diode"]
@@ -250,8 +250,8 @@ ended = "end-reached"
 
 [runs."market-lab"]
 seed = 1
-chain = "673c49375f577c22613db5a31cee6265f818c298829c9e7869d47f7c89fde545"
-records = 132923
+chain = "7dd942f2a2bc5242ad21dc477ec9a72249d4dc0413837e9480ef9d369ba04b64"
+records = 45813
 ended = "end-reached"
 
 [runs."market-latency"]
@@ -262,8 +262,8 @@ ended = "end-reached"
 
 [runs."market-maker"]
 seed = 1
-chain = "47f1cb8a765dd015044e3eaa8db80e44dd3de6348ac2a63356d3f24575a61fef"
-records = 3348
+chain = "d05429a61ce0992f33cc2bd1b38767195d46cf584a10137db0993c38c769d909"
+records = 2616
 ended = "end-reached"
 
 [runs."market-quiet"]
@@ -274,8 +274,8 @@ ended = "end-reached"
 
 [runs."market-shock"]
 seed = 1
-chain = "03b88ff777363e9b37f145db99d20515856bb0190b5f786bc729c740ab43867a"
-records = 8525
+chain = "9c6769d4c1a7df0115213ba59d33266e851366868128f186b00d416547547086"
+records = 4997
 ended = "end-reached"
 
 [runs."motor-lab"]

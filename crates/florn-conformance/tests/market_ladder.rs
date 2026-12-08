@@ -63,45 +63,136 @@ fn numbers(run: &host::Host, actor: u32, channel: u32) -> Vec<(u64, Vec<u64>)> {
         .collect()
 }
 
-/// The book is `book`'s bid 9990 and ask 10010 (5 lots each), made at tick 10; the maker has
-/// spread 10 and size 2. The data reaches the maker at 17 with the mid 10000 (the mean of the two,
-/// rounded down), so it quotes 9995 and 10005. Its own quotes make the mid 10000 again at 24:
-/// nothing to move. At 40 `book` bids 10002; the data (bid 10002, ask 10005) reaches the maker at
-/// 47 with the mid 10003, so the quotes should be 9998 and 10008: the maker cancels both (an order
-/// is moved by a cancel and a new order). At 53 both cancels are answered and it sends the new
-/// orders at the mid it knows. At 54 the data has the mid 10006 (bid 10002, ask 10010, the maker's
-/// ask having gone), but its orders are on their way and cannot be cancelled yet; at 59 they rest
-/// and each is cancelled in turn, the mid being 10006.
+// The market maker (RFC 015 rule 14, as amended with PR-70a): it quotes around the last trade
+// price, never the mid, which its own quotes move. Every case below is a market of one `book` (an
+// agent that rests a bid 9990 and an ask 10010, 5 lots each, at tick 10), the maker with spread 10
+// and size 2, and what else the case says; latency 3, so that a message sent at `t` arrives at
+// `t + 3`, the venue's answer at `t + 6`, and a change of the data, published the tick after the
+// change, reaches an agent 4 ticks after the message that made it.
+
+/// The book alone: its data reaches the maker at 17 with a bid and an ask and no trade. Nothing
+/// has traded, so there is no last price, and the maker quotes nothing: it does not take the mid
+/// of the two (10000) for a price.
 #[test]
-fn the_market_maker_quotes_around_the_mid_and_moves_them() {
+fn the_market_maker_quotes_nothing_before_the_first_trade() {
     let mut m = market(vec![
-        agent("book", 3, "10:B,9990,5;10:S,10010,5;40:B,10002,5"),
+        agent("book", 3, "10:B,9990,5;10:S,10010,5"),
         shipped("market_maker", "maker", 3, "spread = 10\nsize = 2\n"),
     ]);
     m.end = 62;
     let run = m.run();
+    assert_eq!(sent(&run, 3), []);
+    assert!(numbers(&run, 3, 1).is_empty(), "no quote reported");
+}
+
+/// `taker` buys one lot at the market at 20; it arrives at 23 and trades at the book's ask 10010,
+/// so the last price is 10010, in the data sent at 24 and reaching the maker at 27. The maker
+/// quotes around it, `spread` apart: a bid at 10010 - 5 = 10005 and an ask at 10015, both sent at
+/// 27 (and reported as its quote, with a position of 0). They rest at 30. The data of 34 shows the
+/// maker's own bid as the best bid (10005): the top of the book has changed and the last price has
+/// not, so the maker sends nothing. At 40 `book` bids 10007 (it arrives at 43, below the ask
+/// 10010: no trade); the data of 47 has a best bid of 10007, again the top changed and the last
+/// not, and again nothing is sent.
+#[test]
+fn the_market_maker_quotes_around_the_last_price_and_does_not_chase_the_top_of_the_book() {
+    let mut m = market(vec![
+        agent("book", 3, "10:B,9990,5;10:S,10010,5;40:B,10007,3"),
+        shipped("market_maker", "maker", 3, "spread = 10\nsize = 2\n"),
+        agent("taker", 3, "20:B,m,1"),
+    ]);
+    m.end = 80;
+    let run = m.run();
     assert_eq!(
         sent(&run, 3),
         [
-            (17, limit(1, Side::Buy, 9995, 2)),
-            (17, limit(2, Side::Sell, 10005, 2)),
-            (47, cancel_of(1)),
-            (47, cancel_of(2)),
-            (53, limit(3, Side::Buy, 9998, 2)),
-            (53, limit(4, Side::Sell, 10008, 2)),
-            (59, cancel_of(3)),
-            (59, cancel_of(4)),
+            (27, limit(1, Side::Buy, 10005, 2)),
+            (27, limit(2, Side::Sell, 10015, 2)),
         ]
     );
-    // It sent nothing the venue refused, and the quotes it reported are what it sent.
+    assert_eq!(numbers(&run, 3, 1), [(27, vec![10005, 10015, 0])]);
+    assert_eq!(trades(&run).len(), 1);
     assert!(
         venue_sent(&run, 1)
             .iter()
             .all(|(_, m)| !matches!(m, FromVenue::Rejected { .. }))
     );
-    let quotes = numbers(&run, 3, 1);
-    assert_eq!(quotes[0], (17, vec![9995, 10005, 0]));
-    assert!(logged(&run, "market.throttled").is_empty());
+}
+
+/// As above up to 33, with `mover` selling one lot at 10003 at 40: it arrives at 43 and meets the
+/// maker's bid (10005, the best): one lot at 10005, the maker's quote filled in part (it is told at
+/// 46: 1 lot left, position 1), and the last price is now 10005. The data of 44 reaches the maker
+/// at 47: the quotes should be 10000 and 10010, so it cancels both (a quote is moved by a cancel
+/// and, once the venue says it is gone, a new order). The cancels are answered at 53 (two events),
+/// and at each the leg whose answer it is sends its new order: the bid 10000 at the first, the ask
+/// 10010 at the second, both at 53. The data of 60 has the best bid 10000 and the same last price:
+/// nothing more is sent. Each leg was moved once.
+#[test]
+fn a_fill_of_the_makers_own_quote_moves_the_last_price_and_the_quotes_follow_once() {
+    let mut m = market(vec![
+        agent("book", 3, "10:B,9990,5;10:S,10010,5"),
+        shipped("market_maker", "maker", 3, "spread = 10\nsize = 2\n"),
+        agent("taker", 3, "20:B,m,1"),
+        agent("mover", 3, "40:S,10003,1"),
+    ]);
+    m.end = 80;
+    let run = m.run();
+    assert_eq!(
+        sent(&run, 3),
+        [
+            (27, limit(1, Side::Buy, 10005, 2)),
+            (27, limit(2, Side::Sell, 10015, 2)),
+            (47, cancel_of(1)),
+            (47, cancel_of(2)),
+            (53, limit(3, Side::Buy, 10000, 2)),
+            (53, limit(4, Side::Sell, 10010, 2)),
+        ]
+    );
+    // The quote reported at each change of what is placed; the position is 1 from 46.
+    assert_eq!(
+        numbers(&run, 3, 1),
+        [
+            (27, vec![10005, 10015, 0]),
+            (47, vec![0, 0, 1]),
+            (53, vec![10000, 0, 1]),
+            (53, vec![10000, 10010, 1]),
+        ]
+    );
+    let told_maker = venue_sent(&run, 1);
+    assert!(
+        told_maker
+            .iter()
+            .all(|(_, m)| !matches!(m, FromVenue::Rejected { .. })),
+        "{told_maker:?}"
+    );
+    assert_eq!(trades(&run).len(), 2);
+}
+
+/// A halt leaves a quote unplaced rather than refused. The trade at 23 and the halt at 24 reach
+/// the maker in one message at 27: a last price of 10010 and a halted market. The maker has a
+/// price and sends nothing (the library's check says the market is halted). The market opens at
+/// 30; the data of 34 is not halted, and the maker quotes then, around the same last price.
+#[test]
+fn a_halt_leaves_the_makers_quote_unplaced_until_it_opens() {
+    let mut m = market(vec![
+        agent("book", 3, "10:B,9990,5;10:S,10010,5"),
+        shipped("market_maker", "maker", 3, "spread = 10\nsize = 2\n"),
+        agent("taker", 3, "20:B,m,1"),
+    ]);
+    m.changes = change(24, "trading", "state", "halted") + &change(30, "trading", "state", "open");
+    m.end = 60;
+    let run = m.run();
+    assert_eq!(
+        sent(&run, 3),
+        [
+            (34, limit(1, Side::Buy, 10005, 2)),
+            (34, limit(2, Side::Sell, 10015, 2)),
+        ]
+    );
+    assert!(
+        venue_sent(&run, 1)
+            .iter()
+            .all(|(_, m)| !matches!(m, FromVenue::Rejected { .. }))
+    );
 }
 
 /// Two rises in a row make the follower buy at market: the last trades are 10001, 10002 and
