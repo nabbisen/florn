@@ -16,7 +16,7 @@ The examples are the ladder of RFC 015 rule 14, each a WebAssembly module the co
 
 | Example | What it does |
 |---|---|
-| `market_maker` | Keeps one bid and one ask around the last trade price, `spread` price steps apart, and moves them when the last price changes; before the first trade it quotes nothing |
+| `market_maker` | Keeps one bid and one ask around the last trade price, `spread` price steps apart, and moves them when the last price changes, never placing a leg at a price that would meet its other quote (it waits until that quote is gone); before the first trade it quotes nothing |
 | `trend_follower` | Buys at market after `n` rising last prices in a row, sells after `n` falling |
 | `taker` | Sends a market order every `period`, on the side its random stream says |
 | `crosser` | Rests a bid, then sends a sell at its price: self-trade prevention cancels it |

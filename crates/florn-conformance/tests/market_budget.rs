@@ -7,7 +7,7 @@ mod market_kit;
 
 use florn_conformance::scenario::Scenario;
 use florn_conformance::{host, shipped};
-use florn_domain_market::wire::{FromVenue, Rejection, Request};
+use florn_domain_market::wire::{Cancellation, FromVenue, Rejection, Request};
 use florn_host::EndReason;
 use florn_host::record::{self, Contents};
 use market_kit::*;
@@ -72,6 +72,60 @@ fn the_shipped_agents_keep_within_every_limit_in_the_lab() {
             "session {session} traded"
         );
     }
+}
+
+// No example agent is told `self-trade` (RFC 015 rule 14, as amended with PR-70c): the maker does
+// not place a leg at a price that would meet its other quote. Whatever the seed, in the lab and
+// the three scenarios that run the maker beside traffic: seeds 1 to 8, every session. (The
+// `crosser` is the one agent meant to be told it, and none of these scenarios has it.) Measured at
+// PR-70c: before the maker waited, 0 to 4 a seed in the lab and 11 to 24 in `flood`.
+
+fn told_self_trade_at_seeds_1_to_8(name: &str) {
+    let mut told = Vec::new();
+    for seed in 1..=8 {
+        let mut scenario = shipped_scenario(name);
+        scenario.seed = seed;
+        let run = host::run(&scenario);
+        for session in 0..8 {
+            for (tick, m) in venue_sent(&run, session) {
+                if let FromVenue::Cancelled {
+                    reason: Cancellation::SelfTrade,
+                    client_id,
+                    ..
+                } = m
+                {
+                    told.push(format!(
+                        "seed {seed}: session {session}, order {client_id}, at {tick}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        told.is_empty(),
+        "{name} told self-trade:\n{}",
+        told.join("\n")
+    );
+}
+
+#[test]
+fn no_example_agent_is_told_self_trade_in_the_lab() {
+    told_self_trade_at_seeds_1_to_8("market-lab");
+}
+
+#[test]
+fn no_example_agent_is_told_self_trade_in_market_maker() {
+    told_self_trade_at_seeds_1_to_8("market-maker");
+}
+
+#[test]
+fn no_example_agent_is_told_self_trade_in_market_shock() {
+    told_self_trade_at_seeds_1_to_8("market-shock");
+}
+
+#[test]
+fn no_example_agent_is_told_self_trade_in_flood() {
+    told_self_trade_at_seeds_1_to_8("flood");
 }
 
 /// The run record's budget (RFC 016 rule 17): at most 200,000 trace records and 32 MiB of run

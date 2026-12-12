@@ -4,7 +4,9 @@
 //! trade it quotes nothing. It sends only what the library's check allows, so a position limit
 //! or a halt leaves a quote unplaced rather than refused. A quote is moved by a cancel and, once
 //! the venue says the order is gone, a new order: an order on its way cannot be cancelled yet, so
-//! it waits until it rests.
+//! it waits until it rests. A leg is never placed at a price that would meet the other quote while
+//! that quote is on its way, rests or is being cancelled: it waits until that quote is gone, so
+//! the venue never has to cancel one of its orders `self-trade` (RFC 015 rule 14).
 // The example guests are WebAssembly modules; on another target the file is empty.
 #![cfg(target_arch = "wasm32")]
 #![cfg_attr(target_arch = "wasm32", no_std)]
@@ -36,22 +38,38 @@ enum Leg {
     Placing(u64, i64),
     /// The order rests, at this price.
     Resting(u64, i64),
-    /// A cancel is on its way.
-    Cancelling(u64),
+    /// A cancel is on its way, for the order at this price.
+    Cancelling(u64, i64),
 }
 
 impl Leg {
     fn id(self) -> Option<u64> {
         match self {
             Leg::Idle => None,
-            Leg::Placing(id, _) | Leg::Resting(id, _) | Leg::Cancelling(id) => Some(id),
+            Leg::Placing(id, _) | Leg::Resting(id, _) | Leg::Cancelling(id, _) => Some(id),
         }
     }
 
+    /// The price the leg quotes, as reported: none once a cancel is on its way.
     fn price(self) -> i64 {
         match self {
             Leg::Placing(_, p) | Leg::Resting(_, p) => p,
             _ => 0,
+        }
+    }
+
+    /// Whether an order of this side at this price would meet the order the leg holds: it holds
+    /// one from the moment it is sent until the venue says it is gone, a cancel on its way
+    /// included (the cancel is sent after, and may be taken after, a new order).
+    fn would_be_met_by(self, side: Side, price: i64) -> bool {
+        match self {
+            Leg::Idle => false,
+            Leg::Placing(_, held) | Leg::Resting(_, held) | Leg::Cancelling(_, held) => {
+                match side {
+                    Side::Buy => price >= held,
+                    Side::Sell => price <= held,
+                }
+            }
         }
     }
 }
@@ -74,12 +92,14 @@ impl Maker {
         let bid = last - self.spread / 2;
         let size = self.size;
         for (side, target) in [(Side::Buy, bid), (Side::Sell, bid + self.spread)] {
-            let leg = if side == Side::Buy {
-                &mut self.bid
+            let (leg, other) = if side == Side::Buy {
+                (&mut self.bid, self.ask)
             } else {
-                &mut self.ask
+                (&mut self.ask, self.bid)
             };
             match *leg {
+                // A leg that would meet the other quote waits until that quote is gone.
+                Leg::Idle if other.would_be_met_by(side, target) => {}
                 Leg::Idle => {
                     if let Ok(id) = session.send_order(side, OrderKind::Limit(target), size) {
                         *leg = Leg::Placing(id, target);
@@ -87,7 +107,7 @@ impl Maker {
                 }
                 // The cancel is sent only when the quote is off target and the check allows it.
                 Leg::Resting(id, price) if price != target && session.send_cancel(id).is_ok() => {
-                    *leg = Leg::Cancelling(id);
+                    *leg = Leg::Cancelling(id, price);
                 }
                 _ => {}
             }

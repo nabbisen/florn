@@ -195,6 +195,174 @@ fn a_halt_leaves_the_makers_quote_unplaced_until_it_opens() {
     );
 }
 
+/// The maker never meets its own quote (RFC 015 rule 14, as amended with PR-70c). The last price
+/// jumps by more than the spread while the maker's bid is gone and its ask is not: the new bid
+/// would meet the ask, and a leg waits until the other quote is gone. The market: `book` rests a
+/// bid 9990 (5 lots), an ask 10010 (1 lot) and an ask 10050 (5 lots) at 10; spread 10, size 2.
+///
+/// `taker` buys one lot at 20 and trades at 10010 (at 23): the maker, told at 27, quotes a bid
+/// 10005 (id 1) and an ask 10015 (id 2); they rest at 30 and it is told at 33. `mover` sells two
+/// lots at the market at 40: they arrive at 43 and fill the bid (10005, the best), the maker is
+/// told at 46 that it is gone and, having seen no new price, sends the bid again at the price it
+/// knows, 10005 (id 3). The price (10005) reaches it at 47: the quotes should be 10000 and
+/// 10010, the bid on its way cannot be cancelled yet, the ask 10015 is cancelled (arriving at 50).
+/// `lifter` buys 5 lots at the market, sent at 48: it arrives at 51, the ask 10015 gone, and
+/// trades at 10050, a jump of 45, in the data that reaches the maker at 55.
+/// At 52 the maker is told its bid rests, and cancels it (10005 is not 10000); at 53 it is told
+/// the ask is gone and sends the ask at the price it knows, 10010 (id 4: no bid of its own is
+/// at or above it, the bid 10005 being below). At 55 the last price is 10050: the quotes should be
+/// 10045 and 10055. At 58 the bid is gone and the leg is free: a bid at 10045 would meet the ask
+/// 10010 on its way to the book (it rests at 56, the maker is told at 59), and **it waits**. At 59
+/// the ask rests, and is cancelled (it arrives at 62); at 65 it is gone, and both legs are placed,
+/// the bid first: 10045 (id 5), 10055 (id 6). Nothing is cancelled `self-trade`; three trades.
+#[test]
+fn the_maker_does_not_place_a_bid_that_meets_its_own_ask() {
+    let mut m = market(vec![
+        agent("book", 3, "10:B,9990,5;10:S,10010,1;10:S,10050,5"),
+        shipped("market_maker", "maker", 3, "spread = 10\nsize = 2\n"),
+        agent("taker", 3, "20:B,m,1"),
+        agent("mover", 3, "40:S,m,2"),
+        agent("lifter", 3, "48:B,m,5"),
+    ]);
+    m.end = 90;
+    let run = m.run();
+    assert_eq!(
+        sent(&run, 3),
+        [
+            (27, limit(1, Side::Buy, 10005, 2)),
+            (27, limit(2, Side::Sell, 10015, 2)),
+            (46, limit(3, Side::Buy, 10005, 2)),
+            (47, cancel_of(2)),
+            (52, cancel_of(3)),
+            (53, limit(4, Side::Sell, 10010, 2)),
+            (59, cancel_of(4)),
+            (65, limit(5, Side::Buy, 10045, 2)),
+            (65, limit(6, Side::Sell, 10055, 2)),
+        ]
+    );
+    assert_no_self_trade(&run);
+    assert_eq!(trades(&run).len(), 3);
+}
+
+/// The same, with every price reflected about 10010 and every side swapped: the last price falls
+/// by more than the spread while the maker's ask is gone and its bid is not, and an ask that
+/// would meet the bid waits. `book` rests an ask 10030 (5 lots), a bid 10010 (1 lot) and a bid
+/// 9970 (5 lots); `taker` sells one lot at 20, `mover` buys two at 40 (they fill the ask 10015),
+/// `lifter` sells 5 lots at 48 and trades at 9970. The ticks are those of the case above; at 58
+/// the ask is gone and an ask at 9975 would meet the bid 10010, so it waits until 65.
+#[test]
+fn the_maker_does_not_place_an_ask_that_meets_its_own_bid() {
+    let mut m = market(vec![
+        agent("book", 3, "10:S,10030,5;10:B,10010,1;10:B,9970,5"),
+        shipped("market_maker", "maker", 3, "spread = 10\nsize = 2\n"),
+        agent("taker", 3, "20:S,m,1"),
+        agent("mover", 3, "40:B,m,2"),
+        agent("lifter", 3, "48:S,m,5"),
+    ]);
+    m.end = 90;
+    let run = m.run();
+    assert_eq!(
+        sent(&run, 3),
+        [
+            (27, limit(1, Side::Buy, 10005, 2)),
+            (27, limit(2, Side::Sell, 10015, 2)),
+            (46, limit(3, Side::Sell, 10015, 2)),
+            (47, cancel_of(1)),
+            (52, cancel_of(3)),
+            (53, limit(4, Side::Buy, 10010, 2)),
+            (59, cancel_of(4)),
+            (65, limit(5, Side::Buy, 9965, 2)),
+            (65, limit(6, Side::Sell, 9975, 2)),
+        ]
+    );
+    assert_no_self_trade(&run);
+    assert_eq!(trades(&run).len(), 3);
+}
+
+/// An equal price meets (a bid at the price of an ask trades with it). The case of the bid above,
+/// with `book`'s far ask at 10015 and not 10050: `lifter` trades at 10015, a jump of exactly the
+/// spread (10) from 10005, and the bid the maker would place at 58 is 10010, the price of its ask
+/// on its way (10010, sent at 53). It waits as before, and at 65 places the bid 10010 and the ask
+/// 10020. (`book`'s ask 10015 is ahead of the maker's own, which is cancelled at 50 before the
+/// lifter arrives at 51.)
+#[test]
+fn a_bid_at_the_price_of_its_own_ask_waits_too() {
+    let mut m = market(vec![
+        agent("book", 3, "10:B,9990,5;10:S,10010,1;10:S,10015,5"),
+        shipped("market_maker", "maker", 3, "spread = 10\nsize = 2\n"),
+        agent("taker", 3, "20:B,m,1"),
+        agent("mover", 3, "40:S,m,2"),
+        agent("lifter", 3, "48:B,m,5"),
+    ]);
+    m.end = 90;
+    let run = m.run();
+    assert_eq!(
+        sent(&run, 3),
+        [
+            (27, limit(1, Side::Buy, 10005, 2)),
+            (27, limit(2, Side::Sell, 10015, 2)),
+            (46, limit(3, Side::Buy, 10005, 2)),
+            (47, cancel_of(2)),
+            (52, cancel_of(3)),
+            (53, limit(4, Side::Sell, 10010, 2)),
+            (59, cancel_of(4)),
+            (65, limit(5, Side::Buy, 10010, 2)),
+            (65, limit(6, Side::Sell, 10020, 2)),
+        ]
+    );
+    assert_no_self_trade(&run);
+    assert_eq!(trades(&run).len(), 3);
+}
+
+/// The same, reflected about 10010: an ask at the price of its own bid waits. `book` rests a bid
+/// 10005 (5 lots) where it rested 9970; the last price falls to 10005 and the ask at 58 would be
+/// 10010, the price of the bid on its way.
+#[test]
+fn an_ask_at_the_price_of_its_own_bid_waits_too() {
+    let mut m = market(vec![
+        agent("book", 3, "10:S,10030,5;10:B,10010,1;10:B,10005,5"),
+        shipped("market_maker", "maker", 3, "spread = 10\nsize = 2\n"),
+        agent("taker", 3, "20:S,m,1"),
+        agent("mover", 3, "40:B,m,2"),
+        agent("lifter", 3, "48:S,m,5"),
+    ]);
+    m.end = 90;
+    let run = m.run();
+    assert_eq!(
+        sent(&run, 3),
+        [
+            (27, limit(1, Side::Buy, 10005, 2)),
+            (27, limit(2, Side::Sell, 10015, 2)),
+            (46, limit(3, Side::Sell, 10015, 2)),
+            (47, cancel_of(1)),
+            (52, cancel_of(3)),
+            (53, limit(4, Side::Buy, 10010, 2)),
+            (59, cancel_of(4)),
+            (65, limit(5, Side::Buy, 10000, 2)),
+            (65, limit(6, Side::Sell, 10010, 2)),
+        ]
+    );
+    assert_no_self_trade(&run);
+    assert_eq!(trades(&run).len(), 3);
+}
+
+/// The maker (session 1) is never told `self-trade`.
+fn assert_no_self_trade(run: &host::Host) {
+    let told: Vec<_> = venue_sent(run, 1)
+        .into_iter()
+        .filter(|(_, m)| {
+            matches!(
+                m,
+                FromVenue::Cancelled {
+                    reason: Cancellation::SelfTrade,
+                    ..
+                }
+            )
+        })
+        .collect();
+    assert_eq!(told, [], "the maker was told self-trade");
+}
+
 /// Two rises in a row make the follower buy at market: the last trades are 10001, 10002 and
 /// 10003, at 23, 33 and 43, and each is in the data at the follower 4 ticks after. At 47 the
 /// second rise is seen and the follower buys one lot (id 1). It trades at 10004; the next last
