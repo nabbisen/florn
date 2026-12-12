@@ -395,6 +395,12 @@ async function runScenario(m) {
     const n = host.exports.florn_checkpoint();
     if (n > 0) {
       checkpoint = { bytes: n, base64: base64Of(outBytes()) };
+    } else if (n === -2) {
+      // A run that has stopped refuses one (RFC 009 rule 2): the code and what it says.
+      const replies = out() || [];
+      collect(replies);
+      const refused = replies.find((x) => x.code === "checkpoint.run-stopped");
+      checkpoint = { error: refused.code, instant: refused.params.instant.value, reason: refused.params.reason.value };
     } else {
       checkpoint = { error: "no checkpoint" };
     }
@@ -409,8 +415,11 @@ async function runScenario(m) {
     const replies = out() || [];
     collect(replies);
     const branched = replies.find((x) => x.code === "run.branched");
-    const n = host.exports.florn_export_parent();
-    if (n > 0 && branched) {
+    const refused = replies.find((x) => x.code === "checkpoint.run-stopped");
+    const n = refused ? 0 : host.exports.florn_export_parent();
+    if (refused) {
+      branch = { error: refused.code };
+    } else if (n > 0 && branched) {
       branch = { instant: branched.params.instant.value, parent: branched.params.parent.value, parent_bytes: n, parent_base64: base64Of(outBytes()) };
     } else {
       branch = { error: n > 0 ? "no run.branched" : "no parent record" };

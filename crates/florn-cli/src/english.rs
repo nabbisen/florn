@@ -594,6 +594,10 @@ pub const TABLE: &[(&str, &str)] = &[
         "The record's {what} is {expected}; this run's is {found}.",
     ),
     (
+        "checkpoint.run-stopped",
+        "No checkpoint was taken: the run stopped at tick {instant} ({reason}), and a checkpoint of it would run on past that. Move back to an earlier instant to take one.",
+    ),
+    (
         "storage.cache",
         "{items} items are kept in this browser; export to keep them.",
     ),

@@ -452,6 +452,22 @@ for (const name of browsers) {
         }
       }
     }
+    // A run that has stopped gives no checkpoint and no branch in the page either (RFC 009 rule 2):
+    // asked for past the fault of the `stop-run` twin (at the scenario's end), none is written and
+    // the refusal names the instant and the reason.
+    if (digests.runs["agent-fault-stop"]) {
+      const rec = digests.runs["agent-fault-stop"];
+      for (const ask of ["checkpoint-at", "branch-at"]) {
+        try {
+          const r = await open(`scenario=agent-fault-stop&seed=${rec.seed}&${ask}=1000000000`);
+          const said = (ask === "checkpoint-at" ? r.checkpoint : r.branch) || {};
+          const named = ask === "branch-at" || (said.reason === "actor-fault" && Number(said.instant) === 150000000);
+          check(said.error === "checkpoint.run-stopped" && named && !said.base64 && r.chain === rec.chain && r.ended === rec.ended, `${name}: ${ask === "checkpoint-at" ? "a checkpoint" : "a branch"} of agent-fault-stop past its stop is refused with checkpoint.run-stopped`, { said, chain: r.chain, ended: r.ended });
+        } catch (err) {
+          check(false, `${name}: ${ask} past the stop of agent-fault-stop`, { error: String(err).split("\n")[0] });
+        }
+      }
+    }
     // The run records of the two Hosts for each market scenario, field by field (PR-70): the
     // native runner's and the page's (`record=1`, which keeps the trace), differing only where a
     // record names its Host or its run. The native run's chain is the native column of the

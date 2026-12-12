@@ -2,6 +2,7 @@
 //! and applied.
 
 use super::*;
+use crate::run::run_stopped;
 
 impl<E: Engine> Controller<E> {
     /// One command, and for an `intervene` that carries a reference the answer that says which
@@ -238,6 +239,11 @@ impl<E: Engine> Controller<E> {
                 let Some(run) = &mut self.run else {
                     return self.notify(out, self.not_now(name));
                 };
+                // A run that has stopped gives none (RFC 009 rule 2).
+                if let Some((instant, reason)) = run.stopped() {
+                    self.drain_log(out);
+                    return self.notify(out, run_stopped(instant, reason));
+                }
                 // Taken now at a boundary, else at the next one the run reaches (RFC 009 rule 2).
                 run.request_checkpoint();
                 self.drain_log(out);
@@ -327,6 +333,10 @@ impl<E: Engine> Controller<E> {
                         self.target = None;
                         self.after_advance(out, true);
                         out.push(Message::Answer(Answer::Done));
+                    }
+                    Err(HostError::RunStopped { instant, reason }) => {
+                        self.drain_log(out);
+                        self.notify(out, run_stopped(instant, reason));
                     }
                     // Within an instant (RFC 001 rule 51): at the next boundary.
                     Err(HostError::MidInstant) => {

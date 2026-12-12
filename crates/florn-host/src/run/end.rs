@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use florn_admission::{ADMISSION_VERSION, Admission};
-use florn_control::{Ends, Notification, Scope, Severity, Value};
+use florn_control::{Code, Ends, Notification, Scope, Severity, Value};
 use florn_engine::Engine;
 use florn_kernel::trace::Comparison;
 use florn_kernel::{Advance, Identity, Instant};
@@ -189,6 +189,16 @@ impl<E: Engine> Run<E> {
             .with("reason", Value::Enum(reason.as_str().into()))
             .at(at(self.kernel.now()));
         self.notify(n);
+        // A checkpoint asked for within an instant waits for the next boundary (RFC 009 rule 2);
+        // a run that stops before it reaches one refuses it now. A re-execution leaves it be.
+        if !self.detail
+            && self.checkpoint_requested
+            && let Some((instant, reason)) = self.stopped()
+        {
+            self.checkpoint_requested = false;
+            let n = run_stopped(instant, reason).at(at(self.kernel.now()));
+            self.notify(n);
+        }
         if let Some(replayed) = self.replayed() {
             for n in replayed.notifications() {
                 self.notify(n);
@@ -350,4 +360,12 @@ fn limit_exceeded(what: &str, limit: u64, origins: &[Identity], instant: Instant
         ),
     )
     .at(at(instant))
+}
+
+/// `checkpoint.run-stopped` (RFC 009 rule 2): the instant the run stopped at, and why.
+pub(crate) fn run_stopped(instant: u64, reason: EndReason) -> Notification {
+    Code::CheckpointRunStopped.notification(
+        Scope::run(),
+        vec![Value::Tick(instant), Value::Enum(reason.as_str().into())],
+    )
 }

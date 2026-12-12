@@ -527,7 +527,8 @@ pub extern "C" fn florn_export_record() -> i32 {
 }
 
 /// A checkpoint of the run at this boundary (RFC 009 rule 2) and its file (rule 6): the bytes,
-/// or -1 when none was taken or kept. The kit's page proves a checkpoint crosses the Hosts.
+/// or -1 when none was taken or kept, or -2 when the run has stopped and refuses one, with the
+/// replies as JSON. The kit's page proves a checkpoint crosses the Hosts.
 #[unsafe(no_mangle)]
 pub extern "C" fn florn_checkpoint() -> i32 {
     CONTROLLER.with(|slot| {
@@ -535,7 +536,14 @@ pub extern "C" fn florn_checkpoint() -> i32 {
         let Some(c) = slot.as_mut() else {
             return -1;
         };
-        c.handle(Envelope::new(Message::Command(Command::Checkpoint)));
+        let replies = c.handle(Envelope::new(Message::Command(Command::Checkpoint)));
+        if replies
+            .iter()
+            .any(|m| matches!(m, Message::Notification(n) if n.code == "checkpoint.run-stopped"))
+        {
+            set_out(replies_json(&replies).into_bytes());
+            return -2;
+        }
         let index = c
             .handle(Envelope::new(Message::Query(Query::Checkpoints)))
             .into_iter()

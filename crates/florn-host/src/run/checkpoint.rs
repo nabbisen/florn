@@ -188,8 +188,12 @@ impl<E: Engine> Run<E> {
     }
 
     /// Ask for a checkpoint (RFC 009 rule 2): taken now when the kernel stands at a boundary,
-    /// else at the next one the run reaches. Returns whether it was taken now.
+    /// else at the next one the run reaches. Returns whether it was taken now. A run that has
+    /// stopped takes none and keeps no request ([`stopped`](Self::stopped) says why).
     pub fn request_checkpoint(&mut self) -> bool {
+        if self.stopped().is_some() {
+            return false;
+        }
         self.checkpoint_requested = true;
         self.checkpoint_if_due()
     }
@@ -316,7 +320,7 @@ impl<E: Engine> Run<E> {
     /// it runs `init` again and the run begins as a fresh one, records and all; what moving back
     /// to the beginning restores. Never dropped by the budget; not said in the log.
     pub(super) fn keep_start(&mut self) {
-        if let Ok(c) = self.checkpoint() {
+        if let Ok(c) = self.state_now() {
             let bytes = size_of_checkpoint(&c);
             self.kept.insert(
                 0,
@@ -396,7 +400,9 @@ impl<E: Engine> Run<E> {
         let Some(index) = self.kept.iter().rposition(|k| k.records <= from) else {
             return Vec::new();
         };
-        let Ok(present) = self.checkpoint() else {
+        // The present, to come back to: not a checkpoint of the run for anyone, so a run that has
+        // stopped has one too.
+        let Ok(present) = self.state_now() else {
             return Vec::new();
         };
         let own_records = self.kernel.trace.kept_records().map(|r| r.to_vec());
@@ -809,8 +815,31 @@ impl<E: Engine> Run<E> {
         Ok(())
     }
 
-    /// A checkpoint at the boundary (RFC 001 rule 51): the kernel and every actor.
+    /// The instant and the reason of a run that has stopped (RFC 009 rule 2): one that an actor's
+    /// fault under `stop-run` ended (RFC 001 rule 26), a Host defect, or a domain's solver giving
+    /// up. A checkpoint of it would run on past that. A run at its end has not stopped, nor has
+    /// one the person ended: each stands as a run at a boundary does.
+    pub fn stopped(&self) -> Option<(u64, EndReason)> {
+        match self.ended {
+            Some(
+                reason @ (EndReason::ActorFault | EndReason::HostFault | EndReason::NonConvergence),
+            ) => Some((self.kernel.now().tick, reason)),
+            None | Some(EndReason::EndReached | EndReason::User) => None,
+        }
+    }
+
+    /// A checkpoint at the boundary (RFC 001 rule 51): the kernel and every actor. Refused for a
+    /// run that has stopped (RFC 009 rule 2).
     pub fn checkpoint(&mut self) -> Result<Checkpoint, HostError> {
+        if let Some((instant, reason)) = self.stopped() {
+            return Err(HostError::RunStopped { instant, reason });
+        }
+        self.state_now()
+    }
+
+    /// The kernel and every actor as they are: what a checkpoint holds, and what a re-execution
+    /// comes back to.
+    fn state_now(&mut self) -> Result<Checkpoint, HostError> {
         // No state is taken from a run whose present was not restored: no checkpoint, so no
         // branch and no further window either.
         if self.present_lost() {
@@ -942,6 +971,10 @@ impl<E: Engine> Run<E> {
     /// kept whatever the budget, and the parent's earlier ones leave with the parent; the point
     /// `T` is stored in the branch's own chain, so that its replay compares there too.
     pub fn branch(&mut self, platform: &mut dyn Platform) -> Result<Contents, HostError> {
+        // A branch starts from a checkpoint here (rule 11), so a stopped run has none.
+        if let Some((instant, reason)) = self.stopped() {
+            return Err(HostError::RunStopped { instant, reason });
+        }
         if self.detail || !self.kernel.at_boundary() {
             return Err(HostError::MidInstant);
         }

@@ -130,6 +130,7 @@ pub enum Code {
     ReplayRecordDiffers,
     ReplayNeedsPayloads,
     CheckpointMismatch,
+    CheckpointRunStopped,
     CheckpointTaken,
     CheckpointBudget,
     RunRewound,
@@ -1057,6 +1058,17 @@ pub const CATALOGUE: &[Entry] = &[
         ],
         severity: Severity::Error,
         scope: ScopeKind::File,
+        ends: Ends::Command,
+    },
+    Entry {
+        code: Code::CheckpointRunStopped,
+        name: "checkpoint.run-stopped",
+        params: &[
+            ("instant", ParamType::Tick),
+            ("reason", ParamType::Enum("end-reason")),
+        ],
+        severity: Severity::Error,
+        scope: ScopeKind::Run,
         ends: Ends::Command,
     },
     Entry {

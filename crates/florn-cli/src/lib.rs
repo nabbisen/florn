@@ -22,7 +22,9 @@ pub mod english;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use florn_control::{Answer, Command, Envelope, ExportKind, Message, Query, SeedChoice, Unit};
+use florn_control::{
+    Answer, Command, Envelope, ExportKind, Message, Query, SeedChoice, Unit, Value,
+};
 use florn_domain_circuit::{CircuitDomain, Limits as CircuitLimits};
 use florn_domain_market::MarketDomain;
 use florn_domain_network::NetworkDomain;
@@ -331,18 +333,28 @@ fn cmd_run(args: &Args) -> Result<ExitCode, String> {
     if error {
         return Err("the run was not started".into());
     }
+    // The checkpoint's file is written only once the run has done what was asked: a command that
+    // fails leaves no file.
+    let mut checkpoint = None;
     if let (Some(tick), Some(out)) = (args.checkpoint_at, &args.checkpoint_out) {
         // To the boundary before the tick, a checkpoint there, its file (RFC 009 rule 6).
-        let (_, error) = send(
+        let (_, short) = send(
             &mut c,
             Message::Command(Command::Advance {
                 unit: Unit::ToTick(tick),
             }),
         );
-        if error {
+        let replies = c.handle(Envelope::new(Message::Command(Command::Checkpoint)));
+        let stopped = stopped_before(&replies);
+        let (_, error) = report(replies);
+        if let Some((instant, reason)) = stopped {
+            return Err(format!(
+                "the run stopped at {instant} ({reason}) before the checkpoint's tick"
+            ));
+        }
+        if short {
             return Err("the run did not reach the checkpoint's tick".into());
         }
-        let (_, error) = send(&mut c, Message::Command(Command::Checkpoint));
         if error {
             return Err("the checkpoint was not taken".into());
         }
@@ -359,15 +371,39 @@ fn cmd_run(args: &Args) -> Result<ExitCode, String> {
         );
         match answer {
             Some(Answer::Exported { bytes, .. }) if !error => {
-                std::fs::write(out, bytes)
-                    .map_err(|e| format!("cannot write {}: {e}", out.display()))?;
-                println!("checkpoint = {}", out.display());
+                checkpoint = Some((out.clone(), bytes));
             }
             _ => return Err("the checkpoint was not written".into()),
         }
     }
     run_to_end(&mut c)?;
-    finish(&mut c, args, &scenario)
+    if let Some((out, bytes)) = &checkpoint {
+        std::fs::write(out, bytes).map_err(|e| format!("cannot write {}: {e}", out.display()))?;
+        println!("checkpoint = {}", out.display());
+    }
+    let finished = finish(&mut c, args, &scenario);
+    if finished.is_err()
+        && let Some((out, _)) = &checkpoint
+    {
+        // The file this command wrote goes with its failure.
+        let _ = std::fs::remove_file(out);
+    }
+    finished
+}
+
+/// The instant and the reason of a `checkpoint.run-stopped` among the replies.
+fn stopped_before(replies: &[Message]) -> Option<(u64, String)> {
+    replies.iter().find_map(|m| match m {
+        Message::Notification(n) if n.code == "checkpoint.run-stopped" => {
+            match n.params.as_slice() {
+                [(_, Value::Tick(instant)), (_, Value::Enum(reason))] => {
+                    Some((*instant, reason.clone()))
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    })
 }
 
 /// A run from a checkpoint file (RFC 009 rule 6; `resume`): the scenario and its modules as for

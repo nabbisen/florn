@@ -14,6 +14,7 @@ mod checkpoint;
 mod compound;
 mod condition;
 mod end;
+pub(crate) use end::run_stopped;
 mod replayed;
 mod start;
 
@@ -261,6 +262,12 @@ pub enum HostError {
     /// The run stands within an instant, where no checkpoint and no branch is possible (RFC 001
     /// rule 51).
     MidInstant,
+    /// The run has stopped, so no checkpoint of it is taken and no branch starts from it
+    /// (`checkpoint.run-stopped`; RFC 009 rule 2).
+    RunStopped {
+        instant: u64,
+        reason: EndReason,
+    },
     /// A checkpoint does not match this run's inputs: `checkpoint.mismatch` with the field.
     CheckpointMismatch {
         what: &'static str,
@@ -297,6 +304,9 @@ impl std::fmt::Display for HostError {
             }
             HostError::Ended => write!(f, "the run has ended"),
             HostError::MidInstant => write!(f, "the run is within an instant"),
+            HostError::RunStopped { instant, reason } => {
+                write!(f, "the run stopped at {instant} ({})", reason.as_str())
+            }
             HostError::CheckpointMismatch {
                 what,
                 expected,

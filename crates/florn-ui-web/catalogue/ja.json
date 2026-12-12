@@ -145,6 +145,7 @@
  "code.replay.record-differs": "再実行はレコード{record}で記録と異なります:{what}。",
  "code.replay.needs-payloads": "許容差による比較はできません。{side}のトレースまたはペイロードのバイトがありません。",
  "code.checkpoint.mismatch": "記録の{what}は{expected}ですが、この実行では{found}です。",
+ "code.checkpoint.run-stopped": "チェックポイントは取られていません。実行は時刻 {instant} で停止しており（{reason}）、そのチェックポイントから再開すると停止を越えて進んでしまいます。以前の時点に戻ってから取ってください。",
  "code.checkpoint.taken": "ティック{instant}でチェックポイントを取りました（{bytes}）。{kept}個を保持しています。",
  "code.checkpoint.budget": "チェックポイントのメモリ予算により古いチェックポイント{dropped}個を破棄しました。{kept}個を保持しています（{bytes}）。",
  "code.run.rewound": "実行はティック{to}へ戻りました。それ以降の介入{undone}個は取り消されました。",

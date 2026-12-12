@@ -77,3 +77,63 @@ fn a_market_scenario_loads_and_runs_to_its_end() {
     assert_eq!(state.ended.as_deref(), Some("end-reached"));
     assert!(state.records > 0, "{} records", state.records);
 }
+
+/// RFC 009 rule 2 (PR-70b): a checkpoint asked for past the tick a run stops at is refused, the
+/// command fails and leaves no file; one before the stop is written, and resuming it ends as the
+/// run did.
+#[test]
+fn a_checkpoint_past_a_runs_stop_is_refused_and_leaves_no_file() {
+    let scenarios = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenarios");
+    let dir = std::env::temp_dir().join(format!("florn-cli-stopped-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a directory");
+    let text = |p: &std::path::Path| p.to_string_lossy().into_owned();
+    let scenario = text(&scenarios.join("agent-fault-stop.toml"));
+    let modules = text(&scenarios.join("modules"));
+    let (checkpoint, record) = (dir.join("c.florn-checkpoint"), dir.join("r.florn-run"));
+    let args = |at: u64| {
+        parse_args(&[
+            "run".into(),
+            scenario.clone(),
+            "--modules".into(),
+            modules.clone(),
+            "--seed".into(),
+            "1".into(),
+            "--out".into(),
+            text(&record),
+            "--checkpoint-at".into(),
+            at.to_string(),
+            "--checkpoint-out".into(),
+            text(&checkpoint),
+        ])
+        .expect("arguments")
+    };
+
+    // The scenario's end, which the run never reaches: it stops first.
+    let said = cmd_run(&args(1_000_000_000)).expect_err("the command fails");
+    assert!(
+        said.starts_with("the run stopped at ")
+            && said.ends_with(" (actor-fault) before the checkpoint's tick"),
+        "{said}"
+    );
+    assert!(!checkpoint.exists(), "no checkpoint file");
+    assert!(!record.exists(), "no run record");
+
+    // Before the stop: the file is written, the run goes on and stops (exit code 3).
+    let code = cmd_run(&args(50_000_000)).expect("the run ran");
+    assert_eq!(format!("{code:?}"), format!("{:?}", ExitCode::from(3)));
+    assert!(checkpoint.exists() && record.exists());
+    let resumed = dir.join("resumed.florn-run");
+    let args = parse_args(&[
+        "resume".into(),
+        text(&checkpoint),
+        scenario.clone(),
+        "--modules".into(),
+        modules.clone(),
+        "--out".into(),
+        text(&resumed),
+    ])
+    .expect("arguments");
+    let code = cmd_resume(&args).expect("the resumed run ran");
+    assert_eq!(format!("{code:?}"), format!("{:?}", ExitCode::from(3)));
+    std::fs::remove_dir_all(&dir).expect("the directory goes");
+}

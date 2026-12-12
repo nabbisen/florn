@@ -145,6 +145,7 @@
  "code.replay.record-differs": "The replay differs from the record at record {record}: {what}.",
  "code.replay.needs-payloads": "The replay cannot be compared within a tolerance: the trace or the payload bytes of {side} are missing.",
  "code.checkpoint.mismatch": "The record's {what} is {expected}; this run's is {found}.",
+ "code.checkpoint.run-stopped": "No checkpoint was taken: the run stopped at tick {instant} ({reason}), and a checkpoint of it would run on past that. Move back to an earlier instant to take one.",
  "code.checkpoint.taken": "A checkpoint was taken at tick {instant} ({bytes}); {kept} are kept.",
  "code.checkpoint.budget": "The checkpoints' memory budget dropped {dropped} older checkpoints; {kept} are kept ({bytes}).",
  "code.run.rewound": "The run went back to tick {to}; {undone} interventions after it were undone.",
