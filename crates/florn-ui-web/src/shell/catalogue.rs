@@ -76,13 +76,35 @@ fn lookup(lang: Lang, key: &str) -> Option<String> {
 
 /// A label of the interface with values filled in (`label.<key>` in the catalogue files): the
 /// labels that carry a number or a name, which the compile-time catalogue cannot fill into a
-/// plain string.
+/// plain string. **A label with a count has a sentence for each plural form** (RFC 007 rules 15
+/// and 16): when the file has `label.<key>.one` and `label.<key>.other`, a value named `count` or
+/// `n` that is exactly 1 takes the first and any other the second, so that English writes "1 lot"
+/// and "1 intervention" and never "1 lots". Both languages hold both forms (Japanese says the same
+/// in each), and `tests/catalogue.rs` holds the two files to one set of keys.
 pub fn label(lang: Lang, key: &str, values: &[(&str, String)]) -> String {
-    let mut out = lookup(lang, &format!("label.{key}")).unwrap_or_else(|| key.to_string());
+    let count = values
+        .iter()
+        .find(|(k, _)| *k == "count" || *k == "n")
+        .map(|(_, v)| v.as_str());
+    let form = |f: &str| lookup(lang, &format!("label.{key}.{f}"));
+    let chosen = match count {
+        Some("1") => form("one"),
+        Some(_) => form("other"),
+        None => None,
+    };
+    let mut out = chosen
+        .or_else(|| lookup(lang, &format!("label.{key}")))
+        .unwrap_or_else(|| key.to_string());
     for (k, v) in values {
         out = out.replace(&format!("{{{k}}}"), v);
     }
     out
+}
+
+/// A label of the interface the catalogue has, and none for one it has not: the names of the
+/// fields of a domain's inspection, which a scenario or a module may add to.
+pub fn known(lang: Lang, key: &str) -> Option<String> {
+    lookup(lang, &format!("label.{key}"))
 }
 
 /// A learning lab's text (`lab.<name>.<part>`), or nothing when the lab has none.

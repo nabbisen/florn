@@ -82,7 +82,7 @@ fn a_scenario_that_declares_the_market_gets_the_chart_the_ladder_and_the_table()
 }
 
 #[test]
-fn the_markets_series_are_the_four_prices_and_the_volume_of_a_bar() {
+fn the_markets_series_are_the_four_prices_the_volume_and_the_trades_of_a_bar() {
     let drawn: Vec<_> = Drawn::MARKET
         .builtins
         .iter()
@@ -97,6 +97,7 @@ fn the_markets_series_are_the_four_prices_and_the_volume_of_a_bar() {
             (venue, 2, "low", ValueKind::Signed, 8, 24),
             (venue, 2, "close", ValueKind::Signed, 9, 32),
             (venue, 2, "volume", ValueKind::Unsigned, 10, 40),
+            (venue, 2, "trades", ValueKind::Unsigned, 11, 48),
         ]
     );
     assert_eq!(
@@ -116,4 +117,35 @@ fn the_circuit_and_the_network_keep_their_workspaces_beside_the_market() {
         Workspace::of(&domains(&["core", "network"])).drawn,
         Drawn::NONE
     );
+}
+
+#[test]
+fn the_markets_two_views_switch_and_a_new_scenario_starts_on_the_chart() {
+    let mut w = Workspace::of(&domains(&["core", "market"]));
+    assert!(w.switchable());
+    assert_eq!(w.scene(), SceneKind::Market);
+    assert!(w.switch_scene());
+    assert_eq!(w.scene(), SceneKind::Topology);
+    assert!(w.switch_scene());
+    assert_eq!(w.scene(), SceneKind::Market);
+    // A workspace built for the next scenario is on the chart again.
+    assert_eq!(
+        Workspace::of(&domains(&["core", "market"])).scene(),
+        SceneKind::Market
+    );
+}
+
+#[test]
+fn the_circuit_and_the_network_offer_no_second_view() {
+    for d in [
+        &["core", "circuit"][..],
+        &["core", "circuit", "network"],
+        &["core", "network"],
+    ] {
+        let mut w = Workspace::of(&domains(d));
+        let first = w.scene();
+        assert!(!w.switchable(), "{d:?}");
+        assert!(!w.switch_scene(), "{d:?}");
+        assert_eq!(w.scene(), first);
+    }
 }

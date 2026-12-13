@@ -437,6 +437,10 @@ fn draw_now(s: &Shared) {
                     x: w as f32,
                     y: h as f32,
                 };
+                // The market's chart is drawn over the plots' window at the canvas's size.
+                if vm.workspace.scene() == florn_ui_model::workspace::SceneKind::Market {
+                    vm.plots.viewport.size = vm.topology.viewport.size;
+                }
                 // The whole of the scene stays in view at the new size.
                 s.view.borrow_mut().fit(&mut vm);
             }
@@ -559,6 +563,22 @@ pub fn shell_state() -> String {
                     row_json.join(",")
                 )
             };
+            // What the market shows, for the journeys: the bars (the last may be in progress), the
+            // ladder's levels and the trading state, the cursor, the rows of the profit table.
+            let market = vm.market().map_or("null".into(), |m| {
+                format!(
+                    "{{\"bars\":{},\"in_progress\":{},\"sells\":{},\"buys\":{},\"halted\":{},\"agents\":{},\"flows\":{},\"cursor\":{},\"last_price\":{}}}",
+                    m.bars.len(),
+                    m.bars.last().is_some_and(|b| b.in_progress),
+                    m.ladder.sells.len(),
+                    m.ladder.buys.len(),
+                    m.ladder.halted,
+                    m.profit.agents.len(),
+                    m.profit.flows.len(),
+                    vm.plots.cursor.map_or("null".into(), |c| c.to_string()),
+                    m.last_price.map_or("null".into(), |p| p.to_string()),
+                )
+            });
             let routes = vm
                 .timeline
                 .entries
@@ -592,7 +612,7 @@ pub fn shell_state() -> String {
                 .collect();
             let checkpoints: Vec<String> = vm.checkpoints.iter().map(|c| c.instant.tick.to_string()).collect();
             format!(
-                "{{\"state\":{},\"now\":{},\"instant\":{},\"handled\":{},\"records\":{},\"chain\":{},\"seed\":{},\"ended\":{},\"replay\":{},\"transport\":{},\"dropped\":{},\"nodes\":{},\"links\":{},\"links_down\":{},\"faulted\":{},\"flights\":{},\"flights_seen\":{},\"selected\":{},\"timeline\":{},\"routes\":{},\"neighbours\":{},\"interventions\":{},\"applied\":{},\"notices\":{},\"draft_problems\":{},\"draft_errors\":{},\"admitted\":{},\"frame_median_ms\":{},\"frame_p95_ms\":{},\"frames\":{},\"offline\":{},\"positions\":{{{}}},\"codes\":[{}],\"undone\":{},\"go_back\":{},\"checkpoints\":[{}],\"parent\":{},\"run_id\":{},\"files\":[{}],\"storage_bytes\":{},\"swapping\":{},\"limited_by\":{},\"residency\":{},\"scene\":{},\"schematic_digest\":{},\"step_seconds\":{},\"plots\":{},\"non_convergence\":{},\"inspected\":{}}}",
+                "{{\"state\":{},\"now\":{},\"instant\":{},\"handled\":{},\"records\":{},\"chain\":{},\"seed\":{},\"ended\":{},\"replay\":{},\"transport\":{},\"dropped\":{},\"nodes\":{},\"links\":{},\"links_down\":{},\"faulted\":{},\"flights\":{},\"flights_seen\":{},\"selected\":{},\"timeline\":{},\"routes\":{},\"neighbours\":{},\"interventions\":{},\"applied\":{},\"notices\":{},\"draft_problems\":{},\"draft_errors\":{},\"admitted\":{},\"frame_median_ms\":{},\"frame_p95_ms\":{},\"frames\":{},\"offline\":{},\"positions\":{{{}}},\"codes\":[{}],\"undone\":{},\"go_back\":{},\"checkpoints\":[{}],\"parent\":{},\"run_id\":{},\"files\":[{}],\"storage_bytes\":{},\"swapping\":{},\"limited_by\":{},\"residency\":{},\"scene\":{},\"schematic_digest\":{},\"step_seconds\":{},\"plots\":{},\"non_convergence\":{},\"inspected\":{},\"market\":{}}}",
                 js_str(vm.run.state.as_str()),
                 vm.run.now.map_or("null".into(), |a| a.tick.to_string()),
                 vm.topology.instant,
@@ -647,6 +667,7 @@ pub fn shell_state() -> String {
                     n.iterations
                 )),
                 vm.inspections.len(),
+                market,
             )
         }) {
             out = text;

@@ -20,6 +20,7 @@ pub mod inspector;
 pub mod market;
 pub mod plot;
 pub mod series;
+pub mod time;
 pub mod timeline;
 pub mod topology;
 pub mod workspace;
@@ -796,12 +797,17 @@ impl ViewModel {
     /// The identity of the circuit's world, where the scenario declares the domain (RFC 004 rule 8:
     /// the place among the declared domains).
     pub fn circuit_world(&self) -> Option<u32> {
+        self.world_of("circuit")
+    }
+
+    /// The identity of a domain's world, where the scenario declares the domain.
+    pub fn world_of(&self, domain: &str) -> Option<u32> {
         let n = self
             .scenario
             .as_ref()?
             .domains
             .iter()
-            .position(|d| d == "circuit")?;
+            .position(|d| d == domain)?;
         Some(draft::WORLD_IDENTITY_BASE + n as u32)
     }
 
@@ -811,7 +817,7 @@ impl ViewModel {
         // A market's views read the venue's inspection (RFC 017 rule 2): its book, its sessions
         // and the bar in progress.
         if let Some(venue) = self.venue() {
-            return vec![venue];
+            return self.market_inspected(venue);
         }
         let Some(world) = self.circuit_world() else {
             return Vec::new();
@@ -1009,14 +1015,22 @@ impl ViewModel {
         let Some(s) = e.sends.get(send) else {
             return Inspector::None;
         };
-        let protocol = self.module_of(e.target).and_then(|m| {
-            m.tables.iter().find_map(|(_, fields)| {
-                fields
-                    .iter()
-                    .find(|(k, _)| k == "protocol")
-                    .map(|(_, v)| v.clone())
+        let protocol = self
+            .module_of(e.target)
+            .and_then(|m| {
+                m.tables.iter().find_map(|(_, fields)| {
+                    fields
+                        .iter()
+                        .find(|(k, _)| k == "protocol")
+                        .map(|(_, v)| v.clone())
+                })
             })
-        });
+            // The venue and the flows are built-ins with no module, and an agent's `[market]` table
+            // names no protocol: a market run's messages are the market's (OBS-006).
+            .or_else(|| {
+                self.market_world()
+                    .map(|_| market::decode::PROTOCOL.to_string())
+            });
         let m = inspector::MessageInspector {
             entry,
             send: s.clone(),
@@ -1196,10 +1210,16 @@ impl ViewModel {
                 }
             }
             Answer::Decoded(fields) => {
+                let instrument = self.market_instrument();
                 if let Inspector::Message(m) = &mut self.inspector
                     && self.message_pending.is_some()
                 {
-                    m.decoded = fields.clone();
+                    m.decoded = match (&m.protocol, fields, instrument) {
+                        (Some(p), Some(f), Some(i)) if p == market::decode::PROTOCOL => {
+                            Some(market::decode::priced(f, &i))
+                        }
+                        _ => fields.clone(),
+                    };
                     m.pending = false;
                     self.message_pending = None;
                 }

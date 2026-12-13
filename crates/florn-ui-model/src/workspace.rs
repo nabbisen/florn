@@ -212,7 +212,7 @@ impl Drawn {
 
 impl Drawn {
     /// The market's (RFC 017 rule 1; RFC 015 finding C-2 (a), (b)): the venue's `bar` report, one
-    /// series for each of the open, the high, the low, the close and the volume. The fields are
+    /// series for each of the open, the high, the low, the close, the volume and the count of trades. The fields are
     /// `s64` and `u64`, counted in channel order and then field order over the venue's `trade`
     /// report (indexes 0 to 4) and its `bar` (5 to 11: the start, the four prices, the volume and
     /// the count of trades): so the open is 6 and the volume 10. Prices are whole price steps, and
@@ -271,6 +271,16 @@ impl Drawn {
                 label: Some("market.series.volume"),
                 unit: None,
             },
+            BuiltinSeries {
+                builtin: "market/venue",
+                channel: 2,
+                field: "trades",
+                kind: ValueKind::Unsigned,
+                index: 11,
+                offset: 48,
+                label: Some("market.series.trades"),
+                unit: None,
+            },
         ],
     };
 }
@@ -280,6 +290,9 @@ impl Drawn {
 pub struct Workspace {
     /// The scenes the canvas can show, the first by default.
     pub scenes: Vec<SceneKind>,
+    /// Which of the market's two views the canvas shows now: 0 is the chart, 1 the sessions'
+    /// topology (RFC 017 rule 6: "one key away"). A person's choice, forgotten with the scenario.
+    pub shown: usize,
     pub panels: Vec<PanelKind>,
     pub drawn: Drawn,
     /// The channels of a guest the timeline lists as reports (RFC 008 rule 17 for the network): a
@@ -324,6 +337,7 @@ impl Workspace {
             }
             return Self {
                 scenes,
+                shown: 0,
                 panels: vec![PanelKind::Plots],
                 drawn: Drawn::CIRCUIT,
                 // A controller's reports are its series (rule 3); the timeline lists the activations.
@@ -335,6 +349,7 @@ impl Workspace {
         if has("market") {
             return Self {
                 scenes: vec![SceneKind::Market, SceneKind::Topology],
+                shown: 0,
                 panels: vec![PanelKind::Ladder, PanelKind::Profit],
                 drawn: Drawn::MARKET,
                 // The venue's reports are bars and trades, which the chart and a table show; the
@@ -346,6 +361,7 @@ impl Workspace {
         }
         Self {
             scenes: vec![SceneKind::Topology],
+            shown: 0,
             panels: Vec::new(),
             drawn: Drawn::NONE,
             reads: NETWORK_READS,
@@ -354,9 +370,29 @@ impl Workspace {
         }
     }
 
-    /// The scene the canvas starts with.
+    /// The scene the canvas shows now.
     pub fn scene(&self) -> SceneKind {
-        self.scenes.first().copied().unwrap_or(SceneKind::Topology)
+        self.scenes
+            .get(self.shown)
+            .or(self.scenes.first())
+            .copied()
+            .unwrap_or(SceneKind::Topology)
+    }
+
+    /// The market has two views of its own, the chart and the sessions' topology, and the person
+    /// can switch between them. The circuit's second scene is not offered (it is not reachable in
+    /// the application): only the market's.
+    pub fn switchable(&self) -> bool {
+        self.scenes.len() == 2 && self.scenes[0] == SceneKind::Market
+    }
+
+    /// The other view of the market, when there is one; the canvas is fitted by the caller.
+    pub fn switch_scene(&mut self) -> bool {
+        if !self.switchable() {
+            return false;
+        }
+        self.shown = 1 - self.shown.min(1);
+        true
     }
 
     pub fn shows(&self, panel: PanelKind) -> bool {

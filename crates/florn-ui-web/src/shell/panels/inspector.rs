@@ -1,5 +1,4 @@
 //! The inspector and the fields of a form (§3.6).
-use super::plots::{number, seconds_text};
 use super::{roving, tabindex};
 use crate::shell::i18n_gen::i18n::*;
 use crate::shell::{Shared, catalogue, lang_of};
@@ -7,6 +6,7 @@ use florn_ui_model::amount::amount_text;
 use florn_ui_model::fields::{Field, Problem};
 use florn_ui_model::florn_control::message::{InspectCell, InspectValue};
 use florn_ui_model::florn_control::{ExportKind, Value};
+use florn_ui_model::time::{number, seconds_text};
 use florn_ui_model::{Inspector, Selection, ViewModel};
 use leptos::prelude::*;
 use std::cell::Cell;
@@ -351,25 +351,45 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
             "producer" => t_string!(i18n, inspect.producer).to_string(),
             "current" => t_string!(i18n, inspect.current).to_string(),
             "speed" => t_string!(i18n, inspect.speed).to_string(),
-            // A pin's or a port's name is the scenario's, as written.
-            other => other.to_string(),
+            // The market's fields and columns (RFC 017 rule 11); a pin's or a port's name is the
+            // scenario's, as written.
+            other => sv
+                .with_value(|s| s.read(|vm| vm.market_world().is_some()).unwrap_or(false))
+                .then(|| {
+                    catalogue::known(
+                        lang_of(i18n.get_locale()),
+                        &format!("inspect.market.{other}"),
+                    )
+                })
+                .flatten()
+                .unwrap_or_else(|| other.to_string()),
         }
     };
     // What the domain says of the selected element or of its world (RFC 014 rule 9): the fields as
     // the Host answered, a real with its unit, an exact amount written by decimal arithmetic and a
     // table with its columns (RFC 015 finding C-2 (d), (e)).
+    // A word of the market's inspections in the language (`venue`, `halted`, `buy`): one the
+    // catalogue has not is as it is written.
+    let word = move |market: bool, w: &str| -> String {
+        if !market {
+            return w.to_string();
+        }
+        catalogue::known(lang_of(i18n.get_locale()), &format!("inspect.word.{w}"))
+            .unwrap_or_else(|| w.to_string())
+    };
     let inspection = move || -> Vec<(String, Shown)> {
         rev.track();
         sv.with_value(|s| {
             s.read(|vm| {
                 let id = match vm.selection {
                     Selection::Actor(id) | Selection::Connection(id) => Some(id),
-                    Selection::World => vm.circuit_world(),
+                    Selection::World => vm.circuit_world().or(vm.market_world()),
                     _ => None,
                 };
                 let Some(i) = id.and_then(|id| vm.inspections.get(&id)) else {
                     return Vec::new();
                 };
+                let market = vm.market_world().is_some();
                 let real = |value: f64, unit: &str| {
                     if unit.is_empty() {
                         number(value)
@@ -388,7 +408,7 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
                     .iter()
                     .map(|f| {
                         let value = match &f.value {
-                            InspectValue::Text(t) => Shown::Text(t.clone()),
+                            InspectValue::Text(t) => Shown::Text(word(market, t)),
                             InspectValue::Real { value, unit } => Shown::Text(real(*value, unit)),
                             InspectValue::Amount(a) => Shown::Text(amount_text(a)),
                             InspectValue::Table(t) => Shown::Table {
@@ -399,7 +419,7 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
                                     .map(|row| {
                                         row.iter()
                                             .map(|cell| match cell {
-                                                InspectCell::Text(t) => t.clone(),
+                                                InspectCell::Text(t) => word(market, t),
                                                 InspectCell::Real { value, unit } => {
                                                     real(*value, unit)
                                                 }
@@ -471,6 +491,11 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
             })
             .unwrap_or_default()
         })
+    };
+    let statement = move || {
+        rev.track();
+        selection.track();
+        sv.with_value(|s| s.read(|vm| vm.states_the_model()).unwrap_or(false))
     };
     let title = move || match selection.get() {
         Selection::None => t_string!(i18n, inspector.none).to_string(),
@@ -580,6 +605,7 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
             <h2 id="inspector-title">{t!(i18n, inspector.title)}</h2>
             <p class="help">{t!(i18n, inspector.help)}</p>
             <p id="inspector-kind" class="kind">{title}</p>
+            <p id="inspector-statement" class="help" hidden=move || !statement()>{move || catalogue::label(lang(), "market.statement", &[])}</p>
             <dl id="inspector-facts">{move || facts().into_iter().map(|(k, v)| view! { <dt>{label(k)}</dt><dd data-fact=k>{v}</dd> }).collect_view()}</dl>
             {move || non_convergence().map(|(n, devices)| view! {
                 <div id="inspector-nonconvergence" class="problems">

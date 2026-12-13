@@ -151,6 +151,10 @@ pub struct Topology {
     /// The tick the Host reached (every event before it is handled), from the display stream.
     pub instant: u64,
     pub viewport: Viewport,
+    /// The actor the others are laid out around, when the scenario is a market: the venue in the
+    /// middle and each session's owner on a circle around it, its latency written on the line
+    /// (RFC 017 rule 6; rule 14 item 6). None for every other scenario, whose layout is the ring's.
+    pub center: Option<u32>,
 }
 
 impl Topology {
@@ -189,6 +193,11 @@ impl Topology {
             flights_seen: 0,
             instant: 0,
             viewport: Viewport::default(),
+            center: s
+                .actors
+                .iter()
+                .find(|a| a.builtin.as_deref() == Some(crate::market::VENUE))
+                .map(|a| a.id),
         }
     }
 

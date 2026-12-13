@@ -1,12 +1,12 @@
 //! The header and the run controls (external design §3.3).
 use super::GoBackPlan;
-use super::plots::seconds_text;
 use crate::shell::catalogue::Lang;
 use crate::shell::i18n_gen::i18n::*;
 use crate::shell::{SPEEDS, Shared, StepUnit, catalogue, lang_of};
 use florn_ui_model::ViewModel;
 use florn_ui_model::florn_control::{Residency, RunState, Unit};
 use florn_ui_model::goto;
+use florn_ui_model::time::seconds_text;
 use leptos::prelude::*;
 
 #[component]

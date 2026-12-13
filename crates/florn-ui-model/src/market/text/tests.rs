@@ -41,12 +41,12 @@ fn a_position_carries_its_sign_and_a_word_zero_included() {
     let long = position(12);
     assert_eq!(
         (long.key, values(&long)),
-        ("market.position.long", vec![("n", "+12")])
+        ("market.position.long.other", vec![("n", "+12")])
     );
     let short = position(-3);
     assert_eq!(
         (short.key, values(&short)),
-        ("market.position.short", vec![("n", "-3")])
+        ("market.position.short.other", vec![("n", "-3")])
     );
     let flat = position(0);
     assert_eq!(
@@ -84,15 +84,36 @@ fn before_the_first_trade_it_is_no_price_yet_and_not_even() {
 
 #[test]
 fn a_volume_from_two_to_the_24th_has_the_approximate_sign_before_it() {
-    assert_eq!(values(&volume((1 << 24) - 1)), [("n", "16777215")]);
-    assert_eq!(values(&volume(1 << 24)), [("n", "≈16777216")]);
-    assert_eq!(values(&volume(5_000_000_000)), [("n", "≈5000000000")]);
+    assert_eq!(values(&volume((1 << 24) - 1, false)), [("n", "16777215")]);
+    assert_eq!(values(&volume(1 << 24, true)), [("n", "≈16777216")]);
+    // A sum of volumes that were each exact is exact, whatever its size (rule 3).
+    assert_eq!(values(&volume(1 << 24, false)), [("n", "16777216")]);
+    assert_eq!(values(&volume(5_000_000_000, true)), [("n", "≈5000000000")]);
 }
 
 #[test]
 fn lots_are_a_whole_number_with_the_word() {
     let l = lots(12);
-    assert_eq!((l.key, values(&l)), ("market.lots", vec![("n", "12")]));
+    assert_eq!(
+        (l.key, values(&l)),
+        ("market.lots.other", vec![("n", "12")])
+    );
+}
+
+#[test]
+fn exactly_one_lot_has_its_own_sentence_and_so_do_zero_and_many() {
+    // English writes "1 lot" and "+1 lot (long)", never "1 lots" (RFC 007 rule 15).
+    assert_eq!(lots(1).key, "market.lots.one");
+    assert_eq!(lots(0).key, "market.lots.other");
+    assert_eq!(lots(2).key, "market.lots.other");
+    assert_eq!(position(1).key, "market.position.long.one");
+    assert_eq!(position(2).key, "market.position.long.other");
+    assert_eq!(position(-1).key, "market.position.short.one");
+    assert_eq!(position(-2).key, "market.position.short.other");
+    // Flat is "0 lots (flat)": zero takes the plural in English, and the sentence is one.
+    assert_eq!(position(0).key, "market.position.flat");
+    assert_eq!(volume(1, false).key, "market.lots.one");
+    assert_eq!(volume(1 << 24, true).key, "market.lots.other");
 }
 
 #[test]
@@ -116,16 +137,33 @@ fn a_faulted_row_has_its_word_and_its_time() {
     let f = faulted(150);
     assert_eq!(
         (f.key, values(&f)),
-        ("market.faulted", vec![("tick", "150")])
+        ("market.faulted", vec![("time", "150")])
     );
+}
+
+#[test]
+fn a_fault_is_said_as_a_time_and_not_as_a_tick() {
+    // At the lab's tick of 1 ns, a fault at one minute is 60,000,000,000 ticks.
+    let f = faulted(60_000_000_000);
+    assert_eq!(f.said(1e-9), [("time", "60 s".to_string())]);
+    assert_eq!(
+        faulted(2_500_000).said(1e-9),
+        [("time", "2.5 ms".to_string())]
+    );
+    // Every other value is as it is.
+    let l = lots(12);
+    assert_eq!(l.said(1e-9), [("n", "12".to_string())]);
 }
 
 #[test]
 fn every_key_a_phrase_can_have_is_in_the_list_the_catalogue_is_held_to() {
     let used = [
         lots(1).key,
+        lots(2).key,
         position(1).key,
+        position(2).key,
         position(-1).key,
+        position(-2).key,
         position(0).key,
         profit(&Profit::Amount(money(1))).key,
         profit(&Profit::Amount(money(-1))).key,

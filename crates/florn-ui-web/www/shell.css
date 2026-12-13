@@ -99,3 +99,18 @@ canvas#plots-canvas:focus-visible { outline: 3px solid var(--focus, #1a73e8); ou
    actors list below it stays in view. */
 .story { max-height: 11em; overflow-y: auto; }
 .story:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+
+/* The market's tables and tools (RFC 017 rules 6 and 7): the ladder and the profit and loss table
+   are tables in the document; a side, a gain or a loss, a rise or a fall is always a word or a sign
+   in its cell, never a colour. The wrappers that take the focus are made once. */
+.market-panel { margin-bottom: 12px; }
+.market-scroll { max-height: 260px; overflow: auto; border: 1px solid var(--line); background: #fff; }
+.market-table { border-collapse: collapse; width: 100%; font-size: 12px; font-family: ui-monospace, monospace; }
+.market-table caption { text-align: left; color: var(--muted); font-family: system-ui, sans-serif; padding: 2px 4px; }
+.market-table th, .market-table td { padding: 2px 6px; border-bottom: 1px solid var(--line); text-align: left; }
+.market-table td[data-cell="price"], .market-table td[data-cell="lots"], .market-table td[data-cell="position"], .market-table td[data-cell="pnl"] { text-align: right; }
+.market-table tr.spread td, .market-table tr.halted td, .market-table tr.group th { background: var(--panel); font-weight: 600; }
+.market-table tr.faulted th, .market-table tr.faulted td { border-left: 3px solid var(--error); }
+.market-tools { margin: 4px 8px; }
+.market-tools[hidden], .market-panel[hidden], .market-table[hidden], #market-hint[hidden], #market-price-form[hidden], #inspector-statement[hidden] { display: none; }
+#market-twin { margin-top: 4px; }

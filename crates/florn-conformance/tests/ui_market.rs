@@ -156,6 +156,8 @@ fn reported(entries: &[TraceEntry], venue: u32, span: u64) -> Vec<Bar> {
                 low: word(&b, 24),
                 close: word(&b, 32),
                 volume: word(&b, 40) as u64,
+                trades: Some(word(&b, 48) as u64),
+                approximate: false,
                 in_progress: false,
             }
         })
@@ -250,6 +252,8 @@ fn in_progress_from(entries: &[TraceEntry], venue: u32, span: u64) -> Option<Bar
         low: trades.iter().map(|t| t.1).min()?,
         close: last.1,
         volume: trades.iter().map(|t| t.2 as u64).sum(),
+        trades: Some(trades.len() as u64),
+        approximate: false,
         in_progress: true,
     })
 }

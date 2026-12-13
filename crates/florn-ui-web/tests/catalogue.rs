@@ -138,9 +138,14 @@ fn both_catalogues_cover_every_code_and_enumeration_exactly() {
         );
         // A label carries values, except the market's plain words (`rise`, `no price yet`), which
         // are the keys of the view model's phrases.
-        let word = k
-            .strip_prefix("label.")
-            .is_some_and(|k| florn_ui_model::market::text::KEYS.contains(&k));
+        let word = k.strip_prefix("label.").is_some_and(|k| {
+            florn_ui_model::market::text::KEYS.contains(&k)
+                // The market's headings, buttons and the inspector's words for its fields are
+                // plain words too.
+                || k.starts_with("market.")
+                || k.starts_with("inspect.market.")
+                || k.starts_with("inspect.word.")
+        });
         assert!(
             word || !placeholders(&text(&en)).is_empty(),
             "{k}: a label with values"
@@ -224,4 +229,42 @@ fn every_key_of_the_markets_phrases_is_a_label_in_both_languages() {
             );
         }
     }
+}
+
+#[test]
+fn a_label_with_a_count_has_a_sentence_for_each_plural_form_in_both_languages() {
+    // RFC 007 rules 15 and 16: "1 lots" and "1 interventions" are not written. A label that
+    // carries a `{count}` or an `{n}` exists as `.one` and `.other`, in English and in Japanese
+    // (which says the same in each), with the same placeholders in both forms.
+    let en = flat_json(include_str!("../catalogue/en.json"));
+    let ja = flat_json(include_str!("../catalogue/ja.json"));
+    let mut counted = 0;
+    for (name, c) in [("en", &en), ("ja", &ja)] {
+        for (k, v) in c.iter().filter(|(k, _)| k.starts_with("label.")) {
+            let has_count = {
+                let p = placeholders(v);
+                p.contains("count") || p.contains("n")
+            };
+            let form = k.ends_with(".one") || k.ends_with(".other");
+            assert!(
+                !form || has_count,
+                "{name}: {k} is a plural form without a count"
+            );
+            // "0 lots (flat)" is only ever said for zero, which English writes in the plural.
+            let zero_only = k == "label.market.position.flat";
+            assert!(
+                !has_count || form || zero_only,
+                "{name}: {k} carries a count and has no plural forms"
+            );
+            if let Some(base) = k.strip_suffix(".one") {
+                counted += 1;
+                let other = c
+                    .iter()
+                    .find(|(x, _)| *x == format!("{base}.other"))
+                    .unwrap_or_else(|| panic!("{name}: {k} has no .other"));
+                assert_eq!(placeholders(v), placeholders(&other.1), "{name}: {base}");
+            }
+        }
+    }
+    assert!(counted >= 8, "the counted labels are there: {counted}");
 }

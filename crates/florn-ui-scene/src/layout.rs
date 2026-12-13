@@ -22,7 +22,26 @@ impl Layout {
     pub fn of(t: &Topology) -> Self {
         let n = t.nodes.len();
         let mut nodes = Vec::with_capacity(n);
-        if n <= RING_MAX {
+        let center = t.center.and_then(|c| t.node_index(c));
+        if let Some(c) = center {
+            // A star: the centre at the origin, the others on a circle around it in the nodes'
+            // order, the first straight up, far enough apart for their names (RFC 017 rule 14).
+            let others = (n - 1).max(1) as f32;
+            let r = (SPACING * others / std::f32::consts::TAU).max(2.0 * SPACING);
+            let mut k = 0usize;
+            for i in 0..n {
+                if i == c {
+                    nodes.push(Point::default());
+                    continue;
+                }
+                let a = std::f32::consts::TAU * k as f32 / others - std::f32::consts::FRAC_PI_2;
+                nodes.push(Point {
+                    x: r * a.cos(),
+                    y: r * a.sin(),
+                });
+                k += 1;
+            }
+        } else if n <= RING_MAX {
             let r = if n <= 1 {
                 0.0
             } else {

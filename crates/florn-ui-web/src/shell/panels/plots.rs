@@ -4,6 +4,7 @@
 //! of toggles and one for the table's series buttons; colour is never the only cue (each series has
 //! its own dash pattern and its label in the legend and in the table).
 use florn_ui_model::Point;
+use florn_ui_model::time::{number, time_text};
 use florn_ui_model::workspace::PanelKind;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
@@ -12,43 +13,11 @@ use super::{roving, tabindex};
 use crate::shell::i18n_gen::i18n::*;
 use crate::shell::{Shared, attach_plot_canvas, catalogue, lang_of};
 
-/// A number as short as it can be written: at most four decimals, none of the trailing zeros, with
-/// a point whatever the language (RFC 007 rule 19: numbers and unit symbols are not translated).
-pub(super) fn number(v: f64) -> String {
-    let t = format!("{v:.4}");
-    let t = t.trim_end_matches('0').trim_end_matches('.');
-    if t.is_empty() || t == "-0" {
-        "0".to_string()
-    } else {
-        t.to_string()
-    }
-}
-
 /// A row's value as text, in the readout and in the table alike: an integer series' is exact or
 /// marked (RFC 015 finding C-2 (c)), a real's the number.
 fn value_text(r: &florn_ui_model::plot::Row) -> Option<String> {
     r.integer_text()
         .or_else(|| r.value.map(|v| number(f64::from(v))))
-}
-
-/// A tick as time in the unit its size calls for.
-fn time_text(tick: u64, seconds_per_tick: f64) -> String {
-    seconds_text(tick as f64 * seconds_per_tick)
-}
-
-/// Seconds as time in the unit their size calls for (`50 µs`): the unit symbols are the same in
-/// every language (RFC 007 rule 19).
-pub(super) fn seconds_text(s: f64) -> String {
-    let (v, unit) = if s == 0.0 || s >= 1.0 {
-        (s, "s")
-    } else if s >= 1e-3 {
-        (s * 1e3, "ms")
-    } else if s >= 1e-6 {
-        (s * 1e6, "µs")
-    } else {
-        (s * 1e9, "ns")
-    };
-    format!("{} {unit}", number(v))
 }
 
 /// One series of the panel, as the toggles list it.

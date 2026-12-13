@@ -1,7 +1,9 @@
 //! The canvas and its description (§3.2, §3.11).
+use super::market::ChartTwin;
 use crate::shell::i18n_gen::i18n::*;
 use crate::shell::{Shared, attach_canvas, catalogue, lang_of};
 use florn_ui_model::Point;
+use florn_ui_model::workspace::SceneKind;
 use leptos::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -33,6 +35,10 @@ pub(super) fn Canvas(shared: Shared) -> impl IntoView {
                             x: w as f32,
                             y: h as f32,
                         };
+                        // The market's chart is drawn over the plots' window, at the canvas's size.
+                        if vm.workspace.scene() == SceneKind::Market {
+                            vm.plots.viewport.size = vm.topology.viewport.size;
+                        }
                         s.view.borrow_mut().fit(&mut vm);
                     }
                 });
@@ -112,7 +118,11 @@ pub(super) fn Canvas(shared: Shared) -> impl IntoView {
             if moved {
                 sv.with_value(|s| {
                     if let Ok(mut vm) = s.vm.try_borrow_mut() {
-                        vm.topology.viewport.pan_by(nx - x, ny - y);
+                        if vm.workspace.scene() == SceneKind::Market {
+                            vm.plots.viewport.pan_by(nx - x);
+                        } else {
+                            vm.topology.viewport.pan_by(nx - x, ny - y);
+                        }
                     }
                 });
             }
@@ -128,6 +138,19 @@ pub(super) fn Canvas(shared: Shared) -> impl IntoView {
                 x: ev.offset_x() as f32,
                 y: ev.offset_y() as f32,
             };
+            // On the price chart a click puts the cursor on the bar under it (rule 7).
+            if sv.with_value(|s| {
+                s.read(|vm| vm.workspace.scene() == SceneKind::Market)
+                    .unwrap_or(false)
+            }) {
+                sv.with_value(|s| {
+                    s.update(|vm| {
+                        let tick = vm.plots.viewport.tick_at(p.x);
+                        vm.put_bar_cursor(tick);
+                    })
+                });
+                return;
+            }
             let hit = sv.with_value(|s| {
                 s.read(|vm| s.view.borrow_mut().hit_test(vm, p, 10.0))
                     .unwrap_or_default()
@@ -144,7 +167,11 @@ pub(super) fn Canvas(shared: Shared) -> impl IntoView {
         };
         sv.with_value(|s| {
             if let Ok(mut vm) = s.vm.try_borrow_mut() {
-                vm.topology.viewport.zoom_at(p, factor);
+                if vm.workspace.scene() == SceneKind::Market {
+                    vm.plots.viewport.zoom_at(p.x, factor);
+                } else {
+                    vm.topology.viewport.zoom_at(p, factor);
+                }
             }
         });
     };
@@ -153,6 +180,39 @@ pub(super) fn Canvas(shared: Shared) -> impl IntoView {
             let Ok(mut vm) = s.vm.try_borrow_mut() else {
                 return false;
             };
+            // The price chart's keys (RFC 017 rule 7): the arrows move the cursor by one bar, Home
+            // and End to the ends, the page keys by the window, plus and minus zoom, Escape
+            // follows the run and T shows the sessions.
+            if vm.workspace.scene() == SceneKind::Market {
+                let key = ev.key();
+                match key.as_str() {
+                    "ArrowLeft" => vm.step_bar_cursor(-1),
+                    "ArrowRight" => vm.step_bar_cursor(1),
+                    "Home" => vm.bar_cursor_to_end(false),
+                    "End" => vm.bar_cursor_to_end(true),
+                    "PageUp" => vm.page_bar_cursor(false),
+                    "PageDown" => vm.page_bar_cursor(true),
+                    "Escape" => {
+                        vm.plots.follow_instant();
+                        vm.plots.viewport.follow = true;
+                    }
+                    "+" | "=" | "-" => {
+                        let [x, _, w, _] = vm.plots.viewport.area();
+                        let factor = if key == "-" { 1.0 / 1.25 } else { 1.25 };
+                        vm.plots.viewport.zoom_at(x + w / 2.0, factor);
+                    }
+                    "t" | "T" => {
+                        if vm.workspace.switch_scene() {
+                            s.view.borrow_mut().fit(&mut vm);
+                        }
+                    }
+                    _ => return false,
+                }
+                drop(vm);
+                s.flush();
+                s.rev.update(|r| *r += 1);
+                return true;
+            }
             let vp = &mut vm.topology.viewport;
             let centre = Point {
                 x: vp.size.x / 2.0,
@@ -178,6 +238,7 @@ pub(super) fn Canvas(shared: Shared) -> impl IntoView {
             <canvas id="topology" node_ref=canvas_ref tabindex="0" role="img" aria-label=description
                 on:pointerdown=on_down on:pointermove=on_move on:pointerup=on_up on:wheel=on_wheel on:keydown=on_key></canvas>
             <p class="canvas-description" id="topology-description">{description}</p>
+            <ChartTwin shared=shared.clone()/>
         </div>
     }
 }

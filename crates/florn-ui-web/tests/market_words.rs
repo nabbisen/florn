@@ -30,7 +30,9 @@ fn lookup(file: &str, key: &str) -> String {
 /// A phrase as the shell writes it.
 fn render(file: &str, p: &Phrase) -> String {
     let mut out = lookup(file, &format!("label.{}", p.key));
-    for (k, v) in &p.values {
+    // The values as the shell puts them in: a time is a tick written as an instant, at the lab's
+    // tick of one nanosecond.
+    for (k, v) in &p.said(1e-9) {
         out = out.replace(&format!("{{{k}}}"), v);
     }
     assert!(
@@ -58,9 +60,11 @@ fn a_position_says_its_sign_and_a_word_in_both_languages_zero_included() {
         assert_eq!(render(EN, &text::position(lots)), en);
         assert_eq!(render(JA, &text::position(lots)), ja);
     };
-    say(12, "+12 lots (long)", "+12 ロット（ロング）");
-    say(-3, "-3 lots (short)", "-3 ロット（ショート）");
-    say(0, "0 lots (flat)", "0 ロット（ポジションなし）");
+    say(12, "+12 lots (long)", "+12 ロット（買い持ち）");
+    say(1, "+1 lot (long)", "+1 ロット（買い持ち）");
+    say(-1, "-1 lot (short)", "-1 ロット（売り持ち）");
+    say(-3, "-3 lots (short)", "-3 ロット（売り持ち）");
+    say(0, "0 lots (flat)", "0 ロット（持ち高なし）");
 }
 
 #[test]
@@ -90,15 +94,22 @@ fn before_the_first_trade_it_is_no_price_yet_in_both_languages() {
 #[test]
 fn a_quantity_is_a_whole_number_of_lots_with_the_word_and_a_big_volume_is_marked() {
     assert_eq!(render(EN, &text::lots(12)), "12 lots");
+    assert_eq!(render(EN, &text::lots(1)), "1 lot");
+    assert_eq!(render(JA, &text::lots(1)), "1 ロット");
     assert_eq!(render(JA, &text::lots(12)), "12 ロット");
-    assert_eq!(render(EN, &text::volume(1 << 24)), "≈16777216 lots");
-    assert_eq!(render(JA, &text::volume(1 << 24)), "≈16777216 ロット");
+    assert_eq!(render(EN, &text::volume(1 << 24, true)), "≈16777216 lots");
+    assert_eq!(render(JA, &text::volume(1 << 24, true)), "≈16777216 ロット");
 }
 
 #[test]
 fn a_faulted_row_says_faulted_and_its_time_in_both_languages() {
-    assert_eq!(render(EN, &text::faulted(150)), "faulted at tick 150");
-    assert_eq!(render(JA, &text::faulted(150)), "ティック 150 でフォールト");
+    assert_eq!(render(EN, &text::faulted(150)), "faulted at 150 ns");
+    assert_eq!(render(JA, &text::faulted(150)), "150 ns でフォールト");
+    // At the lab's tick a fault at one minute is not "tick 60000000000".
+    assert_eq!(
+        render(EN, &text::faulted(60_000_000_000)),
+        "faulted at 60 s"
+    );
 }
 
 #[test]
@@ -128,4 +139,77 @@ fn every_phrase_the_model_can_make_renders_in_both_languages_with_no_placeholder
     assert!(render(EN, &text::itself("flow-a")).contains("flow-a"));
     assert!(render(JA, &text::itself("flow-a")).contains("flow-a"));
     assert_eq!(render(EN, &text::flows_heading()), "the model's flow");
+}
+
+/// The glossary's rows of the external design (§8): `English · English` over `日本語 · 日本語`.
+fn glossary() -> Vec<(String, String)> {
+    let doc = include_str!("../../../docs/src/external-design.md");
+    let mut out = Vec::new();
+    for line in doc
+        .lines()
+        .filter(|l| l.starts_with("| ") && l.contains(" · "))
+    {
+        let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
+        if let [en, ja] = cells.as_slice() {
+            let (en, ja): (Vec<_>, Vec<_>) = (
+                en.split(" · ").map(str::to_string).collect(),
+                ja.split(" · ").map(str::to_string).collect(),
+            );
+            if en.len() == ja.len() {
+                out.extend(en.into_iter().zip(ja));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn the_japanese_of_the_market_uses_the_glossarys_one_translation_for_each_term() {
+    // RFC 017 rule 11: one translation each, used everywhere (the external design's §8).
+    let g = glossary();
+    let term = |en: &str| {
+        g.iter()
+            .find(|(e, _)| e == en)
+            .unwrap_or_else(|| panic!("{en} is in the glossary"))
+            .1
+            .clone()
+    };
+    for (key, en_term) in [
+        ("market.position.long.other", "Long"),
+        ("market.position.short.other", "Short"),
+        ("market.position.flat", "Flat"),
+        ("market.profit.gain", "Gain"),
+        ("market.profit.loss", "Loss"),
+        ("market.profit.even", "Even"),
+        ("market.series.open", "Open"),
+        ("market.series.high", "High"),
+        ("market.series.low", "Low"),
+        ("market.series.close", "Close"),
+        ("market.series.volume", "Volume"),
+        ("market.halted", "Halt"),
+        ("market.actions.halt", "Halt"),
+        ("market.ladder.title", "Order book"),
+        ("market.ladder.spread", "Spread"),
+        ("market.profit.title", "Profit and loss"),
+        ("market.flows.heading", "Flow"),
+        ("market.profit.col.owner", "Agent"),
+        ("inspect.market.bids", "Bid"),
+        ("inspect.market.asks", "Ask"),
+        ("inspect.market.instrument", "Instrument"),
+        ("inspect.market.last-price", "Last trade"),
+        ("inspect.market.model-price", "Model price"),
+        ("inspect.market.sessions", "Session"),
+        ("inspect.word.venue", "Venue"),
+        ("inspect.word.session", "Session"),
+        ("inspect.word.flow", "Flow"),
+        ("inspect.word.bid", "Bid"),
+        ("inspect.word.ask", "Ask"),
+    ] {
+        let ja = lookup(JA, &format!("label.{key}"));
+        assert!(
+            ja.contains(&term(en_term)),
+            "{key}: {ja} does not use {} for {en_term}",
+            term(en_term)
+        );
+    }
 }

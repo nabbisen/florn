@@ -67,6 +67,9 @@ const REPORTS: [Report; 3] = [
     (40, [103, 104, 90, 91], 30),
 ];
 
+/// Every report of the case counts two trades (the hand-worked cases do not depend on it).
+const TRADES_PER_REPORT: u64 = 2;
+
 fn set_with(reports: &[Report]) -> SeriesSet {
     let mut set = SeriesSet::of(&summary(), &Drawn::MARKET);
     for (tick, [open, high, low, close], volume) in reports {
@@ -76,6 +79,7 @@ fn set_with(reports: &[Report]) -> SeriesSet {
             (8, *low as f32),
             (9, *close as f32),
             (10, *volume as f32),
+            (11, TRADES_PER_REPORT as f32),
         ] {
             assert!(set.display(PLACE, index, value, *tick));
         }
@@ -92,6 +96,8 @@ fn bar(start: u64, [open, high, low, close]: [i64; 4], volume: u64) -> Bar {
         low,
         close,
         volume,
+        trades: Some(TRADES_PER_REPORT),
+        approximate: false,
         in_progress: false,
     }
 }
@@ -184,6 +190,8 @@ fn the_bar_in_progress_is_the_inspections_and_covers_the_span_that_begins_at_its
             low: 91,
             close: 94,
             volume: 5,
+            trades: Some(3),
+            approximate: false,
             in_progress: true
         })
     );
@@ -244,6 +252,9 @@ fn bars_merged_into_one_column_are_the_first_open_the_highest_high_the_lowest_lo
             low: 90,
             close: 94,
             volume: 7 + 1 + 30 + 5,
+            // Three reports of two trades and the bar in progress's three.
+            trades: Some(2 + 2 + 2 + 3),
+            approximate: false,
             in_progress: true
         }]
     );
@@ -271,6 +282,8 @@ fn two_columns_split_the_bars_by_where_each_begins() {
             low: 98,
             close: 103,
             volume: 8,
+            trades: Some(4),
+            approximate: false,
             in_progress: false
         }
     );
@@ -284,6 +297,8 @@ fn two_columns_split_the_bars_by_where_each_begins() {
             low: 90,
             close: 94,
             volume: 35,
+            trades: Some(2 + 3),
+            approximate: false,
             in_progress: true
         }
     );
@@ -318,16 +333,39 @@ fn only_the_bars_that_reach_the_window_are_kept() {
 
 #[test]
 fn a_volume_from_two_to_the_24th_is_marked_and_one_below_it_is_not() {
-    let below = Bar {
-        volume: (1 << 24) - 1,
-        ..bar_of_the_case(0)
+    let report = |volume: u64| closed(&set_with(&[(20, [1, 2, 0, 1], volume)]), VENUE, SPAN);
+    assert!(!report((1 << 24) - 1)[0].volume_approximate());
+    assert!(report(1 << 24)[0].volume_approximate());
+    assert!(!report(5)[0].volume_approximate());
+}
+
+#[test]
+fn a_merged_volume_is_marked_only_when_a_part_merged_in_was() {
+    // Two bars of 2^23 each sum to 2^24, an exact integer: not marked (RFC 017 rule 3).
+    let part = |start: u64, volume: u64, approximate: bool| Bar {
+        volume,
+        approximate,
+        ..bar(start, [10, 12, 9, 11], 0)
     };
-    let from = Bar {
-        volume: 1 << 24,
-        ..bar_of_the_case(0)
-    };
-    assert!(!below.volume_approximate());
-    assert!(from.volume_approximate());
+    let sum = merge(
+        &[part(0, 1 << 23, false), part(10, 1 << 23, false)],
+        0,
+        19,
+        1,
+    );
+    assert_eq!(
+        (sum[0].volume, sum[0].volume_approximate()),
+        (1 << 24, false)
+    );
+    // A part that had 2^24 lots or more marks the sum, whatever order the parts come in.
+    for parts in [
+        [part(0, 1 << 24, true), part(10, 1, false)],
+        [part(0, 1, false), part(10, 1 << 24, true)],
+    ] {
+        let m = merge(&parts, 0, 19, 1);
+        assert_eq!(m.len(), 1);
+        assert!(m[0].volume_approximate());
+    }
 }
 
 #[test]
@@ -346,7 +384,7 @@ fn entry(tick: u64, [open, high, low, close]: [i64; 4], volume: u64) -> TraceEnt
         payload.extend_from_slice(&p.to_le_bytes());
     }
     payload.extend_from_slice(&volume.to_le_bytes());
-    payload.extend_from_slice(&1u64.to_le_bytes());
+    payload.extend_from_slice(&TRADES_PER_REPORT.to_le_bytes());
     TraceEntry::Handled {
         at: At { tick, microstep: 0 },
         class: 10,
@@ -380,5 +418,5 @@ fn the_bars_rebuilt_from_the_trace_equal_the_live_ones() {
 #[test]
 fn the_series_the_view_reads_are_the_ones_the_domain_declares() {
     let declared: Vec<u8> = Drawn::MARKET.builtins.iter().map(|b| b.index).collect();
-    assert_eq!(declared, SERIES);
+    assert_eq!(declared, [SERIES.as_slice(), &[TRADES]].concat());
 }

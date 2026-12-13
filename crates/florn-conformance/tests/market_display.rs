@@ -55,16 +55,16 @@ fn samples_of(name: &str) -> (host::Host, Vec<Record>) {
 const PLACE: u16 = 0;
 
 #[test]
-fn a_bar_report_is_five_samples_in_the_order_of_its_fields() {
+fn a_bar_report_is_six_samples_in_the_order_of_its_fields() {
     let (run, got) = samples_of("market-maker");
     let bars = bars(&run);
     assert!(!bars.is_empty(), "the scenario has bars");
     let place = PLACE;
-    // Open, high, low, close, volume: the fields at 1 to 5 of the report, indexes 6 to 10.
+    // Open, high, low, close, volume, trades: the fields at 1 to 6 of the report, indexes 6 to 11.
     let want: Vec<Record> = bars
         .iter()
         .flat_map(|(tick, fields)| {
-            (1..=5).map(move |n| Record::Sample {
+            (1..=6).map(move |n| Record::Sample {
                 index: 5 + n as u8,
                 actor: place,
                 value: fields[n] as f32,
@@ -81,5 +81,5 @@ fn a_trade_report_draws_nothing() {
     // run; every sample there is a bar's, so with no bar there is no sample.
     let (run, got) = samples_of("market-quiet");
     assert!(!trades(&run).is_empty(), "the scenario has trades");
-    assert_eq!(got.len(), 5 * bars(&run).len());
+    assert_eq!(got.len(), 6 * bars(&run).len());
 }

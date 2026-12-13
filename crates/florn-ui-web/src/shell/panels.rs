@@ -7,6 +7,7 @@ mod canvas;
 mod header;
 mod inspector;
 mod labs;
+mod market;
 mod notices;
 mod plots;
 mod timeline;
@@ -18,6 +19,7 @@ use header::Header;
 use inspector::InspectorPanel;
 use labs::{Actors, Files, Labs};
 use leptos::prelude::*;
+use market::MarketPanels;
 use notices::Notices;
 use plots::Plots;
 use timeline::{Interventions, Timeline};
@@ -85,6 +87,7 @@ pub fn App() -> impl IntoView {
             </div>
             <Canvas shared=s.clone()/>
             <div class="column right">
+                <MarketPanels shared=s.clone()/>
                 <InspectorPanel shared=s.clone()/>
                 <Interventions shared=s.clone()/>
             </div>

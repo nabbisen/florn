@@ -292,6 +292,33 @@ pub fn build(vm: &ViewModel, instant: u64) -> Scene {
     }
     let font_px = (spacing_px * 0.3).clamp(9.0, 16.0);
 
+    // The sessions of a market: each line says its latency, in the unit its size calls for
+    // (RFC 017 rule 6: "its latency written on the line"). A number and a unit symbol, no words.
+    let mut line_labels = Vec::new();
+    if t.center.is_some() && spacing_px >= LABEL_MIN_SPACING_PX {
+        for link in &t.links {
+            let delay = link
+                .attrs
+                .iter()
+                .find(|(k, _)| k == "latency" || k == "delay")
+                .and_then(|(_, v)| florn_ui_model::time::duration_text(v));
+            let ends: Vec<Point> = link
+                .ports
+                .iter()
+                .filter_map(|(a, _)| t.node_index(*a).map(|n| screen[n]))
+                .collect();
+            if let (Some(text), [a, b]) = (delay, ends.as_slice()) {
+                let mid = Point {
+                    x: (a.x + b.x) / 2.0,
+                    y: (a.y + b.y) / 2.0,
+                };
+                if visible(mid) {
+                    line_labels.push((mid, text));
+                }
+            }
+        }
+    }
+
     let mut items = Vec::with_capacity(10);
     items.push(Item::Lines {
         segments: up,
@@ -365,6 +392,14 @@ pub fn build(vm: &ViewModel, instant: u64) -> Scene {
         items.push(Item::Labels {
             labels,
             font_px,
+            fill: LABEL,
+            align: Align::Middle,
+        });
+    }
+    if !line_labels.is_empty() {
+        items.push(Item::Labels {
+            labels: line_labels,
+            font_px: (font_px * 0.85).max(9.0),
             fill: LABEL,
             align: Align::Middle,
         });

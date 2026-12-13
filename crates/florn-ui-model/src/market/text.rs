@@ -13,8 +13,35 @@
 use florn_control::message::Amount;
 
 use crate::amount::amount_number;
-use crate::market::bars::{Direction, EXACT_BELOW};
+use crate::market::bars::Direction;
 use crate::market::profit::Profit;
+use crate::time::time_text;
+
+/// The sentence of a quantity by its plural form (RFC 007 rules 15 and 16: whole sentences, no
+/// plural formed by concatenation): the key of the form one has, `.one` for exactly one and
+/// `.other` for any other count. The catalogue holds both forms in both languages (Japanese says
+/// the same in each), so that the two files keep one set of keys.
+pub fn plural(key: &'static str, n: u64) -> &'static str {
+    const FORMS: [(&str, &str, &str); 3] = [
+        ("market.lots", "market.lots.one", "market.lots.other"),
+        (
+            "market.position.long",
+            "market.position.long.one",
+            "market.position.long.other",
+        ),
+        (
+            "market.position.short",
+            "market.position.short.one",
+            "market.position.short.other",
+        ),
+    ];
+    let (_, one, other) = FORMS
+        .iter()
+        .find(|(base, _, _)| *base == key)
+        .copied()
+        .unwrap_or((key, key, key));
+    if n == 1 { one } else { other }
+}
 
 /// A sentence of the catalogue with its values.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,6 +63,19 @@ impl Phrase {
         self.values.push((name, value));
         self
     }
+
+    /// The values as the shell puts them into the sentence: a value named `time` holds a tick and
+    /// is written as an instant, in the unit its size calls for, for a run whose tick is
+    /// `seconds_per_tick` long (RFC 017 rule 6: "its time"); every other value is as it is.
+    pub fn said(&self, seconds_per_tick: f64) -> Vec<(&'static str, String)> {
+        self.values
+            .iter()
+            .map(|(name, value)| match (*name, value.parse::<u64>()) {
+                ("time", Ok(tick)) => (*name, time_text(tick, seconds_per_tick)),
+                _ => (*name, value.clone()),
+            })
+            .collect()
+    }
 }
 
 /// An amount with its unit and its sign: `+40.00 CR` for a gain, `-12.50 CR`, `0.00 CR`.
@@ -55,15 +95,21 @@ pub fn signed_money(a: &Amount) -> String {
 
 /// A whole number of lots: `12 lots`.
 pub fn lots(n: u64) -> Phrase {
-    Phrase::new("market.lots").with("n", n.to_string())
+    Phrase::new(plural("market.lots", n)).with("n", n.to_string())
 }
 
 /// A position: its sign and a word, zero included.
 pub fn position(lots: i64) -> Phrase {
     let (key, n) = match lots {
         0 => ("market.position.flat", "0".to_string()),
-        l if l > 0 => ("market.position.long", format!("+{l}")),
-        l => ("market.position.short", l.to_string()),
+        l if l > 0 => (
+            plural("market.position.long", l.unsigned_abs()),
+            format!("+{l}"),
+        ),
+        l => (
+            plural("market.position.short", l.unsigned_abs()),
+            l.to_string(),
+        ),
     };
     Phrase::new(key).with("n", n)
 }
@@ -84,14 +130,16 @@ pub fn profit(p: &Profit) -> Phrase {
     }
 }
 
-/// A volume in lots, with "≈" before it from 2^24 on (RFC 017 rule 3).
-pub fn volume(lots: u64) -> Phrase {
-    let n = if lots >= EXACT_BELOW {
+/// A volume in lots, with "≈" before it when a report it was made of had 2^24 lots or more
+/// (RFC 017 rule 3: exact or marked, never marked when it is exact): `approximate` is the bar's
+/// flag, and a sum of volumes each below 2^24 is an exact integer.
+pub fn volume(lots: u64, approximate: bool) -> Phrase {
+    let n = if approximate {
         format!("≈{lots}")
     } else {
         lots.to_string()
     };
-    Phrase::new("market.lots").with("n", n)
+    Phrase::new(plural("market.lots", lots)).with("n", n)
 }
 
 /// The way a bar moved, in a word (rule 7: never by colour alone).
@@ -103,9 +151,11 @@ pub fn direction(d: Direction) -> Phrase {
     })
 }
 
-/// A faulted row's word and its time.
+/// A faulted row's word and its time. The value `time` is a tick, which [`Phrase::said`] writes as
+/// the shell writes every instant: at a tick of one nanosecond a fault at one minute is `60 s`,
+/// not "tick 60000000000".
 pub fn faulted(tick: u64) -> Phrase {
-    Phrase::new("market.faulted").with("tick", tick.to_string())
+    Phrase::new("market.faulted").with("time", tick.to_string())
 }
 
 /// The bar in progress (rule 1): its label in the chart and its table.
@@ -134,10 +184,13 @@ pub fn itself(owner: &str) -> Phrase {
 }
 
 /// Every key the market's phrases use: the catalogue holds each in both languages.
-pub const KEYS: [&str; 22] = [
-    "market.lots",
-    "market.position.long",
-    "market.position.short",
+pub const KEYS: [&str; 26] = [
+    "market.lots.one",
+    "market.lots.other",
+    "market.position.long.one",
+    "market.position.long.other",
+    "market.position.short.one",
+    "market.position.short.other",
     "market.position.flat",
     "market.profit.gain",
     "market.profit.loss",
@@ -157,6 +210,7 @@ pub const KEYS: [&str; 22] = [
     "market.series.low",
     "market.series.close",
     "market.series.volume",
+    "market.series.trades",
 ];
 
 #[cfg(test)]

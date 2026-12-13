@@ -23,7 +23,8 @@ fn a_bar_is_its_four_prices_and_its_volume_at_the_indexes_after_the_trades_field
             (7, 10_050.0),
             (8, 9_990.0),
             (9, 10_020.0),
-            (10, 12.0)
+            (10, 12.0),
+            (11, 4.0)
         ]
     );
 }
@@ -46,7 +47,7 @@ fn another_actor_another_channel_or_no_venue_draws_nothing() {
 #[test]
 fn a_short_report_gives_the_fields_it_has_and_never_a_guess() {
     let payload = bar(0, [1, 2, 3, 4], 5, 6);
-    // Cut inside the volume: the four prices are there, the volume is not.
+    // Cut inside the volume: the four prices are there, the volume and the count are not.
     let got = display_series(Some(VENUE), VENUE, BAR_CHANNEL, &payload[..44]);
     assert_eq!(got.len(), 4);
     assert!(display_series(Some(VENUE), VENUE, BAR_CHANNEL, &[]).is_empty());

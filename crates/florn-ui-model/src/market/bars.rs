@@ -24,6 +24,10 @@ use crate::series::SeriesSet;
 /// `Drawn::MARKET` declares them).
 pub const SERIES: [u8; 5] = [6, 7, 8, 9, 10];
 
+/// The display's series index of a bar's count of trades (RFC 017 rule 7's table says it): a
+/// number the table shows and the chart does not draw.
+pub const TRADES: u8 = 11;
+
 /// A volume of this many lots or more is not exact on the display (2^24: a float of 32 bits holds
 /// every integer below it), and is shown with "≈" (RFC 017 rule 3).
 pub const EXACT_BELOW: u64 = 1 << 24;
@@ -48,6 +52,13 @@ pub struct Bar {
     pub low: i64,
     pub close: i64,
     pub volume: u64,
+    /// The number of trades in the span, when it is known: the bar in progress has it from the
+    /// inspection and a reported one from the display's sixth series.
+    pub trades: Option<u64>,
+    /// Some part of the volume came from a report of 2^24 lots or more, which the display's float
+    /// of 32 bits does not hold exactly (RFC 017 rule 3): the volume is shown with "≈". Volumes
+    /// each below 2^24 add up to an exact integer and are never marked, merged or not.
+    pub approximate: bool,
     /// The span is not over: the bar is the venue's inspection, and its close may still move.
     pub in_progress: bool,
 }
@@ -61,10 +72,10 @@ impl Bar {
         }
     }
 
-    /// The volume is shown with "≈": it is from 2^24 lots on (RFC 017 rule 3), where the display's
-    /// float of 32 bits no longer holds every integer.
+    /// The volume is shown with "≈" (RFC 017 rule 3): a report it was made of had 2^24 lots or
+    /// more, where the display's float of 32 bits no longer holds every integer.
     pub fn volume_approximate(&self) -> bool {
-        self.volume >= EXACT_BELOW
+        self.approximate
     }
 }
 
@@ -75,6 +86,10 @@ type Fields = [Option<f32>; 5];
 /// the five lacks is not a bar (the five come from one report, so none is missing in a run; a
 /// window that cuts a report is not a bar either).
 pub fn closed(series: &SeriesSet, venue: u32, span: u64) -> Vec<Bar> {
+    let counts: BTreeMap<u64, u64> = series
+        .get(venue, TRADES)
+        .map(|s| s.samples().map(|p| (p.tick, p.value as u64)).collect())
+        .unwrap_or_default();
     let mut by: BTreeMap<u64, Fields> = BTreeMap::new();
     for (n, index) in SERIES.iter().enumerate() {
         let Some(s) = series.get(venue, *index) else {
@@ -97,6 +112,8 @@ pub fn closed(series: &SeriesSet, venue: u32, span: u64) -> Vec<Bar> {
                 low: low as i64,
                 close: close as i64,
                 volume: volume as u64,
+                trades: counts.get(&tick).copied(),
+                approximate: volume as u64 >= EXACT_BELOW,
                 in_progress: false,
             })
         })
@@ -124,6 +141,8 @@ pub fn in_progress(venue: &Inspection, span: u64) -> Option<Bar> {
         low: n(3)?,
         close: n(4)?,
         volume: u64::try_from(n(5)?).ok()?,
+        trades: n(6).and_then(|t| u64::try_from(t).ok()),
+        approximate: u64::try_from(n(5)?).ok()? >= EXACT_BELOW,
         in_progress: true,
     })
 }
@@ -160,6 +179,8 @@ pub fn merge(bars: &[Bar], from: u64, to: u64, columns: usize) -> Vec<Bar> {
                 m.low = m.low.min(b.low);
                 m.close = b.close;
                 m.volume = m.volume.saturating_add(b.volume);
+                m.approximate |= b.approximate;
+                m.trades = m.trades.zip(b.trades).map(|(a, b)| a.saturating_add(b));
                 m.in_progress = b.in_progress;
             }
             _ => out.push((c, *b)),

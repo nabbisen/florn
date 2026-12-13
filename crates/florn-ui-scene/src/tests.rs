@@ -147,3 +147,130 @@ fn hit_testing_finds_nodes_and_links_and_states_show_by_shape() {
     );
     assert!(s.items.iter().any(|i| matches!(i, Item::Crosses { .. })));
 }
+
+/// A venue and four owners, each joined to it by a session with its latency (the lab's shape):
+/// the venue is actor 1 and the owners 2 to 5, with 1 ms, 1 ms, 1 ms and 20 ms.
+fn market() -> ViewModel {
+    let port = |id: u32, name: &str| PortSummary {
+        id,
+        name: name.into(),
+        ty: "market/session".into(),
+    };
+    let actor =
+        |id: u32, name: &str, builtin: Option<&str>, ports: Vec<PortSummary>| ActorSummary {
+            id,
+            name: name.into(),
+            module: None,
+            class: "default".into(),
+            ports,
+            config: Vec::new(),
+            builtin: builtin.map(Into::into),
+        };
+    let session = |id: u32, owner: u32, latency: &str| ConnectionSummary {
+        id,
+        name: format!("s{id}"),
+        ports: vec![(1, id - 1000), (owner, 0)],
+        ty: Some("market/session".into()),
+        attrs: vec![("latency".into(), latency.into())],
+        per_port: Vec::new(),
+    };
+    let s = ScenarioSummary {
+        name: "m".into(),
+        sha256: String::new(),
+        tick: "1ns".into(),
+        end: 100,
+        tie: "by-identity".into(),
+        seed: 1,
+        actors: vec![
+            actor(
+                1,
+                "venue",
+                Some("market/venue"),
+                (0..4).map(|i| port(i, &format!("s{i}"))).collect(),
+            ),
+            actor(2, "flow", Some("market/flow"), vec![port(0, "venue")]),
+            actor(3, "maker", None, vec![port(0, "venue")]),
+            actor(4, "fast", None, vec![port(0, "venue")]),
+            actor(5, "slow", None, vec![port(0, "venue")]),
+        ],
+        connections: vec![
+            session(1000, 2, "1000000ns"),
+            session(1001, 3, "1000000ns"),
+            session(1002, 4, "1000000ns"),
+            session(1003, 5, "20000000ns"),
+        ],
+        modules: Vec::new(),
+        missing_modules: Vec::new(),
+        domains: vec!["core".into(), "market".into()],
+        changes: Vec::new(),
+        classes: Vec::new(),
+        limits: Vec::new(),
+        tables: Vec::new(),
+        views: String::new(),
+    };
+    let mut vm = ViewModel::new();
+    vm.apply(&Message::Answer(Answer::Scenario(Some(s))));
+    fit_all(&mut vm);
+    vm
+}
+
+#[test]
+fn the_sessions_of_a_market_are_a_star_around_the_venue() {
+    let vm = market();
+    let l = Layout::of(&vm.topology);
+    // The venue (the first node) is at the middle; the four owners are one radius from it, a
+    // quarter of a turn apart, the first straight up.
+    assert_eq!(l.nodes[0], Point { x: 0.0, y: 0.0 });
+    let r = (l.nodes[1].x.powi(2) + l.nodes[1].y.powi(2)).sqrt();
+    assert!(r >= 2.0 * layout::SPACING - 0.01, "far enough apart: {r}");
+    for p in &l.nodes[1..] {
+        let d = (p.x.powi(2) + p.y.powi(2)).sqrt();
+        assert!((d - r).abs() < 0.01, "one radius: {d} against {r}");
+    }
+    assert!(
+        l.nodes[1].x.abs() < 0.01 && l.nodes[1].y < 0.0,
+        "the first is straight up"
+    );
+    assert!(
+        (l.nodes[2].x - r).abs() < 0.01 && l.nodes[2].y.abs() < 0.01,
+        "a quarter turn on"
+    );
+}
+
+#[test]
+fn a_network_keeps_its_ring_and_no_line_says_a_latency() {
+    let vm = triangle();
+    assert_eq!(vm.topology.center, None);
+    let l = Layout::of(&vm.topology);
+    assert!(l.nodes.iter().all(|p| p.x != 0.0 || p.y != 0.0));
+    let scene = build(&vm, 0);
+    let words = labels_of(&scene);
+    assert!(words.iter().all(|w| !w.contains("ms")), "{words:?}");
+}
+
+fn labels_of(scene: &Scene) -> Vec<String> {
+    scene
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Labels { labels, .. } => Some(labels.iter().map(|(_, t)| t.clone())),
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
+
+#[test]
+fn each_line_of_a_markets_star_says_its_latency_in_the_unit_its_size_calls_for() {
+    let vm = market();
+    let scene = build(&vm, 0);
+    let mut words = labels_of(&scene);
+    words.sort();
+    // The five names and the four latencies: three of 1 ms and one of 20 ms.
+    for want in ["1 ms", "1 ms", "1 ms", "20 ms"] {
+        let at = words.iter().position(|w| w == want);
+        assert!(at.is_some(), "{want} in {words:?}");
+        words.remove(at.unwrap());
+    }
+    assert_eq!(words.len(), 5, "only the names are left: {words:?}");
+}
