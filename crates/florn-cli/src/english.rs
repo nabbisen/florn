@@ -502,6 +502,10 @@ pub const TABLE: &[(&str, &str)] = &[
         sent ({total} so far); the session's inspector keeps the count.",
     ),
     (
+        "market.order-rejected",
+        "{actor}: the venue refused a request (order number {client-id}, {request}): {reason}.",
+    ),
+    (
         "market.tie-by-identity",
         "Messages that reach the venue at one instant are handled in the order of the actors' identities (tie = \"by-identity\"), so the lower identity wins every race; tie = \"by-seed\" shares them by the seed.",
     ),

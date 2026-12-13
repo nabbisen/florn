@@ -398,3 +398,62 @@ fn the_timeline_of_a_market_run_shows_what_happened_to_the_market_and_the_orders
             .any(|&i| asked.entries[i].kind == Kind::Activation)
     );
 }
+
+/// The notices of a run's timeline by their code: what the list shows by default, and what is all
+/// there (the orders and the venue's answers are a filter away).
+fn notice_rows(vm: &ViewModel, code: &str) -> (Vec<String>, Vec<String>) {
+    let t = &vm.timeline;
+    let shown = t
+        .visible()
+        .into_iter()
+        .map(|i| &t.entries[i])
+        .filter(|e| e.code == code)
+        .map(|e| format!("{}: {}", e.at.tick, e.detail))
+        .collect();
+    let all = t
+        .entries
+        .iter()
+        .filter(|e| e.code == code)
+        .map(|e| format!("{}: {}", e.at.tick, e.detail))
+        .collect();
+    (shown, all)
+}
+
+#[test]
+fn the_default_timeline_of_the_lab_shows_the_order_the_halt_refused_and_not_the_cancel_a_fill_overtook()
+ {
+    let s = scenario("market-lab");
+    let (mut c, mut vm) = started(&s);
+    run_to(&mut c, &mut vm, s.end);
+    let (shown, all) = notice_rows(&vm, filter::REJECTED);
+    // At the shipped seed: one order refused for the halt of 120 s to 130 s, and one cancel that a
+    // fill overtook, which the default leaves out and the whole list keeps.
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    assert!(
+        shown[0].contains("request=order reason=halted"),
+        "{shown:?}"
+    );
+    assert!(
+        all.iter()
+            .any(|r| r.contains("request=cancel reason=order-unknown")),
+        "{all:?}"
+    );
+}
+
+#[test]
+fn the_default_timeline_of_a_malformed_layout_shows_every_refusal() {
+    let s = scenario("bad-layout");
+    let (mut c, mut vm) = started(&s);
+    run_to(&mut c, &mut vm, s.end);
+    let (shown, all) = notice_rows(&vm, filter::REJECTED);
+    assert!(all.len() >= 12, "{all:?}");
+    assert_eq!(
+        shown, all,
+        "none of them is a cancel of an order that is gone"
+    );
+    assert!(
+        shown.iter().all(|r| r.contains("reason=malformed")),
+        "{shown:?}"
+    );
+}

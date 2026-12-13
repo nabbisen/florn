@@ -59,3 +59,35 @@ fn entries_are_ordered_by_instant_and_filtered() {
     t.clear_run();
     assert_eq!(t.entries.len(), 1);
 }
+
+#[test]
+fn a_hidden_entry_is_a_code_and_the_pairs_of_its_detail_that_must_all_be_there() {
+    let row = |code: &str, detail: &str| Entry {
+        at: florn_control::At::default(),
+        kind: Kind::Notice,
+        class: 0,
+        origin: 0,
+        target: 0,
+        code: code.into(),
+        metered: 0,
+        detail: detail.into(),
+        sends: Vec::new(),
+        record: None,
+    };
+    let f = Filter {
+        hide: vec![Hide {
+            code: "x.y".into(),
+            pairs: vec!["a=1".into(), "b=2".into()],
+        }],
+        ..Filter::default()
+    };
+    assert!(!f.admits(&row("x.y", "a=1 b=2")));
+    assert!(!f.admits(&row("x.y", "b=2 c=3 a=1")));
+    assert!(f.admits(&row("x.y", "a=1")), "one pair of two");
+    assert!(f.admits(&row("x.z", "a=1 b=2")), "another code");
+    assert!(f.admits(&row("x.y", "a=1 b=22")), "a pair is a whole word");
+    assert!(
+        Filter::default().admits(&row("x.y", "a=1 b=2")),
+        "nothing hidden by default"
+    );
+}

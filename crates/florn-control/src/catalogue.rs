@@ -201,6 +201,7 @@ pub enum Code {
     MarketInstantBound,
     MarketAgentFaulted,
     MarketThrottled,
+    MarketOrderRejected,
 }
 
 impl Code {
@@ -1761,6 +1762,19 @@ pub const CATALOGUE: &[Entry] = &[
         scope: ScopeKind::Actor,
         ends: Ends::Nothing,
     },
+    Entry {
+        code: Code::MarketOrderRejected,
+        name: "market.order-rejected",
+        params: &[
+            ("actor", ParamType::Name),
+            ("client-id", ParamType::Count),
+            ("request", ParamType::Enum("market-request")),
+            ("reason", ParamType::Enum("market-rejection")),
+        ],
+        severity: Severity::Info,
+        scope: ScopeKind::Actor,
+        ends: Ends::Nothing,
+    },
 ];
 
 /// The count parameters that have a clause of their own, by code (RFC 007 section 4.8): a front
@@ -1888,6 +1902,8 @@ pub const ENUMERATIONS: &[(&str, &[&str])] = &[
         "market-cancellation",
         &["requested", "no-liquidity", "self-trade", "faulted"],
     ),
+    // What a rejection answers (RFC 016 rule 12's `request`: 1 order, 2 cancel, 0 unreadable).
+    ("market-request", &["order", "cancel", "unreadable"]),
     (
         "end-reason",
         &[

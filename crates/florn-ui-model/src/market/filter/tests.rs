@@ -60,3 +60,62 @@ fn every_kind_of_the_timeline_is_either_shown_by_default_or_a_filter_away() {
         );
     }
 }
+
+/// A notice row as the timeline makes it from a notification: its code, and its parameters as
+/// `key=value` pairs in the order the catalogue lists them.
+fn notice(code: &str, detail: &str) -> Entry {
+    Entry {
+        code: code.into(),
+        detail: detail.into(),
+        ..entry(Kind::Notice)
+    }
+}
+
+const REJECTED: &str = "market.order-rejected";
+
+#[test]
+fn a_rejection_is_admitted_by_its_code() {
+    let f = default_filter();
+    for detail in [
+        "actor=a client-id=3 request=order reason=halted",
+        "actor=a client-id=0 request=unreadable reason=malformed",
+        "actor=a client-id=4 request=order reason=position-limit",
+        // A cancel refused for another reason than the order being gone is news.
+        "actor=a client-id=5 request=cancel reason=halted",
+    ] {
+        assert!(f.admits(&notice(REJECTED, detail)), "{detail}");
+    }
+}
+
+#[test]
+fn a_cancel_of_an_order_that_is_gone_is_a_filter_away_with_the_orders() {
+    // RFC 015 rule 14: unavoidable latency, not something that happened to the market.
+    let gone = notice(
+        REJECTED,
+        "actor=a client-id=3 request=cancel reason=order-unknown",
+    );
+    assert!(!default_filter().admits(&gone));
+    // Asking for the notices as a kind, with nothing hidden, shows it.
+    let asked = Filter {
+        kinds: vec![Kind::Notice],
+        ..Filter::default()
+    };
+    assert!(asked.admits(&gone));
+}
+
+#[test]
+fn only_that_code_and_that_pair_are_hidden() {
+    let f = default_filter();
+    // Another notice with the same words in its detail.
+    assert!(f.admits(&notice(
+        "market.throttled",
+        "actor=a request=cancel reason=order-unknown"
+    )));
+    // A word that only contains a pair's value is not the pair.
+    assert!(f.admits(&notice(
+        REJECTED,
+        "actor=a client-id=3 request=cancel reason=order-unknown-x"
+    )));
+    // Another warning of the market is shown as before.
+    assert!(f.admits(&notice("market.agent-faulted", "actor=a cancelled=2")));
+}

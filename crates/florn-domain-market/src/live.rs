@@ -428,6 +428,25 @@ impl Live {
                 Out::Send { session, message } => {
                     if let Some(link) = self.links.get(&session) {
                         let _ = sink.send(link.venue_port, message.encode());
+                        // RFC 016 rule 4: each refusal is also a notice of the log, which is how the
+                        // timeline shows it (a message in the trace is only its digest).
+                        if let FromVenue::Rejected {
+                            client_id,
+                            request,
+                            reason,
+                            ..
+                        } = message
+                        {
+                            self.notices.push(Code::MarketOrderRejected.notification(
+                                Scope::actor(link.owner),
+                                vec![
+                                    Value::Name(link.owner_name.clone()),
+                                    Value::Count(client_id),
+                                    Value::Enum(request.name().to_string()),
+                                    Value::Enum(reason.name().to_string()),
+                                ],
+                            ));
+                        }
                     }
                 }
                 Out::Trade(trade) => {

@@ -43,6 +43,15 @@ pub struct Entry {
     pub record: Option<u64>,
 }
 
+/// What a filter leaves out by code: the entries of one code whose detail holds every one of the
+/// pairs (`key=value`, whole words). A domain's default view uses it for a row that is a code and
+/// not a kind (the market's cancel of an order that is already gone).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hide {
+    pub code: String,
+    pub pairs: Vec<String>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Filter {
     pub actor: Option<u32>,
@@ -50,6 +59,8 @@ pub struct Filter {
     pub kinds: Vec<Kind>,
     pub from: Option<u64>,
     pub to: Option<u64>,
+    /// Entries left out whatever their kind.
+    pub hide: Vec<Hide>,
 }
 
 impl Filter {
@@ -61,6 +72,14 @@ impl Filter {
             return false;
         }
         if !self.kinds.is_empty() && !self.kinds.contains(&e.kind) {
+            return false;
+        }
+        if self.hide.iter().any(|h| {
+            e.code == h.code
+                && h.pairs
+                    .iter()
+                    .all(|p| e.detail.split(' ').any(|word| word == p))
+        }) {
             return false;
         }
         if self.from.is_some_and(|t| e.at.tick < t) {
