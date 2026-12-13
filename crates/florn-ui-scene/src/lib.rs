@@ -11,6 +11,7 @@
 //! from the `Description`.
 #![forbid(unsafe_code)]
 
+pub mod candles;
 pub mod layout;
 pub mod plot;
 pub mod schematic;

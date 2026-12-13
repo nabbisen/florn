@@ -23,6 +23,7 @@ impl View {
                 None => Scene::default(),
             },
             SceneKind::Topology => crate::build(vm, instant),
+            SceneKind::Market => crate::candles::market(vm),
         }
     }
 
@@ -35,6 +36,8 @@ impl View {
                 }
             }
             SceneKind::Topology => crate::fit_all(vm),
+            // The chart's window is the plots' (follow, zoom, fit are the waveforms' own).
+            SceneKind::Market => {}
         }
     }
 
@@ -46,6 +49,8 @@ impl View {
                 None => Selection::None,
             },
             SceneKind::Topology => crate::hit_test(vm, screen, radius_px),
+            // The chart's pointer is the cursor (PR-72); no element is selected from it.
+            SceneKind::Market => Selection::None,
         }
     }
 

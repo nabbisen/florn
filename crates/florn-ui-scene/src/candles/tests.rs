@@ -1,0 +1,331 @@
+//! The chart of RFC 017 rules 1, 3 and 7 over a view model that holds a market: candles in one ink,
+//! hollow for a rise and filled for a fall, so that the two differ in grey scale and in shape and
+//! not in colour; a single stroke for a bar with no body; the volume columns; the labelled last
+//! trade; the cursor. The model is the real one, loaded by the messages the Host sends.
+use super::*;
+use florn_ui_model::ViewModel;
+use florn_ui_model::florn_control::message::{
+    ActorSummary, Amount, InspectCell, InspectField, InspectTable, InspectValue, Inspection, Scale,
+    ScenarioSummary,
+};
+use florn_ui_model::florn_control::{Answer, Message};
+use florn_ui_model::topology::Point;
+
+const SPAN: u64 = 10;
+
+fn actor(id: u32, name: &str, builtin: Option<&str>) -> ActorSummary {
+    ActorSummary {
+        id,
+        name: name.into(),
+        module: None,
+        class: "default".into(),
+        ports: Vec::new(),
+        config: Vec::new(),
+        builtin: builtin.map(Into::into),
+    }
+}
+
+fn summary() -> ScenarioSummary {
+    ScenarioSummary {
+        name: "candles".into(),
+        sha256: String::new(),
+        tick: "1ns".into(),
+        end: 100,
+        tie: "by-identity".into(),
+        seed: 1,
+        actors: vec![actor(4, "venue", Some("market/venue"))],
+        connections: Vec::new(),
+        modules: Vec::new(),
+        missing_modules: Vec::new(),
+        domains: vec!["core".into(), "market".into()],
+        changes: Vec::new(),
+        classes: Vec::new(),
+        limits: Vec::new(),
+        tables: vec![("market".into(), format!("bar-span = \"{SPAN}ns\"\n"))],
+        views: String::new(),
+    }
+}
+
+/// A model with the bars given (tick of the report, open, high, low, close, volume), the window
+/// 0 to 100 on a 400 by 300 panel.
+fn model(bars: &[(u64, [i64; 4], u64)]) -> ViewModel {
+    let mut vm = ViewModel::new();
+    vm.apply(&Message::Answer(Answer::Scenario(Some(summary()))));
+    for (tick, [o, h, l, c], v) in bars {
+        for (index, value) in [(6, *o), (7, *h), (8, *l), (9, *c), (10, *v as i64)] {
+            vm.series.display(0, index, value as f32, *tick);
+        }
+    }
+    vm.plots.viewport.from = 0;
+    vm.plots.viewport.span = 100;
+    vm.plots.viewport.follow = false;
+    vm.plots.viewport.size = Point { x: 400.0, y: 300.0 };
+    vm
+}
+
+fn money(steps: i64) -> InspectCell {
+    InspectCell::Amount(Amount {
+        value: steps,
+        scale: Scale {
+            digits: 1,
+            places: 2,
+        },
+        unit: "CR".into(),
+    })
+}
+
+fn with_last_price(vm: &mut ViewModel, steps: i64) {
+    let InspectCell::Amount(a) = money(steps) else {
+        unreachable!()
+    };
+    vm.apply(&Message::Answer(Answer::Inspection(Some(Inspection {
+        id: 4,
+        kind: "builtin".into(),
+        fields: vec![InspectField {
+            name: "last-price".into(),
+            value: InspectValue::Amount(a),
+        }],
+    }))));
+}
+
+/// A batch of rectangles with its fill and its outline.
+type Batch<'a> = (&'a [[f32; 4]], &'a Option<Color>, &'a Option<Stroke>);
+
+fn rects(scene: &Scene) -> Vec<Batch<'_>> {
+    flat(&scene.items)
+        .into_iter()
+        .filter_map(|i| match i {
+            Item::Rects {
+                rects,
+                fill,
+                stroke,
+            } => Some((rects.as_slice(), fill, stroke)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn flat(items: &[Item]) -> Vec<&Item> {
+    items
+        .iter()
+        .flat_map(|i| match i {
+            Item::Clip { items, .. } => flat(items),
+            other => vec![other],
+        })
+        .collect()
+}
+
+/// The bodies of the price panel: rectangles inside the price panel's frame, tall enough to be one.
+/// (Volume columns are filled in their own grey; the frames have no fill and no height here.)
+fn bodies(scene: &Scene) -> Vec<(&[f32; 4], bool)> {
+    rects(scene)
+        .into_iter()
+        .filter(|(_, _, stroke)| stroke.is_some_and(|s| s.color == INK))
+        .flat_map(|(r, fill, _)| r.iter().map(move |r| (r, fill.is_some())))
+        .collect()
+}
+
+#[test]
+fn a_rise_is_hollow_and_a_fall_is_filled_in_the_same_ink() {
+    // Bar 1 rises 100 to 130, bar 2 falls 130 to 100: bodies of 30 steps over a range of 40, far
+    // more than 3 pixels tall.
+    let vm = model(&[(20, [100, 135, 95, 130], 3), (40, [130, 135, 95, 100], 4)]);
+    let scene = market(&vm);
+    let b = bodies(&scene);
+    assert_eq!(b.len(), 2, "one body for each bar: {b:?}");
+    let (rise, fall) = (b[0], b[1]);
+    assert!(!rise.1, "a rise is hollow");
+    assert!(fall.1, "a fall is filled");
+    // Both are outlined in the one ink, so that in grey scale the hollow one is lighter by its
+    // inside and the two are told apart by shape and not by colour.
+    let ink = |i: &Item| matches!(i, Item::Rects { stroke: Some(s), .. } if s.color == INK);
+    assert!(flat(&scene.items).into_iter().filter(|i| ink(i)).count() >= 2);
+    assert_eq!(rects_fill_colours(&scene), vec![INK]);
+}
+
+/// The fill colours of the bodies: only the ink.
+fn rects_fill_colours(scene: &Scene) -> Vec<Color> {
+    let mut v: Vec<Color> = rects(scene)
+        .into_iter()
+        .filter(|(_, _, s)| s.is_some_and(|s| s.color == INK))
+        .filter_map(|(_, f, _)| *f)
+        .collect();
+    v.dedup();
+    v
+}
+
+#[test]
+fn a_bar_with_no_body_is_a_single_stroke() {
+    // Open equals close: no rectangle, a stroke across the candle at the price.
+    let vm = model(&[(20, [100, 110, 90, 100], 1)]);
+    let scene = market(&vm);
+    assert!(bodies(&scene).is_empty());
+    let strokes: Vec<_> = flat(&scene.items)
+        .into_iter()
+        .filter_map(|i| match i {
+            Item::Lines { segments, stroke } if stroke.color == INK && !stroke.dashed => {
+                Some(segments.len())
+            }
+            _ => None,
+        })
+        .collect();
+    // The wick and the stroke across it.
+    assert_eq!(strokes.iter().sum::<usize>(), 2);
+}
+
+#[test]
+fn a_body_under_three_pixels_tall_is_a_single_stroke_and_one_of_three_is_a_body() {
+    // The price panel is the area's height less the volume panel's; a range of 1000 steps puts one
+    // step well under a pixel and 20 steps near 3.
+    let thin = model(&[(20, [500, 1000, 0, 501], 1)]);
+    assert!(bodies(&market(&thin)).is_empty());
+    let thick = model(&[(20, [100, 1000, 0, 700], 1)]);
+    assert_eq!(bodies(&market(&thick)).len(), 1);
+}
+
+#[test]
+fn a_bar_covers_the_span_before_its_report() {
+    let vm = model(&[(30, [100, 120, 90, 110], 1)]);
+    let scene = market(&vm);
+    let [x, _, w, _] = *bodies(&scene)[0].0;
+    let vp = vm.plots.viewport;
+    // The body lies inside 20 to 30 and is centred on it.
+    assert!(x >= vp.x_of(20) && x + w <= vp.x_of(30), "{x} {w}");
+    assert!((x + w / 2.0 - (vp.x_of(20) + vp.x_of(30)) / 2.0).abs() < 0.01);
+}
+
+#[test]
+fn a_gap_is_drawn_as_a_gap() {
+    // Bars in 0 to 10 and 30 to 40 only: nothing between 10 and 30.
+    let vm = model(&[(10, [100, 110, 90, 105], 1), (40, [105, 110, 90, 95], 1)]);
+    let scene = market(&vm);
+    let vp = vm.plots.viewport;
+    for (r, _) in bodies(&scene) {
+        assert!(
+            r[0] + r[2] <= vp.x_of(10) + 0.01 || r[0] >= vp.x_of(30) - 0.01,
+            "{r:?}"
+        );
+    }
+}
+
+#[test]
+fn the_volume_columns_are_in_their_own_panel_under_the_prices_and_scale_with_the_volume() {
+    let vm = model(&[(20, [100, 110, 90, 105], 10), (40, [105, 110, 90, 95], 20)]);
+    let scene = market(&vm);
+    let cols: Vec<_> = rects(&scene)
+        .into_iter()
+        .filter(|(_, f, s)| f.is_some_and(|f| f == VOLUME) && s.is_none())
+        .flat_map(|(r, _, _)| r.iter().copied())
+        .collect();
+    assert_eq!(cols.len(), 2);
+    // The second has twice the height, and both stand on the same base.
+    assert!((cols[1][3] - 2.0 * cols[0][3]).abs() < 0.01, "{cols:?}");
+    assert!((cols[0][1] + cols[0][3] - (cols[1][1] + cols[1][3])).abs() < 0.01);
+    // Under the prices.
+    let [_, ay, _, ah] = vm.plots.viewport.area();
+    let (price_bottom, _) = panels(ay, ah);
+    assert!(cols[0][1] >= price_bottom.0 + price_bottom.1 - 0.01);
+}
+
+#[test]
+fn the_last_trade_is_a_labelled_line_across_the_price_panel() {
+    let mut vm = model(&[(20, [10_000, 10_100, 9_900, 10_050], 1)]);
+    with_last_price(&mut vm, 10_050);
+    let scene = market(&vm);
+    let labels: Vec<_> = flat(&scene.items)
+        .into_iter()
+        .filter_map(|i| match i {
+            Item::Labels { labels, .. } => Some(labels.iter().map(|(_, t)| t.clone())),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert!(labels.iter().any(|t| t == "100.50 CR"), "{labels:?}");
+    // And a dashed line across the width of the area.
+    let [ax, _, aw, _] = vm.plots.viewport.area();
+    assert!(flat(&scene.items).into_iter().any(|i| matches!(i,
+        Item::Lines { segments, stroke } if stroke.dashed
+            && segments.iter().any(|s| s[0] <= ax + 0.01 && s[2] >= ax + aw - 0.01 && s[1] == s[3]))));
+}
+
+#[test]
+fn before_a_trade_there_is_no_last_price_line_and_no_candle() {
+    let vm = model(&[]);
+    let scene = market(&vm);
+    assert!(bodies(&scene).is_empty());
+    assert!(
+        !flat(&scene.items).into_iter().any(
+            |i| matches!(i, Item::Lines { stroke, .. } if stroke.dashed && stroke.color == INK)
+        )
+    );
+    // The axes and frames are drawn, so that the chart is there to be seen waiting.
+    assert!(scene.items.iter().any(|i| matches!(i, Item::Axis(_))));
+}
+
+#[test]
+fn a_scene_has_at_most_a_few_objects_for_each_pixel_column_however_many_bars() {
+    // 50 bars in a window of 100 ticks, 5 pixels each, then 1,000 of them in 4 pixels each: merged
+    // as bars so that what is drawn grows with the width, not with the bars.
+    let few: Vec<_> = (1..=50u64)
+        .map(|n| (n * 2, [100, 110, 90, 105], 1))
+        .collect();
+    let mut vm = model(&few);
+    vm.plots.viewport.span = 100;
+    let a = market(&vm).objects();
+    let many: Vec<_> = (1..=1_000u64)
+        .map(|n| (n, [100 + (n % 7) as i64, 120, 80, 100 + (n % 5) as i64], 1))
+        .collect();
+    let mut big = model(&many);
+    big.plots.viewport.span = 1_000;
+    let b = market(&big).objects();
+    let columns = big.plots.viewport.columns();
+    assert!(
+        b <= columns * PER_COLUMN + FIXED,
+        "{b} objects in {columns} columns"
+    );
+    assert!(a < b);
+}
+
+#[test]
+fn the_cursor_is_a_dashed_line_at_the_run_instant_or_where_the_person_put_it() {
+    let mut vm = model(&[(20, [100, 110, 90, 105], 1)]);
+    vm.plots.cursor = Some(50);
+    let scene = market(&vm);
+    let x = vm.plots.viewport.x_of(50);
+    assert!(flat(&scene.items).into_iter().any(|i| matches!(i,
+        Item::Lines { segments, stroke } if stroke.dashed
+            && segments.iter().any(|s| s[0] == x && s[2] == x && s[1] < s[3]))));
+}
+
+#[test]
+fn the_bar_in_progress_is_dashed_besides_its_shape() {
+    let mut vm = model(&[]);
+    let cell = |n: i64| {
+        InspectCell::Amount(Amount {
+            value: n,
+            scale: Scale {
+                digits: 1,
+                places: 0,
+            },
+            unit: String::new(),
+        })
+    };
+    vm.apply(&Message::Answer(Answer::Inspection(Some(Inspection {
+        id: 4,
+        kind: "builtin".into(),
+        fields: vec![InspectField {
+            name: "bar".into(),
+            value: InspectValue::Table(InspectTable {
+                columns: ["start", "open", "high", "low", "close", "volume", "trades"]
+                    .map(String::from)
+                    .to_vec(),
+                rows: vec![[40, 100, 140, 90, 130, 5, 3].map(cell).to_vec()],
+            }),
+        }],
+    }))));
+    let scene = market(&vm);
+    let dashed_body = rects(&scene)
+        .into_iter()
+        .any(|(_, _, s)| s.is_some_and(|s| s.color == INK && s.dashed));
+    assert!(dashed_body);
+}

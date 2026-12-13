@@ -47,6 +47,8 @@ shell = [
 [dev-dependencies]
 # For a test that holds the application's domains against a scenario.
 florn-model = { workspace = true }
+# For the test that renders the market's phrases from the catalogue files in both languages.
+florn-ui-model = { workspace = true }
 
 # The shell's catalogue (RFC 007 rules 14 to 17): `locales/en.json` and `locales/ja.json`,
 # read by `leptos_i18n::load_locales!` at compile time; a key missing in one language is a

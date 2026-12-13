@@ -75,6 +75,7 @@ pub(super) fn Canvas(shared: Shared) -> impl IntoView {
                 let key = match vm.workspace.scene() {
                     florn_ui_model::workspace::SceneKind::Schematic => "canvas.schematic",
                     florn_ui_model::workspace::SceneKind::Topology => "canvas.label",
+                    florn_ui_model::workspace::SceneKind::Market => "canvas.market",
                 };
                 catalogue::label(
                     lang_of(i18n.get_locale()),
@@ -85,6 +86,7 @@ pub(super) fn Canvas(shared: Shared) -> impl IntoView {
                         ("down", d.links_down.to_string()),
                         ("faulted", d.faulted.to_string()),
                         ("flights", d.flights.to_string()),
+                        ("bars", d.series.to_string()),
                     ],
                 )
             })

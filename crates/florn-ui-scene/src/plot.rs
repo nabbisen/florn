@@ -219,30 +219,7 @@ pub fn waveforms(vm: &mut ViewModel) -> Scene {
     }
 
     // The shared time axis, in seconds: the shell writes it in the run's unit.
-    let seconds = (vp.span as f64) * plots.seconds_per_tick;
-    let step = nice_step(seconds, (aw / TICK_SPACING_PX).floor().max(2.0) as usize);
-    let t0 = vp.from as f64 * plots.seconds_per_tick;
-    let mut ticks = Vec::new();
-    let mut t = (t0 / step).ceil() * step;
-    while t <= t0 + seconds && ticks.len() < 64 {
-        let tick = (t / plots.seconds_per_tick).round() as u64;
-        ticks.push((vp.x_of(tick) - ax, t));
-        t += step;
-    }
-    items.push(Item::Axis(Axis {
-        origin: Point { x: ax, y: ay + ah },
-        length: aw,
-        horizontal: true,
-        ticks,
-        unit: "s".to_string(),
-        stroke: Stroke {
-            color: FRAME,
-            width: 1.0,
-            dashed: false,
-        },
-        font_px: 11.0,
-        fill: LABEL,
-    }));
+    items.push(time_axis(&vp, plots.seconds_per_tick));
 
     // The cursor: the instant the run is at, or where the person put it.
     let at = plots.cursor.unwrap_or(now);
@@ -277,13 +254,43 @@ pub fn waveforms(vm: &mut ViewModel) -> Scene {
     }
 }
 
+/// The time axis under the plots, in seconds (the shell writes it in the run's unit), shared by the
+/// waveforms and the market's chart.
+pub(crate) fn time_axis(vp: &PlotViewport, seconds_per_tick: f64) -> Item {
+    let [ax, ay, aw, ah] = vp.area();
+    let seconds = (vp.span as f64) * seconds_per_tick;
+    let step = nice_step(seconds, (aw / TICK_SPACING_PX).floor().max(2.0) as usize);
+    let t0 = vp.from as f64 * seconds_per_tick;
+    let mut ticks = Vec::new();
+    let mut t = (t0 / step).ceil() * step;
+    while t <= t0 + seconds && ticks.len() < 64 {
+        let tick = (t / seconds_per_tick).round() as u64;
+        ticks.push((vp.x_of(tick) - ax, t));
+        t += step;
+    }
+    Item::Axis(Axis {
+        origin: Point { x: ax, y: ay + ah },
+        length: aw,
+        horizontal: true,
+        ticks,
+        unit: "s".to_string(),
+        stroke: Stroke {
+            color: FRAME,
+            width: 1.0,
+            dashed: false,
+        },
+        font_px: 11.0,
+        fill: LABEL,
+    })
+}
+
 /// The samples of a series inside the window.
 fn in_window(s: &Series, from: u64, to: u64) -> impl Iterator<Item = Sample> + '_ {
     s.samples().filter(move |p| p.tick >= from && p.tick <= to)
 }
 
 /// A value range with air around it; a flat series gets a range around its value.
-fn padded(extent: Option<(f32, f32)>) -> (f64, f64) {
+pub(crate) fn padded(extent: Option<(f32, f32)>) -> (f64, f64) {
     let Some((lo, hi)) = extent else {
         return (0.0, 1.0);
     };

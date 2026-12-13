@@ -61,3 +61,59 @@ fn a_circuit_opens_as_fast_as_possible_and_a_network_at_the_pages_pace() {
     assert_eq!(Workspace::of(&domains(&["core", "network"])).pace, 1_000);
     assert_eq!(Workspace::default().pace, 1_000);
 }
+
+#[test]
+fn a_scenario_that_declares_the_market_gets_the_chart_the_ladder_and_the_table() {
+    let w = Workspace::of(&domains(&["core", "market"]));
+    assert_eq!(w.scene(), SceneKind::Market);
+    assert_eq!(w.scenes, [SceneKind::Market, SceneKind::Topology]);
+    assert!(w.shows(PanelKind::Ladder));
+    assert!(w.shows(PanelKind::Profit));
+    assert!(
+        !w.shows(PanelKind::Plots),
+        "bars are candles, not waveforms"
+    );
+    assert_eq!(w.drawn, Drawn::MARKET);
+    assert!(
+        w.reads.is_empty(),
+        "the venue's reports are bars and trades, not lines of the timeline"
+    );
+    assert_eq!(w.pace, MARKET_PACE);
+}
+
+#[test]
+fn the_markets_series_are_the_four_prices_and_the_volume_of_a_bar() {
+    let drawn: Vec<_> = Drawn::MARKET
+        .builtins
+        .iter()
+        .map(|b| (b.builtin, b.channel, b.field, b.kind, b.index, b.offset))
+        .collect();
+    let venue = "market/venue";
+    assert_eq!(
+        drawn,
+        [
+            (venue, 2, "open", ValueKind::Signed, 6, 8),
+            (venue, 2, "high", ValueKind::Signed, 7, 16),
+            (venue, 2, "low", ValueKind::Signed, 8, 24),
+            (venue, 2, "close", ValueKind::Signed, 9, 32),
+            (venue, 2, "volume", ValueKind::Unsigned, 10, 40),
+        ]
+    );
+    assert_eq!(
+        Drawn::MARKET.kinds,
+        [ValueKind::Signed, ValueKind::Unsigned]
+    );
+    assert!(Drawn::MARKET.channels.is_empty(), "no guest draws a series");
+}
+
+#[test]
+fn the_circuit_and_the_network_keep_their_workspaces_beside_the_market() {
+    assert_eq!(
+        Workspace::of(&domains(&["core", "circuit"])).drawn,
+        Drawn::CIRCUIT
+    );
+    assert_eq!(
+        Workspace::of(&domains(&["core", "network"])).drawn,
+        Drawn::NONE
+    );
+}

@@ -12,6 +12,9 @@ pub enum SceneKind {
     Topology,
     /// The circuit's schematic (RFC 014 rule 6).
     Schematic,
+    /// The market's price chart, with the ladder and the profit and loss table beside it (RFC 017
+    /// rule 6). The sessions' topology is its second scene.
+    Market,
 }
 
 /// A panel a domain adds beside the canvas.
@@ -19,6 +22,10 @@ pub enum SceneKind {
 pub enum PanelKind {
     /// The waveforms (RFC 014 rule 7).
     Plots,
+    /// The market's book ladder (RFC 017 rule 6).
+    Ladder,
+    /// The market's profit and loss table (RFC 017 rule 6).
+    Profit,
 }
 
 /// What a field a series is drawn from holds (RFC 015 finding C-2 (b)): a real (`f64`), or an
@@ -203,6 +210,71 @@ impl Drawn {
     };
 }
 
+impl Drawn {
+    /// The market's (RFC 017 rule 1; RFC 015 finding C-2 (a), (b)): the venue's `bar` report, one
+    /// series for each of the open, the high, the low, the close and the volume. The fields are
+    /// `s64` and `u64`, counted in channel order and then field order over the venue's `trade`
+    /// report (indexes 0 to 4) and its `bar` (5 to 11: the start, the four prices, the volume and
+    /// the count of trades): so the open is 6 and the volume 10. Prices are whole price steps, and
+    /// the series has no unit of its own: the chart writes them in the instrument's currency.
+    pub const MARKET: Drawn = Drawn {
+        kinds: &[ValueKind::Signed, ValueKind::Unsigned],
+        channels: &[],
+        builtins: &[
+            BuiltinSeries {
+                builtin: "market/venue",
+                channel: 2,
+                field: "open",
+                kind: ValueKind::Signed,
+                index: 6,
+                offset: 8,
+                label: Some("market.series.open"),
+                unit: None,
+            },
+            BuiltinSeries {
+                builtin: "market/venue",
+                channel: 2,
+                field: "high",
+                kind: ValueKind::Signed,
+                index: 7,
+                offset: 16,
+                label: Some("market.series.high"),
+                unit: None,
+            },
+            BuiltinSeries {
+                builtin: "market/venue",
+                channel: 2,
+                field: "low",
+                kind: ValueKind::Signed,
+                index: 8,
+                offset: 24,
+                label: Some("market.series.low"),
+                unit: None,
+            },
+            BuiltinSeries {
+                builtin: "market/venue",
+                channel: 2,
+                field: "close",
+                kind: ValueKind::Signed,
+                index: 9,
+                offset: 32,
+                label: Some("market.series.close"),
+                unit: None,
+            },
+            BuiltinSeries {
+                builtin: "market/venue",
+                channel: 2,
+                field: "volume",
+                kind: ValueKind::Unsigned,
+                index: 10,
+                offset: 40,
+                label: Some("market.series.volume"),
+                unit: None,
+            },
+        ],
+    };
+}
+
 /// The scene and the panels of a scenario, by the domains it declares.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Workspace {
@@ -225,6 +297,10 @@ pub struct Workspace {
 pub const NETWORK_PACE: u64 = 1_000;
 /// The pace a circuit scenario opens at: as fast as possible.
 pub const CIRCUIT_PACE: u64 = 0;
+
+/// The pace a market scenario opens at: as fast as possible, like the circuit's (a tick is a
+/// nanosecond, and a lab runs for minutes of them). A lab may name its own.
+pub const MARKET_PACE: u64 = 0;
 
 /// What the network's views read (RFC 008 rule 17; RFC 011 rule 8).
 pub const NETWORK_READS: &[&str] = &["neighbour", "route", "peer"];
@@ -254,6 +330,18 @@ impl Workspace {
                 reads: &[],
                 settable: CIRCUIT_SETTABLE,
                 pace: CIRCUIT_PACE,
+            };
+        }
+        if has("market") {
+            return Self {
+                scenes: vec![SceneKind::Market, SceneKind::Topology],
+                panels: vec![PanelKind::Ladder, PanelKind::Profit],
+                drawn: Drawn::MARKET,
+                // The venue's reports are bars and trades, which the chart and a table show; the
+                // timeline's default for a market run is its own (RFC 017 rule 6).
+                reads: &[],
+                settable: &[],
+                pace: MARKET_PACE,
             };
         }
         Self {

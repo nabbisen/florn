@@ -1079,7 +1079,8 @@ fn every_mistake_is_told_in_one_pass() {
 }
 
 /// No floating point in the market's code (RFC 015 section 10, Discreteness; FIN-012). The
-/// display conversion of finding C-2 (b), when it comes, is the one place.
+/// display conversion of finding C-2 (b) is the one place: `src/display.rs` and its tests, which
+/// name the float the display carries (PR-71); no other file may.
 #[test]
 fn the_market_crate_names_no_float() {
     fn read(dir: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
@@ -1101,7 +1102,16 @@ fn the_market_crate_names_no_float() {
         &mut files,
     );
     assert!(files.len() > 3, "{files:?}");
+    let display = std::path::Path::new("display");
+    let mut checked = 0;
     for file in files {
+        // The display conversion: `display.rs` and the tests beside it in `display/`.
+        let name = file.file_name().and_then(|n| n.to_str());
+        let beside = file.parent().and_then(|p| p.file_name()) == Some(display.as_os_str());
+        if name == Some("display.rs") || beside {
+            continue;
+        }
+        checked += 1;
         let text = std::fs::read_to_string(&file).expect("text");
         for word in text.split(|c: char| !c.is_ascii_alphanumeric()) {
             let float =
@@ -1109,6 +1119,7 @@ fn the_market_crate_names_no_float() {
             assert!(!float, "{}: {word}", file.display());
         }
     }
+    assert!(checked > 3, "the files other than the display conversion");
 }
 
 /// The list the market is given is the registry's, whole: each other domain it holds with the

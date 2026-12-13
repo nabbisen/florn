@@ -35,6 +35,7 @@ use florn_model::manifest::DomainMap;
 use live::Live;
 
 mod change;
+mod display;
 mod inspect;
 mod live;
 mod modules;
@@ -258,6 +259,17 @@ impl Domain for MarketDomain {
 
     fn inspect(&self, target: Identity) -> Option<Vec<InspectField>> {
         self.live.as_ref().and_then(|l| inspect::inspect(l, target))
+    }
+
+    /// The venue's `bar` report is five series (RFC 017 rule 1; finding C-2 (a)).
+    fn display_series(
+        &self,
+        actor: Identity,
+        channel: u32,
+        payload: &[u8],
+    ) -> Vec<(u8, display::Shown)> {
+        let venue = self.live.as_ref().map(|l| l.venue_actor);
+        display::display_series(venue, actor, channel, payload)
     }
 
     fn answer(

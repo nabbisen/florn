@@ -136,8 +136,13 @@ fn both_catalogues_cover_every_code_and_enumeration_exactly() {
             placeholders(&text(&ja)),
             "{k}: the same placeholders"
         );
+        // A label carries values, except the market's plain words (`rise`, `no price yet`), which
+        // are the keys of the view model's phrases.
+        let word = k
+            .strip_prefix("label.")
+            .is_some_and(|k| florn_ui_model::market::text::KEYS.contains(&k));
         assert!(
-            !placeholders(&text(&en)).is_empty(),
+            word || !placeholders(&text(&en)).is_empty(),
             "{k}: a label with values"
         );
     }
@@ -203,5 +208,20 @@ fn the_sentence_about_dropped_actors_has_its_placeholder_in_both_languages() {
             .find(|l| l.contains("\"label.authoring.dropped\""))
             .unwrap_or_else(|| panic!("{name}: the sentence exists"));
         assert!(line.contains("{actors}"), "{name}: {line}");
+    }
+}
+
+#[test]
+fn every_key_of_the_markets_phrases_is_a_label_in_both_languages() {
+    let en = flat_json(include_str!("../catalogue/en.json"));
+    let ja = flat_json(include_str!("../catalogue/ja.json"));
+    for key in florn_ui_model::market::text::KEYS {
+        let label = format!("label.{key}");
+        for (name, c) in [("en", &en), ("ja", &ja)] {
+            assert!(
+                c.iter().any(|(k, _)| *k == label),
+                "{label} is missing in {name}"
+            );
+        }
     }
 }

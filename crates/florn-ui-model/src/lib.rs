@@ -17,6 +17,7 @@ pub mod goto;
 /// The control interface, for a scene or a shell to name its types through the view model.
 pub use florn_control;
 pub mod inspector;
+pub mod market;
 pub mod plot;
 pub mod series;
 pub mod timeline;
@@ -807,6 +808,11 @@ impl ViewModel {
     /// The identities whose inspection the view shows now: the selected built-in, net or signal of
     /// a circuit, and the circuit's world (the status line's step and the world's inspector).
     fn inspected(&self) -> Vec<u32> {
+        // A market's views read the venue's inspection (RFC 017 rule 2): its book, its sessions
+        // and the bar in progress.
+        if let Some(venue) = self.venue() {
+            return vec![venue];
+        }
         let Some(world) = self.circuit_world() else {
             return Vec::new();
         };
@@ -1109,6 +1115,11 @@ impl ViewModel {
                             s.connections.iter().any(|c| c.id == id)
                         });
                         self.workspace = Workspace::of(&s.domains);
+                        // A market run's timeline shows what happened to the market first (RFC 017
+                        // rule 6); the orders and the venue's reports are a filter away.
+                        if s.domains.iter().any(|d| d == "market") {
+                            self.timeline.filter = market::filter::default_filter();
+                        }
                         // The Host also answers `None` or the scenario it still holds while it loads:
                         // only another scenario ends the opening.
                         if self

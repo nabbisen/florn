@@ -525,6 +525,7 @@ pub fn shell_state() -> String {
                     match vm.workspace.scene() {
                         florn_ui_model::workspace::SceneKind::Schematic => "schematic",
                         florn_ui_model::workspace::SceneKind::Topology => "topology",
+                        florn_ui_model::workspace::SceneKind::Market => "market",
                     },
                     view.digest(vm),
                 )
