@@ -70,5 +70,6 @@ Entry point: [`README.md`](./README.md). One unit per change, in this order; a u
 | PR-70 | Accepted 2026-12-08, verified (with PR-70a) | `0c7009b`, `c2d3ae0` | **M2's exit criterion met:** every market scenario has one digest under the native runner, Chromium, Firefox and WebKit; checkpoints cross the Hosts both ways; the two Hosts' run records differ only where they name their Host or their run. 81 checkpoint files byte-identical between the Hosts (the verifier). All ten scenarios `by-seed`; restore checked by its own export |
 | PR-70a | Accepted 2026-12-08, verified | `1f5f1de`, `b336175` | A flow trades with itself; D3 kept for every agent. The market maker quotes around the last trade price, not the mid its own quotes moved, so the lab keeps within four fifths of RFC 016 rule 17 at every seed of 1 to 8 (about half), guarded by the test. Identity on the new digests in three browsers. `serde_json` raised (`a4f96f7`) |
 | PR-70b | Accepted 2026-12-13 (CI green with the serde lock bump `9f1dfa2`; 1.0.229 was yanked upstream) | `1d0f02d`, `9f1dfa2` | a checkpoint of a stopped run is refused (`checkpoint.run-stopped`); the runner leaves no file; a solver that gave up is a stop, "End run" is not; 0.3.0 to 0.4.1 affected |
-| PR-70c | Next | — | — |
-| PR-71 to PR-75 | Not started | — | — |
+| PR-70c | Accepted 2026-12-13 | `6ae268c` | the maker waits while a leg would meet its other quote; no `self-trade` to an example agent but `crosser` at seeds 1 to 8 of four scenarios; a `spread` of 0 keeps the bid alone (stated) |
+| PR-71 | Next (M3) | — | — |
+| PR-72 to PR-75 | Not started | — | — |
