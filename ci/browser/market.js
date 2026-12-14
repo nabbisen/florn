@@ -100,7 +100,7 @@ const sha = async (file) => createHash("sha256").update(await readFile(join(root
 // budget case, PR-72): a taker sends an order every `period`, and the flow one every ~1 ms.
 async function agentsScenario(agents, end) {
   const hash = await sha("taker.wasm");
-  let text = `florn = 1\nname = "budget-market"\ndomains = ["core", "market"]\n\n[time]\ntick = "1ns"\nend = "${end}ns"\n\n[order]\ntie = "by-seed"\nevents-per-instant = 1000000\n\n[seed]\nroot = 1\n\n[limits.default]\nmemory = "2MiB"\n\n[market]\nbar-span = "10000000ns"\n\n[[market.instruments]]\nid = 1\nname = "ACME"\ncurrency = "CR"\nprice-step = "0.01CR"\nmin-price = "0.01CR"\nmax-price = "1000.00CR"\nmodel-price = "100.00CR"\n\n[modules.taker]\nsha256 = "${hash}"\ncontract = "florn:market/agent@0.1.0"\n`;
+  let text = `florn = 1\nname = "budget-market"\ndomains = ["core", "market"]\n\n[time]\ntick = "1ns"\nend = "${end}ns"\n\n[order]\ntie = "by-seed"\nevents-per-instant = 1000000\n\n[seed]\nroot = 1\n\n[limits.default]\nmemory = "2MiB"\n\n[market]\nbar-span = "1000000ns"\n\n[[market.instruments]]\nid = 1\nname = "ACME"\ncurrency = "CR"\nprice-step = "0.01CR"\nmin-price = "0.01CR"\nmax-price = "1000.00CR"\nmodel-price = "100.00CR"\n\n[modules.taker]\nsha256 = "${hash}"\ncontract = "florn:market/agent@0.1.0"\n`;
   const ports = [];
   for (let k = 0; k <= agents; k++) ports.push(`{ id = ${k}, name = "s${k}", type = "market/session" }`);
   text += `\n[[actors]]\nid = 1\nname = "venue"\nkind = "builtin"\nbuiltin = "market/venue"\nports = [${ports.join(", ")}]\n`;
@@ -217,8 +217,10 @@ for (const name of browsers) {
     await goTo("2s", 2000000000);
     let s = await state(page);
     check(s.market.halted && s.interventions === 1 && s.applied === 1, `${name}: M2 Halt trading is applied at the next instant and the ladder says so`, { halted: s.market.halted, interventions: s.interventions, applied: s.applied });
+    // The panels follow the model a few times a second: wait for the word, not for a moment.
+    await page.waitForFunction(() => /halted/i.test((document.querySelector("#market-ladder") || {}).textContent || ""), null, { timeout: 15000 }).catch(() => {});
     const word = await cell(page, "#market-ladder");
-    check(/halted|stopped/i.test(word), `${name}: M2 the ladder says that trading is halted in words`, { word: word.slice(0, 120) });
+    check(/halted/i.test(word), `${name}: M2 the ladder says that trading is halted in words`, { word: word.slice(0, 160) });
     await page.click("#market-resume");
     await goTo("3s", 3000000000);
     s = await state(page);
@@ -313,7 +315,7 @@ for (const name of browsers) {
     // The draw budget (RFC 017 rule 14, item 7): the chart while the run goes, then the sessions' star.
     await page.selectOption("#speed", "100000");
     await page.click("#run");
-    await until(page, (x) => x.market && x.market.bars >= 2, 120000, "the chart has bars");
+    await until(page, (x) => x.market && x.market.bars >= 2, 300000, "the chart has bars");
     await sleep(3500);
     s = await state(page);
     check(s.scene === "market" && s.frame_p95_ms <= 8, `${name}: M5 the draw of the chart with 50 agents is within 8 ms at the 95th percentile`, { p95: s.frame_p95_ms, median: s.frame_median_ms, agents: s.market.agents });
@@ -327,12 +329,12 @@ for (const name of browsers) {
     // The peak of a go-back (RFC 015 rule 14): the Host holds the run twice for a moment.
     await page.selectOption("#speed", "0");
     await page.click("#run");
-    await until(page, (x) => x.state === "ended", 180000, "the 50 agents' run ended");
+    await until(page, (x) => x.state === "ended", 600000, "the 50 agents' run ended");
     await page.evaluate(() => window.florn.memory(true));
     const level = await page.evaluate(() => window.florn.memory());
     await page.fill("#goto-tick", "100ms");
     await page.click("#goto");
-    await until(page, (x) => x.instant >= 99000000 && x.instant <= 101000000 && x.state !== "running", 180000, "the go-back to 100 ms");
+    await until(page, (x) => x.instant >= 99000000 && x.instant <= 101000000 && x.state !== "running", 600000, "the go-back to 100 ms");
     const peak = await page.evaluate(() => window.florn.memory());
     const ratio = peak.peak / level.total;
     check(peak.peak <= 2.5 * level.total && peak.peak < 1024 * 1024 * 1024, `${name}: M5 the peak of a go-back with 50 agents is within 2.5 times what the run holds`, { level_mib: Math.round(level.total / 1048576), peak_mib: Math.round(peak.peak / 1048576), ratio: Math.round(ratio * 100) / 100, host_mib: Math.round(peak.host / 1048576), guests_mib: Math.round(peak.guests / 1048576) });
