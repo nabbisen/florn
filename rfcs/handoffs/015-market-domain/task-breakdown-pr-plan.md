@@ -74,5 +74,5 @@ Entry point: [`README.md`](./README.md). One unit per change, in this order; a u
 | PR-70c | Accepted 2026-12-13 | `6ae268c` | the maker waits while a leg would meet its other quote; no `self-trade` to an example agent but `crosser` at seeds 1 to 8 of four scenarios; a `spread` of 0 keeps the bid alone (stated) |
 | PR-71 | Accepted 2026-12-13 | `40af302` | the market's series, bars merged as bars, the bar in progress, ladder and profit table from the inspection, money and lots as words, candles in one ink; PR-72 takes plurals, a fault's time and the "≈" of a merged volume |
 | PR-71a | Accepted 2026-12-14 | `2ef96d9` | each `rejected` is a notice `market.order-rejected` in the log; the default timeline shows it but a cancel refused `order-unknown`; no digest moved; the lab refuses 1 to 3 a run |
-| PR-72 | Next | — | — |
+| PR-72 | Returned 2026-12-14: CI red (M2 the ladder's halted word in Chromium and WebKit; M5 with 50 agents in WebKit); rulings given for the resubmission | `c2e4eec`, `fb4cf0e` | — |
 | PR-73 to PR-75 | Not started | — | — |
