@@ -185,6 +185,7 @@ The codes of RFC 001 to 006 and the external design, with their parameters, seve
 | `package.partial` | `missing: count` | warning | file | nothing |
 | `package.entry-mismatch` | `entry: text`, `declared: text`, `actual: text` | error | file | command |
 | `file.too-large` | `kind: enum(file-kind)`, `size: bytes`, `maximum: bytes` | error | file | command |
+| `export.too-large` | `kind: enum(file-kind)`, `size: bytes`, `maximum: bytes`, `without-trace: bytes` | error | file | command |
 | `file.unreadable` | `kind: enum(file-kind)`, `reason: text` | error | file | command |
 | `export.preview` | `kind: enum(file-kind)`, `size: bytes`, `payloads: enum(yes-no)` | info | file | nothing |
 | `replay.matched` | `points: count` | info | run | nothing |

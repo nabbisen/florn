@@ -59,3 +59,34 @@ fn the_unit_follows_the_number_when_there_is_one() {
     amount.unit.clear();
     assert_eq!(amount_text(&amount), "100.50");
 }
+
+#[test]
+fn a_count_of_ticks_is_also_said_as_a_time_and_nothing_else_is() {
+    let ticks = |value| Amount {
+        value,
+        scale: at(1, 0),
+        unit: "ticks".into(),
+    };
+    // Hand-worked: 20,000,000 ticks of 1 ns are 20 ms; of 1 µs, 20 s.
+    assert_eq!(
+        amount_in_run(&ticks(20_000_000), 1e-9),
+        "20000000 ticks (20 ms)"
+    );
+    assert_eq!(
+        amount_in_run(&ticks(20_000_000), 1e-6),
+        "20000000 ticks (20 s)"
+    );
+    let money = Amount {
+        value: 10_050,
+        scale: at(1, 2),
+        unit: "CR".into(),
+    };
+    assert_eq!(amount_in_run(&money, 1e-9), "100.50 CR");
+    // A scaled count of ticks is not a count of whole ticks.
+    let scaled = Amount {
+        value: 5,
+        scale: at(1, 2),
+        unit: "ticks".into(),
+    };
+    assert_eq!(amount_in_run(&scaled, 1e-9), "0.05 ticks");
+}

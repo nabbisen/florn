@@ -213,6 +213,16 @@ pub(super) fn Canvas(shared: Shared) -> impl IntoView {
                 s.rev.update(|r| *r += 1);
                 return true;
             }
+            // The market's second scene returns to the chart with the same key.
+            if matches!(ev.key().as_str(), "t" | "T") && vm.workspace.switchable() {
+                if vm.workspace.switch_scene() {
+                    s.view.borrow_mut().fit(&mut vm);
+                }
+                drop(vm);
+                s.flush();
+                s.rev.update(|r| *r += 1);
+                return true;
+            }
             let vp = &mut vm.topology.viewport;
             let centre = Point {
                 x: vp.size.x / 2.0,

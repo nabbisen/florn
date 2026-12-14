@@ -60,6 +60,7 @@
   "save_scenario": "Save scenario",
   "import_module": "Import module…",
   "export_record": "Export run record…",
+  "export_lean": "Export the record without its trace and payloads",
   "replay_record": "Replay a run record…",
   "replay_note": "Replay executes the run again from its inputs and applies the recorded interventions at their instants; playback would only display a trace.",
   "preview_title": "Export preview",

@@ -128,6 +128,10 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: ci/browser
         run: node journeys.js --browsers ${{ matrix.browsers }}
+      - name: The market's journeys (RFC 017 rules 6, 7 and 14; the budgets and the export of a large record)
+        if: ${{ !cancelled() }}
+        working-directory: ci/browser
+        run: node market.js --browsers ${{ matrix.browsers }}
       # A journey whose digest was read before the run-state answer came, or that differs from the
       # recorded one, leaves its run record here, to be replayed natively (`florn replay`).
       - name: Records of a journey whose digest differs, if any

@@ -210,14 +210,31 @@ if ("serviceWorker" in navigator && query.get("sw") !== "0") {
   );
 }
 
+const memoryAsked = new Map();
+let memoryAsks = 0;
+// The memory of the Host and the guests, and its peak since the last reset (PR-72's measurements).
+function memory(reset = false) {
+  const id = (memoryAsks += 1);
+  return new Promise((resolve) => {
+    memoryAsked.set(id, resolve);
+    worker.postMessage({ type: "memory", id, reset });
+  });
+}
+
 worker.onmessage = async (e) => {
   const m = e.data;
+  if (m.type === "memory") {
+    const resolve = memoryAsked.get(m.id);
+    memoryAsked.delete(m.id);
+    if (resolve) resolve({ host: m.host, guests: m.guests, total: m.total, peak: m.peak });
+    return;
+  }
   if (m.type === "ready") {
     worker.postMessage({ type: "shell", capacity: capacity(), ring, pace: Math.round(pacing) });
     shell = await init();
     shell_start(bridge);
     // The journeys read the shell's facts here (checklist C20).
-    window.florn = { state: () => ({ ...JSON.parse(shell_state()), replies }), downloads, transport, reader, loadLab, violations };
+    window.florn = { state: () => ({ ...JSON.parse(shell_state()), replies }), downloads, transport, reader, loadLab, violations, memory };
     try {
       const labs = await (await fetch("labs.txt")).text();
       shell_labs(labs);

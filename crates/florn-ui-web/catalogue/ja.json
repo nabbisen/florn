@@ -136,6 +136,7 @@
  "code.package.partial": "パッケージにはモジュールが{missing}個足りません。",
  "code.package.entry-mismatch": "パッケージのエントリ{entry}は{declared}を宣言していますが、ハッシュは{actual}です。",
  "code.file.too-large": "{kind}ファイルは{size}です。読み込むのは最大{maximum}までです。",
+ "code.export.too-large": "{kind}は約{size}になり、このページで組み立てられる{maximum}を超えます。トレースとペイロードを除くと約{without-trace}です。",
  "code.file.unreadable": "{kind}ファイルを読めませんでした：{reason}。",
  "code.export.preview": "{kind}のエクスポートは{size}になります。ペイロードのバイト列を含む：{payloads}。",
  "code.replay.matched": "再実行は記録と{points}個すべての保存点で一致しました。",

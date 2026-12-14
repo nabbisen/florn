@@ -1,0 +1,381 @@
+// The market's journeys in the browser (PR-72; RFC 017 rules 6, 7, 11 and 14, RFC 016 rule 14;
+// checklists B-72 and the export row of the plan): the workspace of the market and the measurements
+// the plan moved here from PR-69, in each browser, through the application's own controls.
+//
+//   M1  The chart's keyboard cursor by bar and the table that reads it; the ladder and the
+//       profit and loss table; rise and fall told in words as well as by shape; the sessions as
+//       the second view; the session's market data delay in its inspector; the model's statement.
+//   M2  Halt, resume and move the model price; a message's decoding shows prices as amounts.
+//   M3  The label sets equal in both languages (the market's words).
+//   M4  The export of a run record never crashes the page: `flood`'s record is refused before it
+//       is assembled, with its size, and the record without its trace is offered and written.
+//   M5  The draw budget with 50 agents (p95 at most 8 ms), the peak of a go-back with 50 agents,
+//       and the venue's inspection with 20,000 resting orders, measured in the page.
+//
+// Usage: node market.js --browsers chromium,firefox[,webkit] [--port N]
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { readFile, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
+import { chromium, firefox, webkit } from "playwright";
+import { startServer } from "./serve.js";
+
+const arg = (k, d) => {
+  const i = process.argv.indexOf(k);
+  return i >= 0 ? process.argv[i + 1] : d;
+};
+const browsers = arg("--browsers", "chromium").split(",");
+const engines = { chromium, firefox, webkit };
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+
+const { server, origin } = await startServer({ www: join(root, "crates/florn-ui-web/www"), scenarios: join(root, "scenarios"), port: parseInt(arg("--port", "0"), 10) });
+let failures = 0;
+function check(ok, what, detail) {
+  if (!ok) failures += 1;
+  console.log(JSON.stringify({ check: what, ok: Boolean(ok), ...(detail || {}) }));
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const state = (page) => page.evaluate(() => window.florn && window.florn.state());
+async function until(page, pred, timeout = 60000, what = "condition") {
+  const t0 = Date.now();
+  for (;;) {
+    const s = await state(page);
+    if (s && pred(s)) return s;
+    if (Date.now() - t0 > timeout) {
+      const brief = s && { state: s.state, instant: s.instant, records: s.records, notices: s.notices, codes: (s.codes || []).slice(-8) };
+      throw new Error(`${what}: not within ${timeout} ms: ${JSON.stringify(brief)}`);
+    }
+    await sleep(100);
+  }
+}
+// WebKit tabs through form fields only unless the person presses Option with Tab.
+const tabKey = "Tab";
+async function openApp(context, query = "") {
+  const page = await context.newPage({ viewport: { width: 1400, height: 900 } });
+  const errors = [];
+  page.on("console", (m) => {
+    if (m.type() === "error" && !/Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline'/.test(m.text())) errors.push(m.text());
+  });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.goto(`${origin}/index.html${query}`);
+  await page.waitForFunction(() => window.florn && window.florn.state().admitted >= 2, null, { timeout: 60000 });
+  return { page, errors };
+}
+const openLab = async (page, name, nodes) => {
+  await page.evaluate((n) => window.florn.loadLab(n), name);
+  await until(page, (s) => s.state === "ready" && (nodes === undefined || s.nodes === nodes), 30000, `lab ${name} ready`);
+};
+async function runToEnd(page, speed = "0") {
+  await page.selectOption("#speed", speed);
+  await page.click("#run");
+  await until(page, (s) => s.state === "ended", 180000, "run ended");
+}
+async function importModule(page, file) {
+  const before = (await state(page)).admitted;
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#import-module")]);
+  await chooser.setFiles(join(root, "scenarios/modules", file));
+  await until(page, (x) => x.admitted > before, 20000, `${file} admitted`);
+}
+// Open a scenario file and wait until the page shows its market with this many agents and flows.
+async function openScenarioFile(page, path, actors) {
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#open-scenario")]);
+  await chooser.setFiles(path);
+  // Its actors are listed (the market's chart has no data before the run).
+  await page.waitForFunction((n) => document.querySelectorAll("button.actor").length === n, actors, { timeout: 60000 });
+  await until(page, (x) => x.state === "ready", 30000, `${path} ready`);
+}
+// Select a connection by clicking its middle on the canvas (between its two actors).
+async function selectLink(page, a, b) {
+  const box = await page.locator("#topology").boundingBox();
+  const pos = (await state(page)).positions;
+  const [x1, y1] = pos[String(a)], [x2, y2] = pos[String(b)];
+  await page.mouse.click(box.x + (x1 + x2) / 2, box.y + (y1 + y2) / 2);
+}
+const cell = async (page, sel) => ((await page.textContent(sel)) || "").trim();
+const sha = async (file) => createHash("sha256").update(await readFile(join(root, "scenarios/modules", file))).digest("hex");
+
+
+// A market of `agents` takers around one venue and one flow, every session at 1 ms (the plan's
+// budget case, PR-72): a taker sends an order every `period`, and the flow one every ~1 ms.
+async function agentsScenario(agents, end) {
+  const hash = await sha("taker.wasm");
+  let text = `florn = 1\nname = "budget-market"\ndomains = ["core", "market"]\n\n[time]\ntick = "1ns"\nend = "${end}ns"\n\n[order]\ntie = "by-seed"\nevents-per-instant = 1000000\n\n[seed]\nroot = 1\n\n[limits.default]\nmemory = "2MiB"\n\n[market]\nbar-span = "10000000ns"\n\n[[market.instruments]]\nid = 1\nname = "ACME"\ncurrency = "CR"\nprice-step = "0.01CR"\nmin-price = "0.01CR"\nmax-price = "1000.00CR"\nmodel-price = "100.00CR"\n\n[modules.taker]\nsha256 = "${hash}"\ncontract = "florn:market/agent@0.1.0"\n`;
+  const ports = [];
+  for (let k = 0; k <= agents; k++) ports.push(`{ id = ${k}, name = "s${k}", type = "market/session" }`);
+  text += `\n[[actors]]\nid = 1\nname = "venue"\nkind = "builtin"\nbuiltin = "market/venue"\nports = [${ports.join(", ")}]\n`;
+  text += `\n[[actors]]\nid = 2\nname = "flow"\nkind = "builtin"\nbuiltin = "market/flow"\nports = [{ id = 0, name = "venue", type = "market/session" }]\n[actors.config]\nmean-gap = "1000000ns"\nmax-offset = 10\nmax-size = 10\nmarket-orders-per-thousand = 100\nmax-walk = 2\n`;
+  text += `\n[[connections]]\nid = 100\nname = "flow"\ntype = "market/session"\nports = ["venue.s0", "flow.venue"]\n[connections.attrs]\nlatency = "1000000ns"\n`;
+  for (let k = 0; k < agents; k++) {
+    text += `\n[[actors]]\nid = ${3 + k}\nname = "t${k}"\nkind = "module"\nmodule = "taker"\nports = [{ id = 0, name = "venue", type = "market/session" }]\n[actors.config]\nperiod = "${(1 + (k % 5)) * 1000000}ns"\nsize = 1\n`;
+    text += `\n[[connections]]\nid = ${101 + k}\nname = "t${k}"\ntype = "market/session"\nports = ["venue.s${k + 1}", "t${k}.venue"]\n[connections.attrs]\nlatency = "1000000ns"\n`;
+  }
+  return text;
+}
+// 20 flows with 1,000 resting orders each: the sums' maximum of 20,000 (RFC 015 rule 3), none crossing.
+function restingScenario() {
+  let text = `florn = 1\nname = "budget-book"\ndomains = ["core", "market"]\n\n[time]\ntick = "1ns"\nend = "300000000ns"\n\n[order]\ntie = "by-seed"\nevents-per-instant = 1000000\n\n[seed]\nroot = 1\n\n[limits.default]\nmemory = "2MiB"\n\n[market]\nbar-span = "100000000ns"\n\n[[market.instruments]]\nid = 1\nname = "ACME"\ncurrency = "CR"\nprice-step = "0.01CR"\nmin-price = "0.01CR"\nmax-price = "1000.00CR"\nmodel-price = "100.00CR"\n`;
+  const ports = [];
+  for (let k = 0; k < 20; k++) ports.push(`{ id = ${k}, name = "s${k}", type = "market/session" }`);
+  text += `\n[[actors]]\nid = 1\nname = "venue"\nkind = "builtin"\nbuiltin = "market/venue"\nports = [${ports.join(", ")}]\n`;
+  for (let k = 0; k < 20; k++) {
+    text += `\n[[actors]]\nid = ${2 + k}\nname = "f${k}"\nkind = "builtin"\nbuiltin = "market/flow"\nports = [{ id = 0, name = "venue", type = "market/session" }]\n[actors.config]\nmean-gap = "50000ns"\nmax-offset = 1000\nmax-size = 1\nmarket-orders-per-thousand = 0\nmax-walk = 0\n`;
+    text += `\n[[connections]]\nid = ${100 + k}\nname = "f${k}"\ntype = "market/session"\nports = ["venue.s${k}", "f${k}.venue"]\n[connections.attrs]\nlatency = "1000000ns"\nmax-resting = 1000\nmax-in-flight = 50\n`;
+  }
+  return text;
+}
+
+for (const name of browsers) {
+  const browser = await engines[name].launch();
+  const dir = await mkdtemp(join(tmpdir(), "florn-market-"));
+  const context = await browser.newContext({ acceptDownloads: true });
+  console.log(`\n== ${name} ==`);
+
+  // M1
+  try {
+    const { page, errors } = await openApp(context);
+    await openLab(page, "market-latency");
+    await runToEnd(page);
+    let s = await state(page);
+    check(s.scene === "market" && s.market.bars >= 4 && s.market.agents === 2 && s.market.flows === 1, `${name}: M1 the market opens to its chart with its bars, agents and flow`, { scene: s.scene, market: s.market });
+    // The chart is one Tab stop, reached within the bound from the run control (RFC 017 rule 6).
+    await page.focus("#run");
+    let presses = 0;
+    for (; presses < 80; presses++) {
+      await page.keyboard.press(tabKey);
+      if (await page.evaluate(() => document.activeElement && document.activeElement.id === "topology")) break;
+    }
+    check(presses < 48, `${name}: M1 the chart is reached by keyboard within 48 presses of the run control`, { presses: presses + 1 });
+    // The cursor moves by one bar and the twin table reads the bar at it.
+    await page.keyboard.press("Home");
+    await sleep(300);
+    const first = await cell(page, '#market-twin [data-cell="from"]');
+    const way = await cell(page, '#market-twin [data-cell="way"]');
+    await page.keyboard.press("ArrowRight");
+    await sleep(300);
+    const second = await cell(page, '#market-twin [data-cell="from"]');
+    check(first !== second && /rise|fall|flat/.test(way), `${name}: M1 the arrow moves the cursor by one bar and the table reads it with the direction in words`, { first, second, way });
+    await page.keyboard.press("End");
+    await sleep(300);
+    s = await state(page);
+    check(s.market.cursor !== null, `${name}: M1 End puts the cursor on the last bar`, { cursor: s.market.cursor });
+    const live = await cell(page, "#market-live");
+    check(/open .* CR/.test(live) && /close/.test(live), `${name}: M1 the cursor's bar is said in the live region`, { live });
+    // The ladder and the profit table are document tables with their words; both regions are reachable.
+    const ladder = await page.locator('#market-ladder-table [data-cell="side"]').allTextContents();
+    check(ladder.some((w) => /^sell/.test(w)) && ladder.some((w) => /^buy/.test(w)), `${name}: M1 the ladder's sides are told in words`, { ladder });
+    const pnl = await page.locator('#market-profit-table [data-cell="pnl"]').allTextContents();
+    check(pnl.length >= 3 && pnl.every((t) => /\((gain|loss|even)\)/.test(t)), `${name}: M1 a profit and loss is told as gain, loss or even in words`, { pnl });
+    // The sessions as the second view, one key away; the venue stands in the middle.
+    await page.focus("#topology");
+    await page.keyboard.press("t");
+    await sleep(500);
+    s = await state(page);
+    const pos = Object.values(s.positions);
+    const venue = s.positions["1"];
+    const others = Object.entries(s.positions).filter(([k]) => k !== "1").map(([, p]) => p);
+    const mid = [others.reduce((a, p) => a + p[0], 0) / others.length, others.reduce((a, p) => a + p[1], 0) / others.length];
+    check(s.scene === "topology" && pos.length === 4 && Math.hypot(venue[0] - mid[0], venue[1] - mid[1]) < 40, `${name}: M1 T shows the sessions' topology with the venue in the middle`, { scene: s.scene, venue, mid });
+    await page.keyboard.press("t");
+    await sleep(300);
+    check((await state(page)).scene === "market", `${name}: M1 T again returns to the chart`, {});
+    // The inspectors: the venue and the flow say the model is a model; a session shows the market
+    // data's delay, which is its latency and one tick (RFC 016 rule 14).
+    await page.click('button.actor[data-actor="1"]');
+    await sleep(500);
+    check(await page.isVisible("#inspector-statement"), `${name}: M1 the venue's inspector states that the market is a model`, {});
+    await page.click('button.actor[data-actor="2"]');
+    await sleep(500);
+    check(await page.isVisible("#inspector-statement"), `${name}: M1 the flow's inspector states that the market is a model`, {});
+    await page.focus("#topology");
+    await page.keyboard.press("t");
+    await sleep(500);
+    await selectLink(page, 1, 4);
+    await sleep(500);
+    const delay = await cell(page, 'dd[data-inspect="market data delay"]');
+    const latency = await cell(page, 'dd[data-inspect="latency"]');
+    check(/20 ms/.test(latency) && /20 ms/.test(delay) && delay !== latency, `${name}: M1 a session's inspector shows the market data's delay, its latency and one tick`, { latency, delay });
+    check(!(await page.isVisible("#inspector-statement")), `${name}: M1 a session's inspector does not repeat the statement`, {});
+    check(errors.length === 0, `${name}: M1 no error of the application in the console`, { errors: errors.slice(0, 3) });
+    await page.close();
+  } catch (err) {
+    check(false, `${name}: M1`, { error: String(err).split("\n").slice(0, 6).join(" | ") });
+  }
+
+  // M2: halt, resume and move the model price are interventions of the market's own kinds, applied
+  // at the next instant; a price in a message's decoding is an amount, never a count of steps.
+  try {
+    const { page, errors } = await openApp(context);
+    await openLab(page, "market-latency");
+    const goTo = async (text, tick) => {
+      await page.fill("#goto-tick", String(text));
+      await page.click("#goto");
+      return until(page, (x) => x.instant >= tick - 1000000 && x.state !== "running", 120000, `at ${text}`);
+    };
+    await goTo("1s", 1000000000);
+    await page.click("#market-halt");
+    await goTo("2s", 2000000000);
+    let s = await state(page);
+    check(s.market.halted && s.interventions === 1 && s.applied === 1, `${name}: M2 Halt trading is applied at the next instant and the ladder says so`, { halted: s.market.halted, interventions: s.interventions, applied: s.applied });
+    const word = await cell(page, "#market-ladder");
+    check(/halted|stopped/i.test(word), `${name}: M2 the ladder says that trading is halted in words`, { word: word.slice(0, 120) });
+    await page.click("#market-resume");
+    await goTo("3s", 3000000000);
+    s = await state(page);
+    check(!s.market.halted && s.applied === 2, `${name}: M2 Resume trading opens it again`, { halted: s.market.halted, applied: s.applied });
+    const before = s.market.last_price;
+    await page.fill("#market-price", "110");
+    await page.click("#market-price-go");
+    await goTo("4s", 4000000000);
+    s = await state(page);
+    check(s.applied === 3 && Math.abs(s.market.last_price - before) > 0, `${name}: M2 moving the model price is applied and the flow follows it`, { applied: s.applied, before, after: s.market.last_price });
+    await page.fill("#market-price", "5000");
+    await page.click("#market-price-go");
+    await sleep(500);
+    s = await state(page);
+    check(s.codes.some((c) => c === "market.price-bounds") && s.interventions === 3, `${name}: M2 a model price outside the instrument's bounds is refused with its code`, { codes: s.codes.slice(-3), interventions: s.interventions });
+    // A message to or from the venue decodes with prices as amounts (OBS-006).
+    await page.click('input.kind-filter[data-kind="activation"]');
+    await sleep(500);
+    const rows = page.locator("#timeline li.row");
+    const count = await rows.count();
+    let decoded = "";
+    for (let i = 0; i < Math.min(count, 200) && !/price=\d+\.\d\d CR/.test(decoded); i++) {
+      await rows.nth(i).locator("button").first().click();
+      await sleep(150);
+      if (/Message|メッセージ/.test(await page.textContent("#inspector-kind"))) {
+        await sleep(300);
+        decoded = (await page.textContent('dd[data-fact="decoded"]')) || "";
+      }
+    }
+    check(/price=\d+\.\d\d CR/.test(decoded) && !/price=\d+ /.test(decoded.replace(/price=\d+\.\d\d CR/g, "")), `${name}: M2 a market message's decoding shows its price as an amount`, { decoded: decoded.slice(0, 160) });
+    check(errors.length === 0, `${name}: M2 no error of the application in the console`, { errors: errors.slice(0, 3) });
+    await page.close();
+  } catch (err) {
+    check(false, `${name}: M2`, { error: String(err).split("\n").slice(0, 6).join(" | ") });
+  }
+
+  // M3: the market's words are in both languages, and the page switches without a reload.
+  try {
+    const { page } = await openApp(context);
+    await openLab(page, "market-latency");
+    await runToEnd(page);
+    const en = { view: await cell(page, "#market-view"), halt: await cell(page, "#market-halt"), ladder: await cell(page, "#market-ladder-title") };
+    await page.click("#lang-ja");
+    await sleep(500);
+    const ja = { view: await cell(page, "#market-view"), halt: await cell(page, "#market-halt"), ladder: await cell(page, "#market-ladder-title") };
+    check(Object.keys(en).every((k) => en[k] && ja[k] && en[k] !== ja[k] && /[぀-ヿ一-鿿]/.test(ja[k])), `${name}: M3 the market's words change language without a reload`, { en, ja });
+    const pnl = await page.locator('#market-profit-table [data-cell="pnl"]').allTextContents();
+    check(pnl.length >= 3 && pnl.every((t) => /（(利益|損失|損益なし)）|\((利益|損失|損益なし)\)/.test(t)), `${name}: M3 gain, loss and even are told in Japanese too`, { pnl });
+    await page.click("#lang-en");
+    await page.close();
+  } catch (err) {
+    check(false, `${name}: M3`, { error: String(err).split("\n").slice(0, 6).join(" | ") });
+  }
+
+  // M4: the export of a run record never crashes the page. `flood`'s record is far beyond what the
+  // page assembles; it is refused before any of it is, with its size, and the record without its
+  // trace and payloads is offered and written.
+  try {
+    const { page, errors } = await openApp(context);
+    await openLab(page, "flood");
+    await runToEnd(page);
+    await page.click("#export-record");
+    await until(page, (x) => x.codes.includes("export.too-large"), 60000, "the refusal");
+    await page.waitForSelector("#export-lean", { timeout: 10000 }).catch(() => {});
+    const previewShown = await page.isVisible("#export-preview");
+    const offered = await page.isVisible("#export-lean");
+    const notices = (await page.locator("#notices").textContent()) || "";
+    check(!previewShown && offered && /MiB|GiB/.test(notices) && /128/.test(notices), `${name}: M4 flood's record is refused before it is assembled, with its size and the most the page assembles, and the lean one is offered`, { previewShown, offered, notice: notices.slice(0, 220) });
+    await page.click("#export-lean");
+    await page.waitForSelector("#export-preview", { timeout: 20000 });
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), page.click("#export-confirm")]);
+    const file = join(dir, "flood-lean.florn-run");
+    await download.saveAs(file);
+    const bytes = (await readFile(file)).length;
+    check(bytes > 0 && bytes < 1024 * 1024, `${name}: M4 the record without its trace is written, small`, { bytes });
+    const alive = await state(page);
+    check(alive.state === "ended" && errors.length === 0, `${name}: M4 the page is alive and quiet after the refusal`, { state: alive.state, errors: errors.slice(0, 3) });
+    await page.close();
+  } catch (err) {
+    check(false, `${name}: M4`, { error: String(err).split("\n").slice(0, 6).join(" | ") });
+  }
+
+  // M5: the budgets, in a context of their own after the rest (a market of 50 agents is a load).
+  const heavy = await browser.newContext({ acceptDownloads: true });
+  try {
+    await writeFile(join(dir, "agents.toml"), await agentsScenario(50, 600000000));
+    const { page, errors } = await openApp(heavy);
+    await importModule(page, "taker.wasm");
+    await openScenarioFile(page, join(dir, "agents.toml"), 52);
+    let s = await state(page);
+    check(s.state === "ready", `${name}: M5 the market of 50 agents opens`, { state: s.state });
+    // The draw budget (RFC 017 rule 14, item 7): the chart while the run goes, then the sessions' star.
+    await page.selectOption("#speed", "100000");
+    await page.click("#run");
+    await until(page, (x) => x.market && x.market.bars >= 2, 120000, "the chart has bars");
+    await sleep(3500);
+    s = await state(page);
+    check(s.scene === "market" && s.frame_p95_ms <= 8, `${name}: M5 the draw of the chart with 50 agents is within 8 ms at the 95th percentile`, { p95: s.frame_p95_ms, median: s.frame_median_ms, agents: s.market.agents });
+    await page.click("#pause");
+    await page.focus("#topology");
+    await page.keyboard.press("t");
+    await sleep(3500);
+    s = await state(page);
+    check(s.scene === "topology" && s.frame_p95_ms <= 8, `${name}: M5 the draw of the sessions' star of 52 actors is within 8 ms at the 95th percentile`, { p95: s.frame_p95_ms, median: s.frame_median_ms, nodes: s.nodes });
+    await page.keyboard.press("t");
+    // The peak of a go-back (RFC 015 rule 14): the Host holds the run twice for a moment.
+    await page.selectOption("#speed", "0");
+    await page.click("#run");
+    await until(page, (x) => x.state === "ended", 180000, "the 50 agents' run ended");
+    await page.evaluate(() => window.florn.memory(true));
+    const level = await page.evaluate(() => window.florn.memory());
+    await page.fill("#goto-tick", "100ms");
+    await page.click("#goto");
+    await until(page, (x) => x.instant >= 99000000 && x.instant <= 101000000 && x.state !== "running", 180000, "the go-back to 100 ms");
+    const peak = await page.evaluate(() => window.florn.memory());
+    const ratio = peak.peak / level.total;
+    check(peak.peak <= 2.5 * level.total && peak.peak < 1024 * 1024 * 1024, `${name}: M5 the peak of a go-back with 50 agents is within 2.5 times what the run holds`, { level_mib: Math.round(level.total / 1048576), peak_mib: Math.round(peak.peak / 1048576), ratio: Math.round(ratio * 100) / 100, host_mib: Math.round(peak.host / 1048576), guests_mib: Math.round(peak.guests / 1048576) });
+    check(errors.length === 0, `${name}: M5 no error of the application in the console (50 agents)`, { errors: errors.slice(0, 3) });
+    await page.close();
+  } catch (err) {
+    check(false, `${name}: M5 (50 agents)`, { error: String(err).split("\n").slice(0, 6).join(" | ") });
+  }
+  try {
+    await writeFile(join(dir, "book.toml"), restingScenario());
+    const { page, errors } = await openApp(heavy);
+    await openScenarioFile(page, join(dir, "book.toml"), 21);
+    await runToEnd(page);
+    await page.click('button.actor[data-actor="1"]');
+    const t0 = Date.now();
+    await page.waitForSelector('#inspector-inspection dd[data-inspect="sessions"]', { timeout: 60000 });
+    const took = Date.now() - t0;
+    const facts = (await page.locator("#inspector-inspection").textContent()) || "";
+    const s = await state(page);
+    // The book holds the sums' maximum: the sessions' resting orders, summed from the table.
+    const resting = await page.evaluate(() => {
+      const t = document.querySelector('#inspector-inspection dd[data-inspect="sessions"] table');
+      if (!t) return -1;
+      const head = [...t.querySelectorAll("th")].map((h) => h.textContent.trim().toLowerCase());
+      const col = head.findIndex((h) => h.includes("resting"));
+      let sum = 0;
+      for (const tr of t.querySelectorAll("tbody tr")) {
+        const cells = [...tr.children];
+        sum += parseInt((cells[col] ? cells[col].textContent : "0").replace(/[^0-9]/g, ""), 10) || 0;
+      }
+      return sum;
+    });
+    check(resting >= 19000 && took <= 5000 && s.frame_p95_ms <= 8, `${name}: M5 the venue's inspection with ${resting} resting orders is shown within 5 s and the draw stays within 8 ms`, { resting, took_ms: took, p95: s.frame_p95_ms, facts: facts.length });
+    check(errors.length === 0, `${name}: M5 no error of the application in the console (the full book)`, { errors: errors.slice(0, 3) });
+    await page.close();
+  } catch (err) {
+    check(false, `${name}: M5 (the full book)`, { error: String(err).split("\n").slice(0, 6).join(" | ") });
+  }
+  await heavy.close();
+
+  await context.close();
+  await browser.close();
+}
+server.close();
+console.log(JSON.stringify({ failures }));
+process.exit(failures ? 1 : 0);

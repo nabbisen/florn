@@ -136,6 +136,7 @@
  "code.package.partial": "The package is missing {missing} modules.",
  "code.package.entry-mismatch": "The package entry {entry} declares {declared} but hashes to {actual}.",
  "code.file.too-large": "The {kind} file is {size}; at most {maximum} is read.",
+ "code.export.too-large": "The {kind} would be about {size}, more than the {maximum} this page can assemble. Without its trace and payloads it would be about {without-trace}.",
  "code.file.unreadable": "The {kind} file could not be read: {reason}.",
  "code.export.preview": "The {kind} export will be {size}; payload bytes included: {payloads}.",
  "code.replay.matched": "The replay matched the record at every one of {points} stored points.",

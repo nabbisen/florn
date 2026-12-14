@@ -19,6 +19,18 @@ const budget = new WebAssembly.Instance(new WebAssembly.Module(BUDGET_MODULE), {
 
 let host = null;
 let hostMemory = null;
+// The memory the page holds for the run: the Host's own and every live guest's, in bytes, and the
+// most it was at a sampling (after each control message, each paced slice and each growth of a
+// guest), for the measurement of a go-back's peak (PR-72). WebAssembly memories never shrink, so
+// a sample after the work is the peak of each; the sum's peak is what is kept here.
+let memoryPeak = 0;
+function memoryNow() {
+  let guests = 0;
+  for (const x of instances) if (x) guests += x.memory.buffer.byteLength;
+  const host = hostMemory ? hostMemory.buffer.byteLength : 0;
+  memoryPeak = Math.max(memoryPeak, host + guests);
+  return { host, guests, total: host + guests, peak: memoryPeak };
+}
 let hostView = null;
 let table = null;
 const modules = [];
@@ -594,6 +606,7 @@ function startShell(m) {
     const n = host.exports.florn_pump_bytes(shellPace);
     if (n > 0) postReplies();
     if (n !== 0) writeDisplay();
+    memoryNow();
   }, 16);
 }
 
@@ -608,6 +621,13 @@ self.onmessage = async (e) => {
     host.exports.florn_handle_bytes(give(bytes), bytes.length);
     postReplies();
     writeDisplay();
+    memoryNow();
+    return;
+  }
+  if (m.type === "memory") {
+    // The sum now and its peak since the last reset; `reset` starts the peak from now.
+    if (m.reset) memoryPeak = 0;
+    self.postMessage({ type: "memory", id: m.id, ...memoryNow() });
     return;
   }
   if (m.type === "pace") {

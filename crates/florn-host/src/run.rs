@@ -152,6 +152,10 @@ pub struct Options {
     /// A cap on the resident set when swapping (the conformance kit's pools of one and two);
     /// the probed capacity less the reserve otherwise.
     pub resident_limit: Option<u64>,
+    /// The most a run record the Host will assemble may weigh, as estimated before any of it is
+    /// (`Run::estimated_record_bytes`): a larger one is refused with `export.too-large`, since
+    /// the page would not hold it. `u64::MAX` for none (the native Host).
+    pub export_limit: u64,
 }
 
 impl Default for Options {
@@ -172,6 +176,7 @@ impl Default for Options {
             records_since_checkpoint: false,
             residency: Residency::Resident,
             resident_limit: None,
+            export_limit: u64::MAX,
         }
     }
 }
@@ -184,6 +189,10 @@ impl Options {
     /// The instances the Host keeps for itself out of the probed capacity when swapping (RFC
     /// 009 rule 14): the budget module's (RFC 005 rule 8).
     pub const RESIDENT_RESERVE: u64 = 1;
+    /// The run record the browser Host assembles at most: 128 MiB, four times the 32 MiB the
+    /// lab is sized to (RFC 016 rule 17), so that the file, the copy of the payloads it is made
+    /// from and the page's own copy of it stay well inside the page's memory.
+    pub const BROWSER_EXPORT_LIMIT: u64 = 128 * 1024 * 1024;
 
     /// The browser Host's options: its maxima (RFC 003 rule 19) and build name.
     pub fn browser() -> Self {
@@ -192,6 +201,7 @@ impl Options {
             host_build: "browser".into(),
             checkpoint_memory: 64 * 1024 * 1024,
             records_since_checkpoint: true,
+            export_limit: Self::BROWSER_EXPORT_LIMIT,
             ..Self::default()
         }
     }

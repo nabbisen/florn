@@ -13,6 +13,21 @@ impl<E: Engine> Controller<E> {
             ExportKind::RunRecord { trace, payloads } => match &mut self.run {
                 None => return self.notify(out, self.not_now("export")),
                 Some(run) => {
+                    // Refused before any of it is assembled when the page could not hold it:
+                    // with its size, the most it holds and what the record would be without its
+                    // trace and payloads, which is offered.
+                    let (size, lean) = run.estimated_record_bytes(trace, payloads);
+                    if size > self.options.export_limit {
+                        return out.push(Message::Notification(Code::ExportTooLarge.notification(
+                            Scope::file(file_kind.as_str()),
+                            vec![
+                                Value::Enum(file_kind.as_str().into()),
+                                Value::Bytes(size),
+                                Value::Bytes(self.options.export_limit),
+                                Value::Bytes(lean),
+                            ],
+                        )));
+                    }
                     // The whole trace, assembled by replay where the Host kept only the records
                     // since the last checkpoint (DATA-008).
                     let records = if trace { run.full_trace() } else { None };

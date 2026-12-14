@@ -21,5 +21,23 @@ pub fn amount_text(amount: &Amount) -> String {
     }
 }
 
+/// An amount as the inspector says it: a count of ticks is also said as a time in the run's tick
+/// (`20000000 ticks (20 ms)`, RFC 014 rule 9), every other amount as `amount_text` says it.
+pub fn amount_in_run(amount: &Amount, seconds_per_tick: f64) -> String {
+    let text = amount_text(amount);
+    if amount.unit == "ticks"
+        && amount.scale
+            == (Scale {
+                digits: 1,
+                places: 0,
+            })
+    {
+        let seconds = amount.value as f64 * seconds_per_tick;
+        format!("{text} ({})", crate::time::seconds_text(seconds))
+    } else {
+        text
+    }
+}
+
 #[cfg(test)]
 mod tests;

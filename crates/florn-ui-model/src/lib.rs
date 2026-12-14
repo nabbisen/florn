@@ -118,6 +118,15 @@ pub struct Status {
     pub swapping: Option<(u64, u64)>,
 }
 
+/// What is offered after a run record was refused as too large: the record without its trace
+/// and payloads, which the page can assemble.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExportOffer {
+    pub size: u64,
+    pub maximum: u64,
+    pub without_trace: u64,
+}
+
 /// The events and the timeline's lines from notifications, as they stood when the run moved
 /// back.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -367,6 +376,10 @@ pub struct ViewModel {
     pub exported: Option<Exported>,
     /// The export being previewed, for the confirmation to name the same kind.
     pub pending_export: Option<ExportKind>,
+    /// A run record the Host refused as too large for the page (`export.too-large`), with what
+    /// the record without its trace and payloads would weigh when that is within the maximum:
+    /// the one thing offered then. Cleared by the next export asked for.
+    pub export_offer: Option<ExportOffer>,
     /// Interventions undone by a move backward (RFC 009 rule 8), to re-apply or discard.
     pub undone: Vec<InterventionView>,
     /// A backward move that would undo interventions, waiting for the person's word (rule 19).
@@ -719,6 +732,7 @@ impl ViewModel {
     }
     /// Preview an export (§3.9: explicit and previewed), then write it with `confirm_export`.
     pub fn preview_export(&mut self, kind: ExportKind) {
+        self.export_offer = None;
         self.pending_export = Some(kind);
         self.command(Command::Export {
             kind,
@@ -726,6 +740,7 @@ impl ViewModel {
         });
     }
     pub fn confirm_export(&mut self, kind: ExportKind) {
+        self.export_offer = None;
         self.pending_export = Some(kind);
         self.command(Command::Export {
             kind,
@@ -756,7 +771,17 @@ impl ViewModel {
     pub fn take_exported(&mut self) -> Option<Exported> {
         self.exported.take()
     }
+    /// The record the Host refused as too large, without its trace and payloads: previewed.
+    pub fn export_without_trace(&mut self) {
+        if self.export_offer.is_some() {
+            self.preview_export(ExportKind::RunRecord {
+                trace: false,
+                payloads: false,
+            });
+        }
+    }
     pub fn dismiss_preview(&mut self) {
+        self.export_offer = None;
         self.preview = None;
         self.pending_export = None;
     }
@@ -1525,6 +1550,21 @@ impl ViewModel {
                     self.status.transport = Some(t.clone());
                 }
                 return;
+            }
+            "export.too-large" => {
+                if let (
+                    Some(Value::Bytes(size)),
+                    Some(Value::Bytes(max)),
+                    Some(Value::Bytes(lean)),
+                ) = (get("size"), get("maximum"), get("without-trace"))
+                {
+                    self.preview = None;
+                    self.export_offer = (lean <= max).then_some(ExportOffer {
+                        size: *size,
+                        maximum: *max,
+                        without_trace: *lean,
+                    });
+                }
             }
             "telemetry.dropped" => {
                 if let Some(Value::Count(c)) = get("records") {

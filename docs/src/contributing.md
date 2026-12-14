@@ -41,6 +41,7 @@ ci/build-shell.sh
 cd ci/browser && npm ci && npx playwright install --with-deps chromium firefox webkit
 node run.js --browsers chromium,firefox,webkit          # the kit under the browser Host
 node journeys.js --browsers chromium,firefox,webkit     # the journeys through the application
+node market.js --browsers chromium,firefox,webkit       # the market's journeys: the workspace, the budgets, the large export
 ```
 
 `ci/check-shell-exports.sh` keeps the shell on the control interface alone, and `cargo test -p florn-ui-web --features shell` checks the catalogues.

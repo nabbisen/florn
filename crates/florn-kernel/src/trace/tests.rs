@@ -171,3 +171,42 @@ fn per_actor_chain_from_kept_records() {
     assert_ne!(one, [0; 32]);
     assert_eq!(Trace::new(100, false).actor_chain(1), None);
 }
+
+#[test]
+fn the_estimate_of_a_files_trace_is_the_records_at_the_mean_weight_with_their_framing() {
+    // No record, nothing to weigh.
+    let mut t = Trace::new(5, false);
+    assert_eq!(t.estimated_file_bytes(), 0);
+    let weight = (encode(&rec(0)).len() + 4) as u64;
+    for n in 0..7 {
+        t.push(rec(n));
+    }
+    // Hand-worked: seven equal records, each its encoding and a 4-byte length.
+    assert_eq!(t.estimated_file_bytes(), 7 * weight);
+    // A restored trace has no tally but its count: the 96-byte guess stands for its records,
+    // until it pushes its own.
+    let mut restored = Trace::restore(5, false, t.snapshot());
+    assert_eq!(restored.estimated_file_bytes(), 7 * 96);
+    restored.push(rec(7));
+    assert_eq!(restored.estimated_file_bytes(), 8 * weight);
+}
+
+#[test]
+fn a_restored_trace_takes_the_weight_of_the_one_it_replaces_only_when_that_saw_more() {
+    let mut t = Trace::new(5, false);
+    for n in 0..7 {
+        t.push(rec(n));
+    }
+    let weight = (encode(&rec(0)).len() + 4) as u64;
+    let mut restored = Trace::restore(5, false, t.snapshot());
+    restored.carry_tally(t.tally());
+    // Hand-worked: the mean carried, the seven records of the restored count at it.
+    assert_eq!(restored.estimated_file_bytes(), 7 * weight);
+    // A trace that has seen more of its own keeps its own.
+    let mut own = Trace::new(5, false);
+    for n in 0..9 {
+        own.push(rec(n));
+    }
+    own.carry_tally(t.tally());
+    assert_eq!(own.tally().1, 9);
+}

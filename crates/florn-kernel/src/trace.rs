@@ -341,6 +341,10 @@ pub struct Trace {
     /// (RFC 001 rule 50), so that a record exported before its run ended compares too.
     watched: Vec<u64>,
     recording: Option<Vec<Record>>,
+    /// The encoded bytes and the count of the records pushed since this trace began (not carried
+    /// by a checkpoint): what the mean record weighs, for the size of an export before it is
+    /// assembled. Not part of the chain.
+    tally: (u64, u64),
 }
 
 impl Trace {
@@ -357,6 +361,7 @@ impl Trace {
             stored: Vec::new(),
             watched: Vec::new(),
             recording: if record { Some(Vec::new()) } else { None },
+            tally: (0, 0),
         }
     }
 
@@ -375,6 +380,10 @@ impl Trace {
         h.update(&bytes);
         self.chain = *h.finalize().as_bytes();
         self.records += 1;
+        self.tally = (
+            self.tally.0.saturating_add(bytes.len() as u64 + 4),
+            self.tally.1 + 1,
+        );
         if self.records.is_multiple_of(self.interval)
             || self.watched.binary_search(&self.records).is_ok()
         {
@@ -411,7 +420,33 @@ impl Trace {
             stored: s.stored,
             watched: Vec::new(),
             recording: if record { Some(Vec::new()) } else { None },
+            tally: (0, 0),
         }
+    }
+
+    /// The weight tally (bytes and count) of the records pushed, to be carried over a restore of
+    /// the same run: its mean is what the run's records weigh, which a restore does not change.
+    pub fn tally(&self) -> (u64, u64) {
+        self.tally
+    }
+    /// Take a tally from the trace this one replaces, when it holds more than this one does.
+    pub fn carry_tally(&mut self, from: (u64, u64)) {
+        if from.1 > self.tally.1 {
+            self.tally = from;
+        }
+    }
+
+    /// What the whole trace weighs in a run record, estimated: every record at the mean of those
+    /// pushed since this trace began, each with its 4-byte length (the file's framing), or at 96
+    /// bytes before any was.
+    pub fn estimated_file_bytes(&self) -> u64 {
+        let (bytes, count) = self.tally;
+        let mean = if count == 0 {
+            96
+        } else {
+            bytes.div_ceil(count)
+        };
+        self.records.saturating_mul(mean)
     }
 
     /// The chain value now.

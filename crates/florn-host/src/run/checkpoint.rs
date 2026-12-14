@@ -455,7 +455,9 @@ impl<E: Engine> Run<E> {
     fn keep_present_kernel(&mut self, present: &Checkpoint) {
         let watched = self.kernel.trace.watched().to_vec();
         let config = self.kernel.config().clone();
+        let tally = self.kernel.trace.tally();
         self.kernel = Kernel::restore(config, present.kernel.clone());
+        self.kernel.trace.carry_tally(tally);
         self.kernel.trace.watch(watched);
     }
 
@@ -691,8 +693,11 @@ impl<E: Engine> Run<E> {
         let mut config = self.kernel.config().clone();
         // Detail by replay records from the restore on, the start's `init` included.
         config.keep_records |= detail;
+        let tally = self.kernel.trace.tally();
         let restored = Kernel::restore(config, checkpoint.kernel.clone());
         undo.kernel = Some(std::mem::replace(&mut self.kernel, restored));
+        // What the run's records weigh is a fact of the run, not of the instant it stands at.
+        self.kernel.trace.carry_tally(tally);
         self.kernel.trace.set_kept(kept_records);
         self.kernel.trace.watch(watched);
         if !self.world.restore(&checkpoint.domains) {
@@ -1036,6 +1041,32 @@ impl<E: Engine> Run<E> {
     /// checkpoint when the Host keeps the records since it only.
     pub fn records(&self) -> Option<&[florn_kernel::Record]> {
         self.kernel.trace.kept_records()
+    }
+
+    /// What a run record of this run would weigh, before any of it is assembled, estimated: the
+    /// trace's records at the mean weight of those seen, the payloads exactly with the zip's headers, the diagnostic
+    /// log twice over (its two forms), and the run's own file. The second is the same without the
+    /// trace and the payloads. Both are cheap to compute and err on neither side by much.
+    pub fn estimated_record_bytes(&self, trace: bool, payloads: bool) -> (u64, u64) {
+        let lean = (self.run_toml().to_toml().len() as u64)
+            .saturating_add((self.log().encode().len() as u64).saturating_mul(2))
+            .saturating_add(4096);
+        let mut size = lean;
+        if trace && self.kernel.trace.kept_records().is_some() {
+            size = size.saturating_add(self.kernel.trace.estimated_file_bytes());
+        }
+        if payloads {
+            // Each payload is a file of its own: its bytes and the zip's two headers, which carry
+            // its name, `payloads/` and 64 hex digits, twice.
+            const PER_PAYLOAD: u64 = 2 * (9 + 64) + 76;
+            size = size.saturating_add(
+                self.payloads()
+                    .values()
+                    .map(|b| (b.len() as u64).saturating_add(PER_PAYLOAD))
+                    .fold(0, u64::saturating_add),
+            );
+        }
+        (size, lean)
     }
 
     /// Every record of the run so far, for an export (RFC 005 rule 29): the kept ones when they

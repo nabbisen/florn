@@ -534,6 +534,10 @@ pub const TABLE: &[(&str, &str)] = &[
         "The {kind} file is {size}; at most {maximum} is read.",
     ),
     (
+        "export.too-large",
+        "The {kind} would be about {size}, more than the {maximum} this Host assembles. Without its trace and payloads it would be about {without-trace}.",
+    ),
+    (
         "file.unreadable",
         "The {kind} file could not be read: {reason}.",
     ),

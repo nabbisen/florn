@@ -2,7 +2,7 @@
 use super::{roving, tabindex};
 use crate::shell::i18n_gen::i18n::*;
 use crate::shell::{Shared, catalogue, lang_of};
-use florn_ui_model::amount::amount_text;
+use florn_ui_model::amount::amount_in_run;
 use florn_ui_model::fields::{Field, Problem};
 use florn_ui_model::florn_control::message::{InspectCell, InspectValue};
 use florn_ui_model::florn_control::{ExportKind, Value};
@@ -410,7 +410,9 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
                         let value = match &f.value {
                             InspectValue::Text(t) => Shown::Text(word(market, t)),
                             InspectValue::Real { value, unit } => Shown::Text(real(*value, unit)),
-                            InspectValue::Amount(a) => Shown::Text(amount_text(a)),
+                            InspectValue::Amount(a) => {
+                                Shown::Text(amount_in_run(a, vm.plots.seconds_per_tick))
+                            }
                             InspectValue::Table(t) => Shown::Table {
                                 columns: t.columns.iter().map(|c| field_name(c)).collect(),
                                 rows: t
@@ -423,7 +425,9 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
                                                 InspectCell::Real { value, unit } => {
                                                     real(*value, unit)
                                                 }
-                                                InspectCell::Amount(a) => amount_text(a),
+                                                InspectCell::Amount(a) => {
+                                                    amount_in_run(a, vm.plots.seconds_per_tick)
+                                                }
                                             })
                                             .collect()
                                     })
