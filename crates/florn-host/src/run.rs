@@ -190,8 +190,11 @@ impl Options {
     /// 009 rule 14): the budget module's (RFC 005 rule 8).
     pub const RESIDENT_RESERVE: u64 = 1;
     /// The run record the browser Host assembles at most: 128 MiB, four times the 32 MiB the
-    /// lab is sized to (RFC 016 rule 17), so that the file, the copy of the payloads it is made
-    /// from and the page's own copy of it stay well inside the page's memory.
+    /// lab is sized to (RFC 016 rule 17). It guards the whole zip, which the Host holds in
+    /// memory while it is built, and the copy of it made for the page (the two together, about
+    /// twice the file, beside the run), so that they stay well inside the page's memory. A
+    /// record is refused when its estimate and a fifth over it pass this (the estimate is up to
+    /// a fifth under the size assembled).
     pub const BROWSER_EXPORT_LIMIT: u64 = 128 * 1024 * 1024;
 
     /// The browser Host's options: its maxima (RFC 003 rule 19) and build name.

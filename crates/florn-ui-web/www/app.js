@@ -221,8 +221,24 @@ function memory(reset = false) {
   });
 }
 
+// Where the worker's time went since the last reset (see `profile` in worker.js).
+function profile(reset = false) {
+  const id = (memoryAsks += 1);
+  return new Promise((resolve) => {
+    memoryAsked.set(id, resolve);
+    worker.postMessage({ type: "profile", id, reset });
+  });
+}
+
 worker.onmessage = async (e) => {
   const m = e.data;
+  if (m.type === "profile") {
+    const resolve = memoryAsked.get(m.id);
+    memoryAsked.delete(m.id);
+    const { type, id, ...rest } = m;
+    if (resolve) resolve(rest);
+    return;
+  }
   if (m.type === "memory") {
     const resolve = memoryAsked.get(m.id);
     memoryAsked.delete(m.id);
@@ -234,7 +250,7 @@ worker.onmessage = async (e) => {
     shell = await init();
     shell_start(bridge);
     // The journeys read the shell's facts here (checklist C20).
-    window.florn = { state: () => ({ ...JSON.parse(shell_state()), replies }), downloads, transport, reader, loadLab, violations, memory };
+    window.florn = { state: () => ({ ...JSON.parse(shell_state()), replies }), downloads, transport, reader, loadLab, violations, memory, profile };
     try {
       const labs = await (await fetch("labs.txt")).text();
       shell_labs(labs);

@@ -133,6 +133,15 @@ fn a_record_above_the_limit_is_refused_with_its_size_and_the_lean_one_is_offered
         file.iter()
             .any(|m| matches!(m, Message::Answer(Answer::Exported { .. })))
     );
+    // The estimate is up to a fifth under the true size, so a record is refused on the safe side:
+    // a limit just above the estimate still refuses it, and one a fifth above it does not.
+    let mut tight = finished(size + 1);
+    assert!(
+        refusal(&export(&mut tight, true, true, false)).is_some(),
+        "a limit just above the estimate refuses, for the record may be a fifth larger"
+    );
+    let mut fits = finished(size + size / 5 + 1);
+    assert!(refusal(&export(&mut fits, true, true, false)).is_none());
     // And a limit above the whole refuses nothing.
     let mut roomy = finished(whole * 2);
     assert!(refusal(&export(&mut roomy, true, true, false)).is_none());

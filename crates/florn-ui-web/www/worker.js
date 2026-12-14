@@ -24,6 +24,10 @@ let hostMemory = null;
 // guest), for the measurement of a go-back's peak (PR-72). WebAssembly memories never shrink, so
 // a sample after the work is the peak of each; the sum's peak is what is kept here.
 let memoryPeak = 0;
+// Where the worker's time goes while the shell runs (PR-72, the 50 agents in WebKit): the time in
+// the paced slices, in the control messages (queries and commands) and in the memory sampling
+// above, with their counts, since the last reset. Read by `window.florn.profile()`.
+const profile = { slices: 0, slice_ms: 0, controls: 0, control_ms: 0, memory_ms: 0, display_ms: 0, longest_slice_ms: 0, longest_control_ms: 0 };
 function memoryNow() {
   let guests = 0;
   for (const x of instances) if (x) guests += x.memory.buffer.byteLength;
@@ -603,10 +607,19 @@ function startShell(m) {
   display = { writer: createWriter(m.ring, (msg, transfer) => self.postMessage(msg, transfer)), pad: 0, batches: 0, produced: 0, dropped: 0, chunks: [] };
   shellPace = Math.max(1, Math.min(4294967295, Math.floor(m.pace)));
   shellTimer = setInterval(() => {
+    const t0 = performance.now();
     const n = host.exports.florn_pump_bytes(shellPace);
     if (n > 0) postReplies();
+    const t1 = performance.now();
     if (n !== 0) writeDisplay();
+    const t2 = performance.now();
     memoryNow();
+    const t3 = performance.now();
+    profile.slices += 1;
+    profile.slice_ms += t1 - t0;
+    profile.display_ms += t2 - t1;
+    profile.memory_ms += t3 - t2;
+    profile.longest_slice_ms = Math.max(profile.longest_slice_ms, t1 - t0);
   }, 16);
 }
 
@@ -618,10 +631,23 @@ self.onmessage = async (e) => {
   }
   if (m.type === "control") {
     const bytes = new Uint8Array(m.buffer);
+    const t0 = performance.now();
     host.exports.florn_handle_bytes(give(bytes), bytes.length);
     postReplies();
+    const t1 = performance.now();
     writeDisplay();
     memoryNow();
+    const t2 = performance.now();
+    profile.controls += 1;
+    profile.control_ms += t1 - t0;
+    profile.display_ms += t2 - t1;
+    profile.longest_control_ms = Math.max(profile.longest_control_ms, t1 - t0);
+    return;
+  }
+  if (m.type === "profile") {
+    const out = { ...profile };
+    if (m.reset) for (const k of Object.keys(profile)) profile[k] = 0;
+    self.postMessage({ type: "profile", id: m.id, ...out });
     return;
   }
   if (m.type === "memory") {

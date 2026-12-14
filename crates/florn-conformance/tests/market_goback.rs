@@ -6,8 +6,9 @@
 //!
 //! The peak is read from Linux's `/proc` (`VmHWM`, reset through `clear_refs`), so the file is
 //! Linux's alone. PR-72 decided the bound: the peak above the level before the move is at most
-//! twice the checkpoint (the undo copy, and the checkpoint's own image to restore), the measured
-//! 1.03 with 50 agents leaving the room that allocator slack and the host's growth take. The
+//! one and a half times the checkpoint (the undo copy is one; the checkpoint's own image is
+//! read in place), the measured 1.03 with 50 agents leaving the room that allocator slack and
+//! the host's growth take. Two copies at once, the defect this guards, would be 2. The
 //! browser's own go-back is measured in the page (`ci/browser/market.js`, M5).
 #![cfg(target_os = "linux")]
 
@@ -82,8 +83,8 @@ fn a_go_back_with_50_agents_peaks_within_a_few_times_the_run() {
         peak.saturating_sub(before)
     );
     assert!(
-        peak.saturating_sub(before) <= 2 * (size as u64 / 1024),
-        "the peak above the run's level is within twice the checkpoint"
+        peak.saturating_sub(before) <= (size as u64 / 1024) * 3 / 2,
+        "the peak above the run's level is within one and a half times the checkpoint"
     );
     run.run_to_end();
 }

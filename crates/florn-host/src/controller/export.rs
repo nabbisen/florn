@@ -15,9 +15,12 @@ impl<E: Engine> Controller<E> {
                 Some(run) => {
                     // Refused before any of it is assembled when the page could not hold it:
                     // with its size, the most it holds and what the record would be without its
-                    // trace and payloads, which is offered.
+                    // trace and payloads, which is offered. The estimate is up to a fifth under
+                    // the true size (it measures the mean record and the payloads, not the zip's
+                    // own bookkeeping), so a record is refused when the estimate and a fifth
+                    // over it pass the limit; the message says the estimate.
                     let (size, lean) = run.estimated_record_bytes(trace, payloads);
-                    if size > self.options.export_limit {
+                    if size.saturating_add(size / 5) > self.options.export_limit {
                         return out.push(Message::Notification(Code::ExportTooLarge.notification(
                             Scope::file(file_kind.as_str()),
                             vec![

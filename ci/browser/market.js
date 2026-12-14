@@ -217,10 +217,19 @@ for (const name of browsers) {
     await goTo("2s", 2000000000);
     let s = await state(page);
     check(s.market.halted && s.interventions === 1 && s.applied === 1, `${name}: M2 Halt trading is applied at the next instant and the ladder says so`, { halted: s.market.halted, interventions: s.interventions, applied: s.applied });
-    // The panels follow the model a few times a second: wait for the word, not for a moment.
-    await page.waitForFunction(() => /halted/i.test((document.querySelector("#market-ladder") || {}).textContent || ""), null, { timeout: 15000 }).catch(() => {});
+    // The panels follow the model on a tick of 250 ms (`shell_frame`); the word must be there within
+    // a second of the model saying so, and how long it took is told.
+    const t0 = Date.now();
+    let lag = -1;
+    while (Date.now() - t0 < 5000) {
+      if (/halted/i.test(await cell(page, "#market-ladder"))) {
+        lag = Date.now() - t0;
+        break;
+      }
+      await sleep(25);
+    }
     const word = await cell(page, "#market-ladder");
-    check(/halted/i.test(word), `${name}: M2 the ladder says that trading is halted in words`, { word: word.slice(0, 160) });
+    check(lag >= 0 && lag <= 1000, `${name}: M2 the ladder says that trading is halted in words within a second of the model's saying so`, { lag_ms: lag, word: word.slice(-120) });
     await page.click("#market-resume");
     await goTo("3s", 3000000000);
     s = await state(page);
@@ -306,20 +315,41 @@ for (const name of browsers) {
   // M5: the budgets, in a context of their own after the rest (a market of 50 agents is a load).
   const heavy = await browser.newContext({ acceptDownloads: true });
   try {
-    await writeFile(join(dir, "agents.toml"), await agentsScenario(50, 600000000));
+    await writeFile(join(dir, "agents.toml"), await agentsScenario(50, 6000000000));
     const { page, errors } = await openApp(heavy);
     await importModule(page, "taker.wasm");
     await openScenarioFile(page, join(dir, "agents.toml"), 52);
     let s = await state(page);
     check(s.state === "ready", `${name}: M5 the market of 50 agents opens`, { state: s.state });
     // The draw budget (RFC 017 rule 14, item 7): the chart while the run goes, then the sessions' star.
-    await page.selectOption("#speed", "100000");
+    await page.evaluate(() => window.florn.profile(true));
+    const runStarted = Date.now();
+    // At 100,000 ticks a second (the speed this run had in CI) a bar of 10 ms took 100 s of the clock
+    // and WebKit had not reached its second at 120 s: the pace, not slowness (the worker used 6 ms of
+    // 5 s). The unlimited speed is the harder case for the draw: the display's samples come as fast
+    // as the worker makes them. The draw's 95th percentile is read while the run goes, and its largest
+    // value stands.
+    await page.selectOption("#speed", "0");
     await page.click("#run");
-    await until(page, (x) => x.market && x.market.bars >= 2, 300000, "the chart has bars");
+    let duringP95 = 0;
+    let polls = 0;
+    for (;;) {
+      const x = await state(page);
+      if (x.state === "running") {
+        polls += 1;
+        duringP95 = Math.max(duringP95, x.frame_p95_ms);
+      }
+      if (x.state === "ended") break;
+      if (Date.now() - runStarted > 600000) throw new Error(`the 50 agents' run did not end within 600 s: ${JSON.stringify({ instant: x.instant, records: x.records })}`);
+      await sleep(500);
+    }
+    const prof = await page.evaluate(() => window.florn.profile(true));
+    s = await state(page);
+    console.log(JSON.stringify({ observation: `${name}: M5 the 50 agents' run to its end`, ok: true, seconds: Math.round((Date.now() - runStarted) / 100) / 10, instant: s.instant, records: s.records, bars_the_chart_holds: s.market && s.market.bars, polls_while_running: polls, worker_ms: Object.fromEntries(Object.entries(prof).map(([k, v]) => [k, Math.round(v * 10) / 10])) }));
+    check(polls >= 3 && duringP95 <= 8, `${name}: M5 the draw while the 50 agents run at the unlimited speed is within 8 ms at the 95th percentile, read at least three times`, { p95_largest: duringP95, polls });
     await sleep(3500);
     s = await state(page);
     check(s.scene === "market" && s.frame_p95_ms <= 8, `${name}: M5 the draw of the chart with 50 agents is within 8 ms at the 95th percentile`, { p95: s.frame_p95_ms, median: s.frame_median_ms, agents: s.market.agents });
-    await page.click("#pause");
     await page.focus("#topology");
     await page.keyboard.press("t");
     await sleep(3500);
@@ -327,9 +357,6 @@ for (const name of browsers) {
     check(s.scene === "topology" && s.frame_p95_ms <= 8, `${name}: M5 the draw of the sessions' star of 52 actors is within 8 ms at the 95th percentile`, { p95: s.frame_p95_ms, median: s.frame_median_ms, nodes: s.nodes });
     await page.keyboard.press("t");
     // The peak of a go-back (RFC 015 rule 14): the Host holds the run twice for a moment.
-    await page.selectOption("#speed", "0");
-    await page.click("#run");
-    await until(page, (x) => x.state === "ended", 600000, "the 50 agents' run ended");
     await page.evaluate(() => window.florn.memory(true));
     const level = await page.evaluate(() => window.florn.memory());
     await page.fill("#goto-tick", "100ms");
@@ -337,7 +364,7 @@ for (const name of browsers) {
     await until(page, (x) => x.instant >= 99000000 && x.instant <= 101000000 && x.state !== "running", 600000, "the go-back to 100 ms");
     const peak = await page.evaluate(() => window.florn.memory());
     const ratio = peak.peak / level.total;
-    check(peak.peak <= 2.5 * level.total && peak.peak < 1024 * 1024 * 1024, `${name}: M5 the peak of a go-back with 50 agents is within 2.5 times what the run holds`, { level_mib: Math.round(level.total / 1048576), peak_mib: Math.round(peak.peak / 1048576), ratio: Math.round(ratio * 100) / 100, host_mib: Math.round(peak.host / 1048576), guests_mib: Math.round(peak.guests / 1048576) });
+    check(peak.peak <= 1.5 * level.total && peak.peak < 1024 * 1024 * 1024, `${name}: M5 the peak of a go-back with 50 agents is within 1.5 times what the run holds`, { level_mib: Math.round(level.total / 1048576), peak_mib: Math.round(peak.peak / 1048576), ratio: Math.round(ratio * 100) / 100, host_mib: Math.round(peak.host / 1048576), guests_mib: Math.round(peak.guests / 1048576) });
     check(errors.length === 0, `${name}: M5 no error of the application in the console (50 agents)`, { errors: errors.slice(0, 3) });
     await page.close();
   } catch (err) {
