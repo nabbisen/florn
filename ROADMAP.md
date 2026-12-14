@@ -116,7 +116,7 @@ florn is planned by milestones, not by dates. A release is made when its exit cr
 
 | | |
 |---|---|
-| **Scope** | Native GUI on the native Host. Workloads beyond the browser's limits. **Scheduled first, before any implementation:** the native shell is chosen by an evaluation and a one-screen spike, as the browser shell was. The control interface's text form on standard streams is implemented with the native shell's in-process transport. |
+| **Scope** | Native GUI on the native Host. Workloads beyond the browser's limits. **Scheduled first, before any implementation:** the native shell is chosen by an evaluation and a one-screen spike, as the browser shell was. The control interface's text form on standard streams is implemented with the native shell's in-process transport. **A Windows runner** (`x86_64-pc-windows-msvc`) as a full target: the kit runs there and its digests agree with the other targets; until then Windows serves the application with `serve.py` (owner, 2026-12-14). |
 | **Exit criteria** | The scenarios of every earlier phase run unchanged in the native application. |
 
 ## Metering cost — plan recorded 2026-10-13
