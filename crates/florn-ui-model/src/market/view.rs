@@ -27,6 +27,9 @@ pub struct MarketView {
     pub profit: Table,
     /// The last trade's price in whole steps, once there is one: the chart's labelled line.
     pub last_price: Option<i64>,
+    /// The tick the display's drops begin at, until the run's trace has filled the bars (RFC 017
+    /// rule 3): a span after it with no bar is not known to be a span with no trade.
+    pub incomplete_from: Option<u64>,
 }
 
 /// The bar span the `[market]` table writes (`bar-span = "1000000000ns"`), in ticks.
@@ -80,6 +83,7 @@ impl ViewModel {
                 .map(|i| Table::of(i, scenario))
                 .unwrap_or_default(),
             last_price,
+            incomplete_from: self.incomplete_from(),
         })
     }
 }

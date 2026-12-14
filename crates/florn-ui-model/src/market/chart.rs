@@ -21,6 +21,9 @@ pub struct Reading {
     pub to: u64,
     /// The bar of the span: none for a span with no trade (the row says "no trade").
     pub bar: Option<Bar>,
+    /// The span has no bar and the display dropped samples from before its end on (RFC 017 rule
+    /// 3): it is not known to be a span with no trade, and the row does not say it is.
+    pub incomplete: bool,
 }
 
 /// The bar whose span holds `at`.
@@ -35,6 +38,7 @@ pub fn reading(bars: &[Bar], span: u64, at: u64) -> Reading {
             from: bars[i].start,
             to: bars[i].end,
             bar: Some(bars[i]),
+            incomplete: false,
         },
         None => {
             let span = span.max(1);
@@ -43,6 +47,7 @@ pub fn reading(bars: &[Bar], span: u64, at: u64) -> Reading {
                 from,
                 to: from.saturating_add(span),
                 bar: None,
+                incomplete: false,
             }
         }
     }
@@ -80,7 +85,9 @@ pub fn end_of(bars: &[Bar], last: bool) -> Option<u64> {
 impl MarketView {
     /// What is at `at` in this market.
     pub fn reading(&self, at: u64) -> Reading {
-        reading(&self.bars, self.span, at)
+        let mut r = reading(&self.bars, self.span, at);
+        r.incomplete = r.bar.is_none() && self.incomplete_from.is_some_and(|f| r.to > f);
+        r
     }
 }
 

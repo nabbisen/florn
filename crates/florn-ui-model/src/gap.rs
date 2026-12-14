@@ -1,0 +1,150 @@
+//! Samples the display dropped (RFC 017 rule 3; RFC 005 `telemetry.dropped`). The display is a
+//! live view: where the worker makes samples faster than the page reads them, the ring drops
+//! some, and the Host says how many. A span whose samples were dropped is not a span without a
+//! trade, so from the first drop the chart says that its bars are **incomplete** and its table
+//! states no "no trade" there; and the samples are in the trace, which the view model already
+//! reads window by window for the timeline. Each window it reads after the first drop also fills
+//! the series ([`Series::fill`](crate::series::Series::fill)); the records it had read before the
+//! drop was told are read once more when the run stops, so that a stopped run's chart holds what
+//! a run without drops would have held, and the note goes. The fill is in the shared series layer:
+//! the circuit's plots are filled the same way.
+use florn_control::RunState;
+use florn_control::message::{Query, TraceEntry};
+
+use crate::ViewModel;
+
+/// What the model knows of the samples the display dropped in this run.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Gap {
+    /// The tick of the run when the first drop was told, until the series are filled again: no
+    /// sample before it was dropped, and any after it may have been.
+    from: Option<u64>,
+    /// The records of the trace the timeline had read when the drop was told, from the first at
+    /// or after `from`: the next to read again, and the end. None when there is nothing to read
+    /// again.
+    refill: Option<(u64, u64)>,
+    /// The first record of the window on its way, when it is the fill's.
+    inflight: Option<u64>,
+    /// Answers of fill windows on their way from before a move or a new run: dropped on arrival.
+    stale: u8,
+    /// The instants of the two progresses before the present one. The worker reports a batch's
+    /// drops at once and the Host tells them with its next reply, which may be after the progress
+    /// of the batch: the samples dropped are of the span between the progress before that one and
+    /// the one it told, so the first drop is marked at the older of the two.
+    seen: [u64; 2],
+}
+
+impl ViewModel {
+    /// The ticks the series may lack samples of: from the first drop to the end of the run, until
+    /// the run stops and its trace has filled them (`None` is "still"). None when nothing was
+    /// dropped or all is filled.
+    pub fn incomplete_from(&self) -> Option<u64> {
+        self.gap.from
+    }
+
+    /// The display dropped records (`telemetry.dropped`): the first of the run marks where the
+    /// series may be incomplete from, and what the timeline has read since is read again once the
+    /// run stops.
+    pub(crate) fn note_drop(&mut self) {
+        if self.gap.from.is_some() {
+            return;
+        }
+        let from = self.gap.seen[0];
+        let seen = self.trace_seen;
+        let start = self
+            .timeline
+            .entries
+            .iter()
+            .filter(|e| e.at.tick >= from)
+            .filter_map(|e| e.record)
+            .min()
+            .unwrap_or(seen);
+        self.gap.from = Some(from);
+        self.gap.refill = (start < seen).then_some((start, seen));
+        self.step_fill();
+    }
+
+    /// A window of the trace has arrived. When it is the fill's, it fills the series and is
+    /// taken here (true); when it is one the timeline asked for, it fills the series too, once a
+    /// drop is known, and goes on to the timeline (false).
+    pub(crate) fn fill_from_window(&mut self, entries: &[TraceEntry]) -> bool {
+        if self.gap.stale > 0 {
+            self.gap.stale -= 1;
+            return true;
+        }
+        if self.gap.from.is_some() {
+            self.series.fill(entries);
+        }
+        let Some(start) = self.gap.inflight.take() else {
+            return false;
+        };
+        self.window_pending = false;
+        let next = start + entries.len() as u64;
+        self.gap.refill = self
+            .gap
+            .refill
+            .and_then(|(_, end)| (next < end && !entries.is_empty()).then_some((next, end)));
+        self.step_fill();
+        true
+    }
+
+    /// Go on with the fill: read again what the timeline had read, when the run is not running
+    /// and no window is on its way; and when that is read and the timeline has the whole trace,
+    /// the series are as full as the trace makes them and the note goes.
+    pub(crate) fn step_fill(&mut self) {
+        if self.gap.from.is_none() || self.window_pending || self.run.state == RunState::Running {
+            return;
+        }
+        if let Some((next, end)) = self.gap.refill {
+            let count = (end - next).min(u64::from(Query::MAX_WINDOW));
+            self.window_pending = true;
+            self.gap.inflight = Some(next);
+            self.query(Query::TraceWindow {
+                from: next,
+                count: count as u32,
+            });
+            return;
+        }
+        if self.trace_seen >= self.records_available {
+            self.gap.from = None;
+        }
+    }
+
+    /// A progress is about to replace the run's instant `prev`.
+    pub(crate) fn advance_gap(&mut self, prev: u64) {
+        self.gap.seen = [self.gap.seen[1], prev];
+    }
+
+    /// A new run, or a move back: what was to be filled is not the run's any more. A window of
+    /// the fill that is on its way is dropped when it arrives. After a move back to `now`, a drop
+    /// before it still has its samples to fill.
+    pub(crate) fn reset_gap(&mut self, keep_before: Option<u64>) {
+        let stale = self.gap.stale + u8::from(self.gap.inflight.is_some());
+        let from = self
+            .gap
+            .from
+            .filter(|f| keep_before.is_some_and(|k| *f < k));
+        self.gap = Gap {
+            from,
+            refill: None,
+            inflight: None,
+            stale,
+            seen: [keep_before.unwrap_or(0); 2],
+        };
+        if let Some(f) = from {
+            let seen = self.trace_seen;
+            let start = self
+                .timeline
+                .entries
+                .iter()
+                .filter(|e| e.at.tick >= f)
+                .filter_map(|e| e.record)
+                .min()
+                .unwrap_or(seen);
+            self.gap.refill = (start < seen).then_some((start, seen));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

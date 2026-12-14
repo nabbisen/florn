@@ -42,6 +42,8 @@ struct Twin {
     bar: Option<[String; 5]>,
     trades: String,
     way: String,
+    /// The span has no bar, and the display dropped samples there: not "no trade" (rule 3).
+    incomplete: bool,
 }
 
 fn bar_cells(vm: &ViewModel, lang: Lang, spt: f64, b: &Bar) -> ([String; 5], String, String) {
@@ -80,6 +82,7 @@ fn twin(vm: &ViewModel, lang: Lang) -> Option<Twin> {
         bar,
         trades,
         way,
+        incomplete: r.incomplete,
     })
 }
 
@@ -143,17 +146,38 @@ pub(super) fn ChartTwin(shared: Shared) -> impl IntoView {
                 ),
                 None => catalogue::label(
                     lang(),
-                    "market.cursor.none",
+                    if t.incomplete {
+                        "market.cursor.incomplete"
+                    } else {
+                        "market.cursor.none"
+                    },
                     &[("from", t.from.clone()), ("to", t.to.clone())],
                 ),
             })
             .unwrap_or_default()
     };
     let head = move |key: &str| catalogue::label(lang(), key, &[]);
+    // The drops the display made, until the run's trace has filled the bars (rule 3).
+    let incomplete = move || {
+        rev.track();
+        sv.with_value(|s| {
+            s.read(|vm| {
+                vm.incomplete_from().map(|from| {
+                    catalogue::label(
+                        lang(),
+                        "market.incomplete",
+                        &[("time", time_text(from, vm.plots.seconds_per_tick))],
+                    )
+                })
+            })
+            .flatten()
+        })
+    };
     view! {
         <div class="market-tools" hidden=move || !present()>
             <button type="button" id="market-view" on:click=switch>{switch_label}</button>
             <p class="help" id="market-hint" hidden=move || !on_chart()>{move || head("market.twin.hint")}</p>
+            <p id="market-incomplete" class="help" role="status" hidden=move || !on_chart() || incomplete().is_none()>{move || incomplete().unwrap_or_default()}</p>
             <p id="market-live" class="visually-hidden" role="status" aria-live="polite">{live}</p>
             <table id="market-twin" class="market-table" hidden=move || !on_chart()>
                 <caption>{move || head("market.twin.caption")}</caption>
@@ -176,6 +200,12 @@ pub(super) fn ChartTwin(shared: Shared) -> impl IntoView {
                             <td data-cell="low">{low}</td><td data-cell="close">{close}</td>
                             <td data-cell="volume">{volume}</td><td data-cell="trades">{t.trades}</td>
                             <td data-cell="way">{t.way}</td>
+                        </tr>
+                    }.into_any(),
+                    None if t.incomplete => view! {
+                        <tr data-bar="incomplete">
+                            <td data-cell="from">{t.from}</td><td data-cell="to">{t.to}</td>
+                            <td colspan="7" data-cell="none">{catalogue::label(lang(), "market.bar.incomplete", &[])}</td>
                         </tr>
                     }.into_any(),
                     None => view! {

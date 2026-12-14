@@ -351,6 +351,77 @@ fn what_lies_before_the_ring_is_filled_from_the_trace_once_and_let_go() {
     assert_eq!(s.kept(), 2);
 }
 
+#[test]
+fn what_the_display_dropped_is_filled_in_among_what_it_kept_in_time_order() {
+    // The display kept 10, 30 and 50; the trace holds all five (RFC 017 rule 3).
+    let mut s = series_of(&[(10, 1.0), (30, 3.0), (50, 5.0)]);
+    let all = [
+        sample(10, 1.0),
+        sample(20, 2.0),
+        sample(30, 3.0),
+        sample(40, 4.0),
+        sample(50, 5.0),
+    ];
+    assert_eq!(s.fill(&all), 2, "two were lacking");
+    assert_eq!(s.samples().collect::<Vec<_>>(), all);
+    assert_eq!(s.count(), 5, "the run produced all five");
+    assert_eq!(s.fill(&all), 0, "a window told again adds nothing");
+    assert_eq!(s.samples().count(), 5);
+    // The way forward is as before: a newer sample goes after the filled ones.
+    s.push(sample(60, 6.0));
+    assert_eq!(s.latest(), Some(sample(60, 6.0)));
+    assert_eq!(s.held_at(45), Some(sample(40, 4.0)));
+}
+
+#[test]
+fn a_series_the_display_lost_wholly_is_filled_and_two_of_a_tick_are_two() {
+    let mut s = series_of(&[]);
+    assert_eq!(s.fill(&[sample(5, 1.0), sample(5, 2.0), sample(5, 2.0)]), 3);
+    assert_eq!(s.kept(), 3);
+    // One of the pair at 5 with the value 2.0 was kept, the other lost.
+    let mut t = series_of(&[(5, 1.0), (5, 2.0)]);
+    assert_eq!(t.fill(&[sample(5, 1.0), sample(5, 2.0), sample(5, 2.0)]), 1);
+    assert_eq!(t.kept(), 3);
+    // Another value at a tick the series has is another sample.
+    let mut u = series_of(&[(5, 1.0)]);
+    assert_eq!(u.fill(&[sample(5, 7.0)]), 1);
+}
+
+#[test]
+fn a_fill_keeps_the_newest_ring_and_what_was_loaded_before_it() {
+    // A series the display lost the middle of: 0..10 are kept, the trace has 0..RING + 100.
+    let mut s = series_of(&[]);
+    for t in 0..10u64 {
+        s.push(sample(t, t as f32));
+    }
+    let all: Vec<Sample> = (0..(RING as u64 + 100))
+        .map(|t| sample(t, t as f32))
+        .collect();
+    s.fill(&all);
+    assert_eq!(s.kept(), RING, "what a run without drops holds");
+    assert_eq!(s.oldest(), Some(100));
+    assert_eq!(
+        s.latest(),
+        Some(sample(RING as u64 + 99, (RING + 99) as f32))
+    );
+    assert_eq!(s.count(), RING as u64 + 100);
+}
+
+#[test]
+fn a_fill_keeps_the_older_samples_the_trace_loaded_only_where_they_are_older_than_the_ring() {
+    let mut s = series_of(&[(100, 1.0), (110, 2.0)]);
+    s.backfill(&[sample(50, 0.5), sample(60, 0.6)]);
+    // The display lost 55 and 70: the ring now begins at 55, and 60 is no longer older than it.
+    s.fill(&[
+        sample(55, 0.55),
+        sample(70, 0.7),
+        sample(100, 1.0),
+        sample(110, 2.0),
+    ]);
+    let ticks: Vec<u64> = s.samples().map(|p| p.tick).collect();
+    assert_eq!(ticks, [50, 55, 70, 100, 110], "in time order, each once");
+}
+
 fn report(actor: u32, channel: u32, tick: u64, values: &[f64]) -> TraceEntry {
     TraceEntry::Handled {
         at: At { tick, microstep: 0 },

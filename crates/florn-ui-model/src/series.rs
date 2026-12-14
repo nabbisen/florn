@@ -217,6 +217,66 @@ impl Series {
         self.columns = None;
     }
 
+    /// Fill what the display lost from a window of the trace (RFC 017 rule 3): the samples the
+    /// series lacks, wherever in time they lie, are put among those it has, so that it holds what
+    /// a run without drops would have held. A sample is lacking when the series has no sample of
+    /// that tick and value (two of one tick are two). The ring keeps the newest [`RING`]; what
+    /// `backfill` loaded stays where it was older than the ring. Returns how many were added.
+    pub fn fill(&mut self, samples: &[Sample]) -> usize {
+        let mut theirs = samples.to_vec();
+        theirs.sort_by_key(|s| s.tick);
+        let mut merged: Vec<Sample> = Vec::with_capacity(self.ring.len() + theirs.len());
+        let mut ours = self.ring.iter().copied().peekable();
+        let mut other = theirs.into_iter().peekable();
+        let mut added = 0;
+        loop {
+            let tick = match (ours.peek(), other.peek()) {
+                (None, None) => break,
+                (Some(a), None) => a.tick,
+                (None, Some(b)) => b.tick,
+                (Some(a), Some(b)) => a.tick.min(b.tick),
+            };
+            let from = merged.len();
+            while let Some(x) = ours.next_if(|x| x.tick == tick) {
+                merged.push(x);
+            }
+            let have = merged.len();
+            let mut group: Vec<Sample> = Vec::new();
+            while let Some(y) = other.next_if(|y| y.tick == tick) {
+                group.push(y);
+            }
+            // Of the samples of this tick and value the trace has, the series holds as many: the
+            // series' own are counted, and each one more is added.
+            let mut seen: Vec<u32> = Vec::new();
+            for y in &group {
+                let bits = y.value.to_bits();
+                if seen.contains(&bits) {
+                    continue;
+                }
+                seen.push(bits);
+                let need = group.iter().filter(|g| g.value.to_bits() == bits).count();
+                let own = merged[from..have]
+                    .iter()
+                    .filter(|x| x.value.to_bits() == bits)
+                    .count();
+                for _ in own..need {
+                    merged.push(*y);
+                    added += 1;
+                }
+            }
+        }
+        if added == 0 {
+            return 0;
+        }
+        let split = merged.len().saturating_sub(RING);
+        let start = merged.get(split).map_or(u64::MAX, |x| x.tick);
+        self.older.retain(|x| x.tick < start);
+        self.ring = merged.split_off(split).into();
+        self.count += added as u64;
+        self.columns = None;
+        added
+    }
+
     /// Let go of what `backfill` loaded: the window is on the run again.
     pub fn forget_older(&mut self) {
         if !self.older.is_empty() {
@@ -404,6 +464,20 @@ impl SeriesSet {
         for (s, samples) in self.series.iter_mut().zip(&by) {
             s.backfill(samples);
         }
+    }
+
+    /// Fill what the display lost from a window of the trace (RFC 017 rule 3): the samples each
+    /// series lacks are put among those it has. Returns how many were added, in all.
+    pub fn fill(&mut self, entries: &[TraceEntry]) -> usize {
+        let mut by: Vec<Vec<Sample>> = vec![Vec::new(); self.series.len()];
+        for (i, s) in self.decode(entries) {
+            by[i].push(s);
+        }
+        self.series
+            .iter_mut()
+            .zip(&by)
+            .map(|(s, samples)| s.fill(samples))
+            .sum()
     }
 
     /// Let go of every series' older samples.

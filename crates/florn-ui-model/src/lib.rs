@@ -13,6 +13,7 @@
 pub mod amount;
 pub mod draft;
 pub mod fields;
+pub mod gap;
 pub mod goto;
 /// The control interface, for a scene or a shell to name its types through the view model.
 pub use florn_control;
@@ -402,6 +403,8 @@ pub struct ViewModel {
     /// Trace records fetched so far, and whether a window is on its way.
     trace_seen: u64,
     window_pending: bool,
+    /// The samples the display dropped, and the fill that makes them good (RFC 017 rule 3).
+    gap: gap::Gap,
     /// A `payload` or `decode` answer on its way for the message inspector.
     message_pending: Option<(usize, usize)>,
     /// A `load-scenario` on its way: its refusals go to the draft's fields.
@@ -1205,10 +1208,14 @@ impl ViewModel {
                 }
             }
             Answer::TraceWindow(entries) => {
+                if self.fill_from_window(entries) {
+                    return;
+                }
                 self.timeline.push_trace(self.trace_seen, entries);
                 self.trace_seen += entries.len() as u64;
                 self.window_pending = false;
                 self.fetch_trace();
+                self.step_fill();
             }
             Answer::Capacity(c) => self.capacity = Some(c.clone()),
             Answer::Support(s) => self.support = Some(s.clone()),
@@ -1341,6 +1348,7 @@ impl ViewModel {
             self.fit_plots_at_end();
         }
         self.fetch_trace();
+        self.step_fill();
         self.refresh_inspections();
     }
 
@@ -1402,6 +1410,7 @@ impl ViewModel {
         self.trace_seen = records;
         self.window_pending = false;
         self.records_available = records;
+        self.reset_gap(Some(now.tick));
         self.refresh_selected();
         self.query(Query::Checkpoints);
     }
@@ -1435,6 +1444,7 @@ impl ViewModel {
         self.trace_seen = 0;
         self.window_pending = false;
         self.records_available = 0;
+        self.reset_gap(None);
         self.status.dropped = 0;
         self.status.replay = None;
         self.status.limited_by = None;
@@ -1481,6 +1491,7 @@ impl ViewModel {
     }
 
     fn progress(&mut self, p: &Progress) {
+        self.advance_gap(self.run.now.map_or(0, |a| a.tick));
         if p.records < self.run.records || p.handled < self.run.handled {
             if self.rewound_to.is_some() {
                 self.rewind(p.records, p.now);
@@ -1507,6 +1518,7 @@ impl ViewModel {
             self.fit_plots_at_end();
         }
         self.fetch_trace();
+        self.step_fill();
         self.refresh_inspections();
     }
 
@@ -1569,6 +1581,7 @@ impl ViewModel {
             "telemetry.dropped" => {
                 if let Some(Value::Count(c)) = get("records") {
                     self.status.dropped += c;
+                    self.note_drop();
                 }
                 return;
             }

@@ -100,7 +100,7 @@ const sha = async (file) => createHash("sha256").update(await readFile(join(root
 // budget case, PR-72): a taker sends an order every `period`, and the flow one every ~1 ms.
 async function agentsScenario(agents, end) {
   const hash = await sha("taker.wasm");
-  let text = `florn = 1\nname = "budget-market"\ndomains = ["core", "market"]\n\n[time]\ntick = "1ns"\nend = "${end}ns"\n\n[order]\ntie = "by-seed"\nevents-per-instant = 1000000\n\n[seed]\nroot = 1\n\n[limits.default]\nmemory = "2MiB"\n\n[market]\nbar-span = "1000000ns"\n\n[[market.instruments]]\nid = 1\nname = "ACME"\ncurrency = "CR"\nprice-step = "0.01CR"\nmin-price = "0.01CR"\nmax-price = "1000.00CR"\nmodel-price = "100.00CR"\n\n[modules.taker]\nsha256 = "${hash}"\ncontract = "florn:market/agent@0.1.0"\n`;
+  let text = `florn = 1\nname = "budget-market"\ndomains = ["core", "market"]\n\n[time]\ntick = "1ns"\nend = "${end}ns"\n\n[order]\ntie = "by-seed"\nevents-per-instant = 1000000\n\n[seed]\nroot = 1\n\n[limits.default]\nmemory = "2MiB"\n\n[market]\nbar-span = "2000000ns"\n\n[[market.instruments]]\nid = 1\nname = "ACME"\ncurrency = "CR"\nprice-step = "0.01CR"\nmin-price = "0.01CR"\nmax-price = "1000.00CR"\nmodel-price = "100.00CR"\n\n[modules.taker]\nsha256 = "${hash}"\ncontract = "florn:market/agent@0.1.0"\n`;
   const ports = [];
   for (let k = 0; k <= agents; k++) ports.push(`{ id = ${k}, name = "s${k}", type = "market/session" }`);
   text += `\n[[actors]]\nid = 1\nname = "venue"\nkind = "builtin"\nbuiltin = "market/venue"\nports = [${ports.join(", ")}]\n`;
@@ -333,19 +333,39 @@ for (const name of browsers) {
     await page.click("#run");
     let duringP95 = 0;
     let polls = 0;
+    let withDrops = 0;
+    let unsaid = 0;
     for (;;) {
       const x = await state(page);
       if (x.state === "running") {
         polls += 1;
         duringP95 = Math.max(duringP95, x.frame_p95_ms);
+        // From the first drop the chart says that its bars are incomplete (RFC 017 rule 3).
+        if (x.dropped > 0 && x.market) {
+          withDrops += 1;
+          if (!x.market.incomplete) unsaid += 1;
+        }
       }
       if (x.state === "ended") break;
       if (Date.now() - runStarted > 600000) throw new Error(`the 50 agents' run did not end within 600 s: ${JSON.stringify({ instant: x.instant, records: x.records })}`);
       await sleep(500);
     }
     const prof = await page.evaluate(() => window.florn.profile(true));
+    // The run has stopped: the chart is filled from the run's trace, and the Host's memory for it
+    // stays within what the go-back is bound to (the fill reads windows; it holds no second copy).
+    await page.evaluate(() => window.florn.memory(true));
+    const levelFill = await page.evaluate(() => window.florn.memory());
+    const filledFrom = Date.now();
+    await until(page, (x) => x.market && x.market.incomplete === false, 300000, "the chart is filled once the run has stopped");
+    const filledIn = Date.now() - filledFrom;
+    const peakFill = await page.evaluate(() => window.florn.memory());
     s = await state(page);
-    console.log(JSON.stringify({ observation: `${name}: M5 the 50 agents' run to its end`, ok: true, seconds: Math.round((Date.now() - runStarted) / 100) / 10, instant: s.instant, records: s.records, bars_the_chart_holds: s.market && s.market.bars, polls_while_running: polls, worker_ms: Object.fromEntries(Object.entries(prof).map(([k, v]) => [k, Math.round(v * 10) / 10])) }));
+    console.log(JSON.stringify({ observation: `${name}: M5 the 50 agents' run to its end`, ok: true, seconds: Math.round((Date.now() - runStarted) / 100) / 10, instant: s.instant, records: s.records, bars_the_chart_holds: s.market && s.market.bars, dropped: s.dropped, polls_while_running: polls, polls_with_drops: withDrops, filled_in_ms: filledIn, worker_ms: Object.fromEntries(Object.entries(prof).map(([k, v]) => [k, Math.round(v * 10) / 10])) }));
+    check(unsaid === 0, `${name}: M5 while the run runs and the display has dropped samples the chart says its bars are incomplete`, { polls_with_drops: withDrops, unsaid });
+    // 6 s of a market with bars of 2 ms: 3,000 spans, fewer than the ring holds, and nearly all have
+    // a trade among 50 agents; a chart emptier than the run (it held 0 or 1) is the defect.
+    check(s.market.closed >= 2700 && s.market.trades > 0, `${name}: M5 the chart of a stopped run holds the bars of the whole run, not those the display kept`, { closed: s.market.closed, trades: s.market.trades, dropped: s.dropped });
+    check(peakFill.peak <= 1.5 * levelFill.total, `${name}: M5 the fill's peak is within 1.5 times what the run holds`, { level_mib: Math.round(levelFill.total / 1048576), peak_mib: Math.round(peakFill.peak / 1048576) });
     check(polls >= 3 && duringP95 <= 8, `${name}: M5 the draw while the 50 agents run at the unlimited speed is within 8 ms at the 95th percentile, read at least three times`, { p95_largest: duringP95, polls });
     await sleep(3500);
     s = await state(page);
@@ -376,13 +396,8 @@ for (const name of browsers) {
     await openScenarioFile(page, join(dir, "book.toml"), 21);
     await runToEnd(page);
     await page.click('button.actor[data-actor="1"]');
-    const t0 = Date.now();
-    await page.waitForSelector('#inspector-inspection dd[data-inspect="sessions"]', { timeout: 60000 });
-    const took = Date.now() - t0;
-    const facts = (await page.locator("#inspector-inspection").textContent()) || "";
-    const s = await state(page);
-    // The book holds the sums' maximum: the sessions' resting orders, summed from the table.
-    const resting = await page.evaluate(() => {
+    // The sessions' resting orders, summed from the inspector's table.
+    const sumResting = () => {
       const t = document.querySelector('#inspector-inspection dd[data-inspect="sessions"] table');
       if (!t) return -1;
       const head = [...t.querySelectorAll("th")].map((h) => h.textContent.trim().toLowerCase());
@@ -393,7 +408,17 @@ for (const name of browsers) {
         sum += parseInt((cells[col] ? cells[col].textContent : "0").replace(/[^0-9]/g, ""), 10) || 0;
       }
       return sum;
-    });
+    };
+    // The inspector may show the answer it had before the run's last state for a tick of the
+    // panels (250 ms), as the ladder does (M2): the time is taken until the book holds the sums'
+    // maximum, and says how long that was.
+    const t0 = Date.now();
+    await page.waitForFunction((src) => new Function(`return (${src})()`)() >= 19000, sumResting.toString(), { timeout: 60000 }).catch(() => {});
+    const took = Date.now() - t0;
+    const facts = (await page.locator("#inspector-inspection").textContent()) || "";
+    const s = await state(page);
+    // The book holds the sums' maximum: the sessions' resting orders, summed from the table.
+    const resting = await page.evaluate(sumResting);
     check(resting >= 19000 && took <= 5000 && s.frame_p95_ms <= 8, `${name}: M5 the venue's inspection with ${resting} resting orders is shown within 5 s and the draw stays within 8 ms`, { resting, took_ms: took, p95: s.frame_p95_ms, facts: facts.length });
     check(errors.length === 0, `${name}: M5 no error of the application in the console (the full book)`, { errors: errors.slice(0, 3) });
     await page.close();
