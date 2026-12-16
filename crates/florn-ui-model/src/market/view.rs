@@ -30,6 +30,10 @@ pub struct MarketView {
     /// The tick the display's drops begin at, until the run's trace has filled the bars (RFC 017
     /// rule 3): a span after it with no bar is not known to be a span with no trade.
     pub incomplete_from: Option<u64>,
+    /// The end of the oldest bar the chart holds, when its series have let older samples go (the
+    /// ring holds [`RING`](crate::series::RING) of them): a span before it with no bar is not
+    /// known to be a span with no trade (RFC 017 rule 3).
+    pub held_from: Option<u64>,
 }
 
 /// The bar span the `[market]` table writes (`bar-span = "1000000000ns"`), in ticks.
@@ -84,6 +88,11 @@ impl ViewModel {
                 .unwrap_or_default(),
             last_price,
             incomplete_from: self.incomplete_from(),
+            held_from: self
+                .series
+                .get(venue, bars::SERIES[0])
+                .filter(|s| s.count() > s.kept() as u64)
+                .and_then(|s| s.oldest()),
         })
     }
 }

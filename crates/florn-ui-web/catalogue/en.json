@@ -363,6 +363,8 @@
  "label.market.cursor": "{from} to {to}: open {open}, high {high}, low {low}, close {close}, volume {volume}, {way}",
  "label.market.cursor.none": "{from} to {to}: no trade",
  "label.market.cursor.incomplete": "{from} to {to}: the bar may be missing, the display dropped samples",
+ "label.market.cursor.not-held": "{from} to {to}: older than the chart holds",
+ "label.market.bar.not-held": "older than the chart holds",
  "label.market.bar.incomplete": "incomplete: the display dropped samples",
  "label.market.incomplete": "The bars from {time} on may be incomplete: the display dropped samples. The run's record has them, and they are filled in when the run stops.",
  "label.market.trades.unknown": "unknown",

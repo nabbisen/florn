@@ -24,6 +24,10 @@ pub struct Reading {
     /// The span has no bar and the display dropped samples from before its end on (RFC 017 rule
     /// 3): it is not known to be a span with no trade, and the row does not say it is.
     pub incomplete: bool,
+    /// The span has no bar and ends before the oldest the chart holds, whose series have let
+    /// older samples go (RFC 017 rule 3; RFC 014 rule 4's ring): not known to be a span with no
+    /// trade, and the row says that the chart does not hold it. It comes before `incomplete`.
+    pub not_held: bool,
 }
 
 /// The bar whose span holds `at`.
@@ -39,6 +43,7 @@ pub fn reading(bars: &[Bar], span: u64, at: u64) -> Reading {
             to: bars[i].end,
             bar: Some(bars[i]),
             incomplete: false,
+            not_held: false,
         },
         None => {
             let span = span.max(1);
@@ -48,6 +53,7 @@ pub fn reading(bars: &[Bar], span: u64, at: u64) -> Reading {
                 to: from.saturating_add(span),
                 bar: None,
                 incomplete: false,
+                not_held: false,
             }
         }
     }
@@ -86,7 +92,9 @@ impl MarketView {
     /// What is at `at` in this market.
     pub fn reading(&self, at: u64) -> Reading {
         let mut r = reading(&self.bars, self.span, at);
-        r.incomplete = r.bar.is_none() && self.incomplete_from.is_some_and(|f| r.to > f);
+        r.not_held = r.bar.is_none() && self.held_from.is_some_and(|h| r.to <= h);
+        r.incomplete =
+            r.bar.is_none() && !r.not_held && self.incomplete_from.is_some_and(|f| r.to > f);
         r
     }
 }

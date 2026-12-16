@@ -363,6 +363,8 @@
  "label.market.cursor": "{from} から {to}: 始値 {open}、高値 {high}、安値 {low}、終値 {close}、出来高 {volume}、{way}",
  "label.market.cursor.none": "{from} から {to}: 約定なし",
  "label.market.cursor.incomplete": "{from} から {to}: 表示でサンプルが失われたため、足が欠けている可能性があります",
+ "label.market.cursor.not-held": "{from} から {to}: チャートが保持している範囲より古い期間です",
+ "label.market.bar.not-held": "チャートが保持する範囲より古い期間",
  "label.market.bar.incomplete": "不完全: 表示でサンプルが失われました",
  "label.market.incomplete": "{time} 以降の足は不完全な可能性があります: 表示でサンプルが失われました。記録には残っており、実行が止まると補われます。",
  "label.market.trades.unknown": "不明",

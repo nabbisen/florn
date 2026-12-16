@@ -93,6 +93,14 @@ async function selectLink(page, a, b) {
   await page.mouse.click(box.x + (x1 + x2) / 2, box.y + (y1 + y2) / 2);
 }
 const cell = async (page, sel) => ((await page.textContent(sel)) || "").trim();
+// The catalogue's three words for the way a bar moved (`label.market.direction.*`), read from the
+// catalogue and not retyped, so that a word it adds or changes is the check's too.
+const catalogue = JSON.parse(await readFile(join(root, "crates/florn-ui-web/catalogue/en.json"), "utf8"));
+const directionWords = ["rise", "fall", "unchanged"].map((k) => {
+  const w = catalogue[`label.market.direction.${k}`];
+  if (!w) throw new Error(`the catalogue has no label.market.direction.${k}`);
+  return w;
+});
 const sha = async (file) => createHash("sha256").update(await readFile(join(root, "scenarios/modules", file))).digest("hex");
 
 
@@ -154,7 +162,7 @@ for (const name of browsers) {
     await page.keyboard.press("ArrowRight");
     await sleep(300);
     const second = await cell(page, '#market-twin [data-cell="from"]');
-    check(first !== second && /rise|fall|flat/.test(way), `${name}: M1 the arrow moves the cursor by one bar and the table reads it with the direction in words`, { first, second, way });
+    check(first !== second && directionWords.some((w) => way.includes(w)), `${name}: M1 the arrow moves the cursor by one bar and the table reads it with the direction in words`, { first, second, way });
     await page.keyboard.press("End");
     await sleep(300);
     s = await state(page);
@@ -293,7 +301,8 @@ for (const name of browsers) {
     await runToEnd(page);
     await page.click("#export-record");
     await until(page, (x) => x.codes.includes("export.too-large"), 60000, "the refusal");
-    await page.waitForSelector("#export-lean", { timeout: 10000 }).catch(() => {});
+    // A wait that times out fails the journey (the catch below says so), not a read at once.
+    await page.waitForSelector("#export-lean", { timeout: 10000 });
     const previewShown = await page.isVisible("#export-preview");
     const offered = await page.isVisible("#export-lean");
     const notices = (await page.locator("#notices").textContent()) || "";
@@ -413,7 +422,25 @@ for (const name of browsers) {
     // panels (250 ms), as the ladder does (M2): the time is taken until the book holds the sums'
     // maximum, and says how long that was.
     const t0 = Date.now();
-    await page.waitForFunction((src) => new Function(`return (${src})()`)() >= 19000, sumResting.toString(), { timeout: 60000 }).catch(() => {});
+    // The predicate is a function Playwright serialises, not source text run with `eval`: the page's
+    // policy refuses that. A wait that times out fails the check and says how long it waited.
+    let waited = null;
+    try {
+      await page.waitForFunction(() => {
+        const t = document.querySelector('#inspector-inspection dd[data-inspect="sessions"] table');
+        if (!t) return false;
+        const col = [...t.querySelectorAll("th")].findIndex((h) => h.textContent.trim().toLowerCase().includes("resting"));
+        let sum = 0;
+        for (const tr of t.querySelectorAll("tbody tr")) {
+          const c = tr.children[col];
+          sum += parseInt((c ? c.textContent : "0").replace(/[^0-9]/g, ""), 10) || 0;
+        }
+        return sum >= 19000;
+      }, null, { timeout: 60000 });
+    } catch (err) {
+      waited = `${String(err).split("\n")[0]} after ${Date.now() - t0} ms`;
+    }
+    check(waited === null, `${name}: M5 the inspector's table holds the book's sums' maximum within 60 s`, { waited });
     const took = Date.now() - t0;
     const facts = (await page.locator("#inspector-inspection").textContent()) || "";
     const s = await state(page);

@@ -148,3 +148,64 @@ fn a_market_runs_timeline_shows_what_happened_to_the_market_by_default() {
     vm.apply(&Message::Answer(Answer::Scenario(Some(other))));
     assert!(vm.timeline.filter.kinds.is_empty());
 }
+
+/// A market run of `n` bars of 10 ticks, each reported at its end, as the display writes them: the
+/// venue is the second actor in id order.
+fn run_of(n: u64) -> ViewModel {
+    use florn_control::display::Record;
+    let mut vm = loaded(Some("10ns"));
+    let mut records = Vec::new();
+    for k in 1..=n {
+        for index in 6..=11u8 {
+            records.push(Record::Sample {
+                index,
+                actor: 1,
+                value: 100.0 + (index as f32),
+                tick: k * 10,
+            });
+        }
+    }
+    records.push(Record::Instant { tick: n * 10 });
+    vm.display(&records);
+    vm
+}
+
+#[test]
+fn a_span_older_than_the_ring_is_not_a_span_with_no_trade() {
+    // More bars than the ring holds: the oldest have gone, and a span before the oldest held
+    // reads "not held", never "no trade" (RFC 017 rule 3).
+    let n = crate::series::RING as u64 + 50;
+    let vm = run_of(n);
+    let m = vm.market().expect("a market");
+    assert_eq!(
+        m.bars.iter().filter(|b| !b.in_progress).count(),
+        crate::series::RING
+    );
+    let oldest = m.bars[0].end;
+    assert_eq!(m.held_from, Some(oldest));
+    let gone = m.reading(5);
+    assert!(
+        gone.bar.is_none() && gone.not_held,
+        "before what is held: {gone:?}"
+    );
+    let held = m.reading(oldest - 5);
+    assert!(
+        held.bar.is_some() && !held.not_held,
+        "the oldest held is a bar"
+    );
+    // A span with no trade among the held ones is what it says: there is none to find here, so a
+    // run whose bars all fit the ring never says it does not hold one.
+    let small = run_of(20).market().unwrap();
+    assert_eq!(small.held_from, None);
+    let early = small.reading(1_000_000);
+    assert!(early.bar.is_none() && !early.not_held);
+}
+
+#[test]
+fn not_held_comes_before_incomplete() {
+    let vm = run_of(crate::series::RING as u64 + 10);
+    let mut m = vm.market().unwrap();
+    m.incomplete_from = Some(0);
+    let r = m.reading(5);
+    assert!(r.not_held && !r.incomplete);
+}

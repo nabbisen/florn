@@ -44,6 +44,8 @@ struct Twin {
     way: String,
     /// The span has no bar, and the display dropped samples there: not "no trade" (rule 3).
     incomplete: bool,
+    /// The span has no bar and is older than the chart holds: not "no trade" (rule 3).
+    not_held: bool,
 }
 
 fn bar_cells(vm: &ViewModel, lang: Lang, spt: f64, b: &Bar) -> ([String; 5], String, String) {
@@ -83,6 +85,7 @@ fn twin(vm: &ViewModel, lang: Lang) -> Option<Twin> {
         trades,
         way,
         incomplete: r.incomplete,
+        not_held: r.not_held,
     })
 }
 
@@ -146,7 +149,9 @@ pub(super) fn ChartTwin(shared: Shared) -> impl IntoView {
                 ),
                 None => catalogue::label(
                     lang(),
-                    if t.incomplete {
+                    if t.not_held {
+                        "market.cursor.not-held"
+                    } else if t.incomplete {
                         "market.cursor.incomplete"
                     } else {
                         "market.cursor.none"
@@ -200,6 +205,12 @@ pub(super) fn ChartTwin(shared: Shared) -> impl IntoView {
                             <td data-cell="low">{low}</td><td data-cell="close">{close}</td>
                             <td data-cell="volume">{volume}</td><td data-cell="trades">{t.trades}</td>
                             <td data-cell="way">{t.way}</td>
+                        </tr>
+                    }.into_any(),
+                    None if t.not_held => view! {
+                        <tr data-bar="not-held">
+                            <td data-cell="from">{t.from}</td><td data-cell="to">{t.to}</td>
+                            <td colspan="7" data-cell="none">{catalogue::label(lang(), "market.bar.not-held", &[])}</td>
                         </tr>
                     }.into_any(),
                     None if t.incomplete => view! {
