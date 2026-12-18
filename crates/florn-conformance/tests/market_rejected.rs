@@ -186,11 +186,13 @@ fn the_lab_writes_one_notice_for_each_refusal_at_seeds_1_to_8() {
             written.len(),
             "seed {seed}: no other refusal"
         );
-        // The lab as shipped (seed 1) shows the halt's refusals, which J8 asserts; at other seeds
-        // the agents may send nothing in the ten seconds of the halt.
+        // A halt refuses only an order already on its way when it comes (RFC 017 rule 8), so the
+        // lab's own, at 120 s, may refuse none: at the shipped seed it refuses none (the story
+        // says so), and the halt J8 asks a person to make at 151 s refuses one
+        // (`market_lab_story.rs`).
         assert!(
-            seed != 1 || halted > 0,
-            "the halt refuses orders at the shipped seed"
+            seed != 1 || halted == 0,
+            "the lab's own halt refuses no order at the shipped seed"
         );
         assert!(
             written

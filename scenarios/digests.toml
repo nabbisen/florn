@@ -250,8 +250,8 @@ ended = "end-reached"
 
 [runs."market-lab"]
 seed = 1
-chain = "26c3ecc24534efb673191b3a4cc8df3cfadafff57b84fe7b6a94ab13a6adba1c"
-records = 45797
+chain = "d92da9e1d3aaffc59c93e11227233c4710c2837a7f0510a90d3f78f748c959d6"
+records = 65759
 ended = "end-reached"
 
 [runs."market-latency"]

@@ -308,20 +308,28 @@ pub fn agent_fault(stop: bool) -> Scenario {
     m.scenario()
 }
 
-/// `market-lab` (RFC 017 rule 8), the learning lab of 0.5 as a headless draft: one venue and one
-/// flow, a market maker and two trend followers at 1 ms and 20 ms, for three minutes at a tick of
-/// one nanosecond, `tie = "by-seed"`; at one minute a shock moves the model price up, and at two
-/// minutes trading halts for ten seconds. Its rates keep the run record at four fifths of the
-/// budget at most (RFC 016 rule 17); the flow's gap of 30 ms was chosen by measuring (PR-69).
+/// `market-lab` (RFC 017 rule 8), the learning lab of 0.5: one venue and one flow, a market
+/// maker and two trend followers at 1 ms and 20 ms, for three minutes at a tick of one
+/// nanosecond, `tie = "by-seed"`; at one minute a shock moves the model price up, and at two
+/// minutes trading halts for ten seconds. Its values were chosen by measuring (PR-69, PR-73), at
+/// seeds 1 to 8. The flow's mean gap of 25 ms and walk of 2 keep the run record at most 20.6 MB
+/// and 71,435 trace records, a fifth of the budget to spare (32 MiB and 200,000 records, RFC 016
+/// rule 17); a gap of 15 ms made it 34.1 MB, over, and 20 ms 25.8 MB, which fits but leaves
+/// nothing for what a learner changes. The followers' rule of two rising or falling prices in a
+/// row, four lots at a time, makes the 19 ms their slow one is late show in what it earns: at
+/// the first seed both end 228 lots short, the fast one with -629.53 CR and the slow one with
+/// -667.73 CR, and at every seed of the eight they differ (by 5 to 280 CR). With the draft's gap
+/// of 30 ms, a walk of 1 and one lot, the two ended within 0.2 CR of each other at seven of the
+/// eight seeds, and with a rule of one price the run grew to 1.2 million records.
 pub fn market_lab() -> Scenario {
     let mut m = Market::new(
         "market-lab",
         180 * S,
         vec![
-            flow("flow", MS, 30 * MS, 1),
+            flow("flow", MS, 25 * MS, 2),
             agent("market_maker", "maker", MS, "spread = 4\nsize = 5\n"),
-            agent("trend_follower", "fast", MS, "n = 3\nsize = 1\n"),
-            agent("trend_follower", "slow", 20 * MS, "n = 3\nsize = 1\n"),
+            agent("trend_follower", "fast", MS, "n = 2\nsize = 4\n"),
+            agent("trend_follower", "slow", 20 * MS, "n = 2\nsize = 4\n"),
         ],
     );
     m.changes = change(60 * S, "model-price", "price", "110.00CR")

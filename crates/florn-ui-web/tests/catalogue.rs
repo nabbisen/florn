@@ -100,8 +100,9 @@ fn both_catalogues_cover_every_code_and_enumeration_exactly() {
             k.ends_with(".title")
                 || k.ends_with(".story")
                 || k.ends_with(".try")
+                || k.ends_with(".line")
                 || k.ends_with(".speed"),
-            "{k}: a lab key is a title, a story, a try or the speed it opens at"
+            "{k}: a lab key is a title, a line, a story, a try or the speed it opens at"
         );
     }
     // A lab's opening speed is a number, not a sentence: the same in both, one the Speed menu offers
@@ -267,4 +268,90 @@ fn a_label_with_a_count_has_a_sentence_for_each_plural_form_in_both_languages() 
         }
     }
     assert!(counted >= 8, "the counted labels are there: {counted}");
+}
+
+/// The model is stated in four places (RFC 017 rule 9), in both languages, and the words are one
+/// catalogue key's: the first paragraph of the market lab's story, the lab list's line for it, the
+/// guide's market chapter, and the venue's and the flow's inspectors (one place). The inspector
+/// reads the key itself; the others hold its text, so that a word changed in one is a test failing
+/// until it is changed in all.
+#[test]
+fn the_market_lab_states_that_the_market_is_a_model_in_the_four_places() {
+    let guides: [(&str, &str, &str); 2] = [
+        (
+            "en",
+            include_str!("../catalogue/en.json"),
+            include_str!("../../../docs/src/market.md"),
+        ),
+        (
+            "ja",
+            include_str!("../catalogue/ja.json"),
+            include_str!("../../../docs/src/ja/market.md"),
+        ),
+    ];
+    for (lang, file, guide) in guides {
+        let c = flat_json(file);
+        let get = |k: &str| {
+            c.iter()
+                .find(|(x, _)| x == k)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_else(|| panic!("{lang}: no {k}"))
+        };
+        let statement = get("label.market.statement");
+        assert!(!statement.is_empty());
+        assert_eq!(
+            get("lab.market-lab.line"),
+            statement,
+            "{lang}: the lab list's line"
+        );
+        assert_eq!(
+            get("lab.market-lab.story").split("\n\n").next(),
+            Some(statement.as_str()),
+            "{lang}: the story's first paragraph"
+        );
+        assert!(
+            guide.contains(&statement),
+            "{lang}: the guide's market chapter"
+        );
+    }
+    // The inspectors read the key, not a copy of its words.
+    let inspector = include_str!("../src/shell/panels/inspector.rs");
+    assert!(inspector.contains("\"market.statement\""));
+    // And the lab list draws the line under the lab's title.
+    assert!(include_str!("../src/shell/panels/labs.rs").contains("\"line\""));
+}
+
+/// The numbers the story of the market lab states are the ones `market_lab_story.rs` asserts of
+/// the lab as shipped, written in both languages with the words around them.
+#[test]
+fn the_market_lab_story_states_the_numbers_the_lab_has() {
+    for (lang, file) in [
+        ("en", include_str!("../catalogue/en.json")),
+        ("ja", include_str!("../catalogue/ja.json")),
+    ] {
+        let c = flat_json(file);
+        let get = |k: &str| {
+            c.iter()
+                .find(|(x, _)| x == k)
+                .map(|(_, v)| v.clone())
+                .unwrap()
+        };
+        let story = get("lab.market-lab.story");
+        for n in [
+            "228",
+            "629.53 CR",
+            "667.73 CR",
+            "38.20 CR",
+            "100.00 CR",
+            "110.00 CR",
+            "99.51 CR",
+            "110.08 CR",
+        ] {
+            assert!(story.contains(n), "{lang}: the story has {n}");
+        }
+        let try_it = get("lab.market-lab.try");
+        for n in ["151s", "161s", "150", "140s", "151.01"] {
+            assert!(try_it.contains(n), "{lang}: the try has {n}");
+        }
+    }
 }

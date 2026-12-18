@@ -52,6 +52,10 @@ Press Run: the lab opens as fast as possible (its tick is a nanosecond, so a slo
 
 Select the motor in the actors list to read its pin voltages, current and speed from the last accepted step, and the world to read the solver's step, the iterations of the last advance and the rejections so far. **Change the set point:** select the constant `sp`, type `150rad/s` in the field the inspector offers and press "Set": an intervention of kind `source`, applied at the next instant boundary and recorded as an input of the run, so that the exported record replays it. Export the run record with "Include payload bytes in the record" ticked (the preview says the payload bytes are included) and replay it, here or with `florn replay`: the replay reads `matched` (or `within-tolerance`, RFC 013 rule 20); without the payload bytes the chains alone are compared, and agree. To see the solver limit a run, open a copy of the scenario with `step = "1ns"` and `control = "fixed"` in its `[circuit]` table: the status line says "Limited by: the solver" with the step beside it.
 
+## The fourth lab: the market
+
+`market-lab` is the fourth learning lab, "A market: a price forms from orders", the market's. The venue and its flow are a seeded model, not a real market: prices are in an invented currency, and nothing here predicts any real price. One venue, one flow, a market maker and two trend followers that follow one rule and differ only in their latency, 1 ms and 20 ms, for three minutes; a shock at 60 s and a halt at 120 s. Press Run, read the price forming in the chart, and compare the two followers' rows in the table. The [market chapter](./market.md) walks through it, shows how to halt trading yourself at a time at which an order is on its way, and says what the model is not; "Writing an agent" in [For module authors](./module-authors.md#writing-an-agent) is how to add an agent of your own.
+
 ## The other bundled scenarios
 
 | Scenario | What to watch |

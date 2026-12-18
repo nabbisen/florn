@@ -21,6 +21,10 @@ pub(super) fn Labs(shared: Shared) -> impl IntoView {
             .and_then(|n| catalogue::lab_text(lang, &n, part))
             .unwrap_or_default()
     };
+    // A story is paragraphs, written in the catalogue with a blank line between them: the first
+    // of a market's is the statement that it is a model (RFC 017 rule 9).
+    let paragraphs =
+        move || -> Vec<String> { story("story").split("\n\n").map(str::to_string).collect() };
     view! {
         <section class="labs" aria-labelledby="labs-title">
             <h2 id="labs-title">{t!(i18n, labs.title)}</h2>
@@ -29,15 +33,18 @@ pub(super) fn Labs(shared: Shared) -> impl IntoView {
                 <For each=move || labs.get().into_iter().enumerate() key=|(_, l)| l.name.clone() children=move |(i, lab)| {
                     let name = lab.name.clone();
                     let (attr, label, target) = (name.clone(), name.clone(), name);
+                    let line_of = label.clone();
                     let title = move || catalogue::lab_text(lang_of(i18n.get_locale()), &label, "title").unwrap_or_else(|| label.clone());
+                    // A lab's one line under its title, when the catalogue has one (a market's says that it is a model).
+                    let line = move || catalogue::lab_text(lang_of(i18n.get_locale()), &line_of, "line");
                     view! {
-                        <li><button type="button" class="lab" data-lab=attr tabindex=tabindex(focused, i) on:focus=move |_| focused.set(i) on:click=move |_| sv.with_value(|s| s.load_lab(&target))>{title}</button></li>
+                        <li><button type="button" class="lab" data-lab=attr tabindex=tabindex(focused, i) on:focus=move |_| focused.set(i) on:click=move |_| sv.with_value(|s| s.load_lab(&target))>{title}</button>{move || line().map(|l| view! { <p class="help lab-line">{l}</p> })}</li>
                     }
                 }/>
             </ol>
             <div class="story" id="lab-story" tabindex="0" role="region" aria-labelledby="lab-title">
                 <h3 id="lab-title">{move || story("title")}</h3>
-                <p>{move || story("story")}</p>
+                <For each=move || paragraphs().into_iter().enumerate() key=|(i, p)| (*i, p.clone()) children=|(_, p)| view! { <p>{p}</p> }/>
                 <p class="help">{move || story("try")}</p>
             </div>
         </section>

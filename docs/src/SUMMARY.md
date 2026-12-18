@@ -9,6 +9,7 @@
 - [For automation users](./automation.md)
 - [The browser interface](./interface.md)
 - [The learning lab](./lab.md)
+- [The market](./market.md)
 - [Compatibility and versions](./compatibility.md)
 - [Release notes: 0.4.1](./releases/0.4.1.md)
 - [Release notes: 0.4.0](./releases/0.4.0.md)
@@ -22,6 +23,8 @@
 - [はじめに](./ja/getting-started.md)
 - [ブラウザーインターフェース](./ja/interface.md)
 - [学習ラボ](./ja/lab.md)
+- [市場](./ja/market.md)
+- [エージェントを書く](./ja/writing-an-agent.md)
 
 # Maintainers and contributors
 

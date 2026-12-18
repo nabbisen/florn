@@ -287,6 +287,86 @@ The scenario declares **both** domains (`domains = ["core", "network", "circuit"
 
 A `set_output` committed from `on_message` or `on_timer` is an input change **at a tick that is not a sample**: the plant sees the new value from the tick the frame was handled, never before, and the history is cut there (RFC 012 rule 9). The ladder's example is `networked_pid` in `crates/florn-guest-cps/examples`: `pid` whose set point is a frame of eight bytes (the little-endian `f64` of the new set point in the unit of the measurement) on its interface. It replaces the set point at once and answers in the same activation with the terms it has, so that the plant is told from that tick without waiting for the next sample; a frame of another length or a value that is not finite is ignored and reported on the channel `frame`. The shipped scenario `cps-loop` is `motor-loop` with that controller, its set point the parameter of 100 rad/s; the frame is an intervention (`message`, to the controller's interface port), which a run record keeps and a replay applies again.
 
+## Writing an agent
+
+A market agent is a guest of the world `florn:market/agent@0.1.0`. It does not run a loop and does not touch the venue: everything it sends and hears is a message on its one `market/session` port, and every message takes the session's latency each way. `florn-guest-market` (first published with release 0.5.0) gives it the messages, a `Session` that keeps its own book from what the venue reports and checks a message before it is sent, the `Agent` trait the venue's messages arrive on, and the `agent!` macro that declares the world and writes the exports. Read the model's statement first: the venue and its flow are a seeded model and not a real market, so an agent that does well here has shown nothing about any real one ([the market chapter](./market.md)).
+
+The template is the one above with `florn-guest-market` in place of `florn-guest` as the dependency (and `florn-guest` beside it, because the macro's exports name it). Build and admit the same way. The shipped `taker` is the smallest agent that trades, and it is the example this chapter reads; its source is `crates/florn-guest-market/examples/taker.rs`, and a test of the kit holds this page's copy equal to it:
+
+```rust
+//! The taker (RFC 015 rule 14): every `period` ticks it sends a market order of `size` lots, on
+//! the side its random stream says. The stream is the guest's own, drawn from the run's seed
+//! (RFC 001 rule 31), so a run repeats and another seed trades differently.
+// The example guests are WebAssembly modules; on another target the file is empty.
+#![cfg(target_arch = "wasm32")]
+#![cfg_attr(target_arch = "wasm32", no_std)]
+
+use florn_guest_market::{ActorId, Agent, OrderKind, Session, Side, TimerId};
+
+florn_guest_market::agent! {
+    agent: Taker,
+    kind: "taker",
+    description: "Sends a market order every period, on the side its random stream says",
+    params: [
+        (period, "period", ticks, false, default = "10ms"),
+        (size, "size", u64, false, default = 1),
+    ],
+    telemetry: [
+        (1, "order", Taken, [(client_id, "client-id", u64), (buy, "buy", bool)]),
+    ],
+    resources: [("memory", "1MiB"), ("pending-timers", 1)]
+}
+
+struct Taker {
+    period: u64,
+    size: u64,
+    random: florn_guest::Random,
+}
+
+impl Agent for Taker {
+    fn init(_: ActorId, config: &[u8]) -> Self {
+        let c = Config::decode(config);
+        florn_guest::host::set_timer(0, c.period);
+        Self {
+            period: c.period,
+            size: c.size,
+            random: florn_guest::Random::host(),
+        }
+    }
+
+    fn on_timer(&mut self, session: &mut Session, _: TimerId) {
+        // The side is drawn at every timer, whether the order can be sent or not.
+        let side = if self.random.below(2) == 0 {
+            Side::Buy
+        } else {
+            Side::Sell
+        };
+        if let Ok(client_id) = session.send_order(side, OrderKind::Market, self.size) {
+            Taken {
+                client_id,
+                buy: side == Side::Buy,
+            }
+            .report();
+        }
+        florn_guest::host::set_timer(0, self.period);
+    }
+}
+```
+
+**What the declaration says.** `kind` and `description` are the agent's kind and its one-line description in the manifest; `params` are its configuration with types and units (`period` is a time, `size` a number of lots), read into `Config` by `Config::decode`; `telemetry` is what it reports, and **only integers and booleans and text**: a field of a floating type is refused at admission with `market.telemetry-float`, because a market's numbers are exact (prices are counts of price steps, never floats); `resources` are its needs. A module of the core world placed on a market session is refused with `market.not-agent`: the module must be built for the agent's world.
+
+**Prices and quantities are whole numbers.** A price is a count of the instrument's price steps (`10050` is 100.50 CR at a step of 0.01 CR) and a quantity a count of lots; no floating point is used anywhere in the library. The first message each session gets is the instrument, with its limits (`min-price`, `max-price`, `max-order`, `max-position`, `max-resting`, `max-in-flight`), and the library keeps them in `Session::info`. To show a price to a person, multiply by the step and write the digits by integer arithmetic, as the application does.
+
+**Check before you send.** `Session::send_order` and `send_cancel` check the message against the limits the agent knows, book it and send it; `would_send` is the check alone and answers `Ok` or the reason the venue would give (`size-limit`, `price-range`, `resting-limit`, `position-limit`, `in-flight`); the `_unchecked` forms send without it, for an agent that means to break a limit. The check is exact about what the agent has sent and been told and cautious about the rest, and it **can be overtaken**: a message takes the latency each way, so the venue may halt, fill or cancel something while your message is on its way. A cancel of an order that a fill used up in the meantime is refused `order-unknown`, and no check can prevent it (the market maker of the lab meets it, and the story says so).
+
+**The order of the venue's answers.** The venue tells an agent what happened to an order in a fixed order, and an agent that books its own orders depends on it. An order that trades and then rests is answered by its `filled` messages first, one for each execution in the order of the prices, and then `rested` with what is left; an order that fills completely is answered by `filled` alone, the last one saying `remaining` 0. One case of the venue's tests shows both sides of it, `a_buy_across_two_levels_is_told_to_each_side_in_order_and_published_once` in `crates/florn-conformance/tests/market_venue.rs`: two agents rest an ask of 3 lots at 100.10 and one of 4 lots at 100.20, and a third sends a buy of 10 lots at 100.20. The buyer is told `filled` 3 lots at 100.10 with 7 remaining, then `filled` 4 lots at 100.20 with 3 remaining, then `rested` 3 lots; each seller is told one `filled` with 0 remaining, and every agent, after the tick, one `market-data`. Never expect `rested` before the fills of the same order.
+
+**Market data is a sample of the state once per tick.** When anything in a tick changes the best bid or ask, a quantity, the last trade or the halted flag, the venue sends one `market-data` at the start of the next tick with the state at the end of the tick, to every agent. Ten changes in one tick are one message, and **a halt that begins and ends within one tick is never in the data**: it is told only by the `halted` rejections of the orders it refused. An agent that needs to know the venue refused something reads its `rejected` messages, not the market data.
+
+**The `throttled` notice has no fixed place.** When an agent sends more than the venue's `max-in-flight` messages in one instant, the rest are not sent and the venue tells it so with one `throttled` message. Where that message falls among the venue's other messages at its instant is not to be relied on; an agent that must know what it sent reads its own `Session` (`in_flight`, `not_sent`), which the library keeps.
+
+**Running and testing it.** Place the module over a venue in a scenario as `scenarios/market-lab.toml` does: one `market/venue` built-in with a port for each session, and for each agent an actor of the module with its port, a connection with its `latency` and limits, and its parameters. `florn admit` shows the manifest; the recorded digests of the shipped scenarios show that a run repeats. The ladder of examples, from `market_listener` (it only listens) to `agent_fault` (it traps, and the scenario's policy drops its orders or stops the run), is in `crates/florn-guest-market/README.md`.
+
 ## Where to look next
 
 The fifteen example guests under `crates/florn-guest/examples/` show every feature in use: `echo` is the reference, `chatter` exercises parameters, telemetry and faults, `timers` the timer rules, `heap` state that grows, and the `hostile_*` guests each one fault kind. The conformance kit's readme maps every rule of RFC 002 and RFC 003 to the test that proves it.

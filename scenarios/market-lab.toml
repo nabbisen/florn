@@ -52,11 +52,11 @@ kind = "builtin"
 builtin = "market/flow"
 ports = [{ id = 0, name = "venue", type = "market/session" }]
 [actors.config]
-mean-gap = "30000000ns"
+mean-gap = "25000000ns"
 max-offset = 10
 max-size = 10
 market-orders-per-thousand = 100
-max-walk = 1
+max-walk = 2
 
 [[actors]]
 id = 3
@@ -75,8 +75,8 @@ kind = "module"
 module = "trend_follower"
 ports = [{ id = 0, name = "venue", type = "market/session" }]
 [actors.config]
-n = 3
-size = 1
+n = 2
+size = 4
 
 [[actors]]
 id = 5
@@ -85,8 +85,8 @@ kind = "module"
 module = "trend_follower"
 ports = [{ id = 0, name = "venue", type = "market/session" }]
 [actors.config]
-n = 3
-size = 1
+n = 2
+size = 4
 
 [[connections]]
 id = 100

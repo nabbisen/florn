@@ -424,23 +424,32 @@ fn notice_rows(vm: &ViewModel, code: &str) -> (Vec<String>, Vec<String>) {
 }
 
 #[test]
-fn the_default_timeline_of_the_lab_shows_the_order_the_halt_refused_and_not_the_cancel_a_fill_overtook()
+fn the_default_timeline_of_the_lab_shows_the_order_a_halt_refused_and_not_the_cancels_a_fill_overtook()
  {
     let s = scenario("market-lab");
     let (mut c, mut vm) = started(&s);
+    // The lab's own halt at 120 s refuses none at the shipped seed; a person halting at 151 s
+    // (the guide's time) finds the slow follower's order on its way (`market_lab_story.rs`).
+    run_to(&mut c, &mut vm, 151_000_000_000);
+    assert!(vm.set_trading(true));
+    pump(&mut c, &mut vm);
+    run_to(&mut c, &mut vm, 161_000_000_000);
+    assert!(vm.set_trading(false));
+    pump(&mut c, &mut vm);
     run_to(&mut c, &mut vm, s.end);
     let (shown, all) = notice_rows(&vm, filter::REJECTED);
-    // At the shipped seed: one order refused for the halt of 120 s to 130 s, and one cancel that a
-    // fill overtook, which the default leaves out and the whole list keeps.
-    assert_eq!(all.len(), 2, "{all:?}");
+    // One order refused for the halt, which the default shows; the cancels a fill overtook (the
+    // maker's, unavoidable with latency) are in the whole list and not in the default.
     assert_eq!(shown.len(), 1, "{shown:?}");
     assert!(
         shown[0].contains("request=order reason=halted"),
         "{shown:?}"
     );
+    assert!(all.len() > shown.len(), "{all:?}");
     assert!(
         all.iter()
-            .any(|r| r.contains("request=cancel reason=order-unknown")),
+            .filter(|r| !shown.contains(r))
+            .all(|r| r.contains("request=cancel reason=order-unknown")),
         "{all:?}"
     );
 }
