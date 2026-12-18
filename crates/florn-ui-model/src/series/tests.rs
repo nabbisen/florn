@@ -539,7 +539,7 @@ fn a_move_backward_takes_the_samples_from_the_instant_it_reached_out_of_the_seri
     // The run is as it stood at the start of the instant: the sample at it is not yet taken.
     let mut s = series_of(&[(10, 1.0), (20, 2.0), (30, 3.0), (40, 4.0)]);
     let _ = s.columns(0, 99, 10);
-    s.truncate_from(30);
+    s.truncate_from(30, 0);
     assert_eq!(s.samples().map(|p| p.tick).collect::<Vec<_>>(), [10, 20]);
     assert_eq!(s.count(), 2);
     assert_eq!(
@@ -547,10 +547,10 @@ fn a_move_backward_takes_the_samples_from_the_instant_it_reached_out_of_the_seri
         None,
         "tick 30 is not counted in its column"
     );
-    s.truncate_from(1_000);
+    s.truncate_from(1_000, 0);
     assert_eq!(s.count(), 2, "nothing from it on, nothing taken");
     s.backfill(&[sample(1, 0.1), sample(5, 0.5)]);
-    s.truncate_from(5);
+    s.truncate_from(5, 0);
     assert_eq!(s.samples().map(|p| p.tick).collect::<Vec<_>>(), [1]);
 }
 #[test]
@@ -1031,4 +1031,73 @@ fn an_integers_text_is_exact_below_2_to_the_24_and_marked_at_or_above_it() {
         .for_each(|s| s.push(sample(1, 16_777_216.0)));
     let rows = crate::plot::Plots::default().rows(&real, 10);
     assert!(!rows.is_empty() && rows.iter().all(|r| r.integer_text().is_none()));
+}
+
+#[test]
+fn a_series_says_the_tick_of_the_newest_sample_it_let_go() {
+    let mut s = series_of(&[]);
+    assert_eq!(s.lost_to(), None);
+    for t in 1..=RING as u64 {
+        s.push(sample(t, 1.0));
+    }
+    assert_eq!(s.lost_to(), None, "a full ring has let nothing go");
+    s.push(sample(RING as u64 + 1, 1.0));
+    assert_eq!(s.lost_to(), Some(1));
+    s.push(sample(RING as u64 + 2, 1.0));
+    assert_eq!(s.lost_to(), Some(2));
+}
+
+#[test]
+fn a_fill_that_cuts_at_the_ring_says_what_it_cut() {
+    let mut s = series_of(&[]);
+    let all: Vec<Sample> = (1..=RING as u64 + 10).map(|t| sample(t, 1.0)).collect();
+    s.fill(&all);
+    assert_eq!(s.kept(), RING);
+    assert_eq!(s.lost_to(), Some(10), "the ten oldest were cut");
+}
+
+#[test]
+fn a_cut_that_empties_the_series_keeps_only_what_the_replay_does_not_rewrite() {
+    let fill = |s: &mut Series| {
+        for t in 100..=RING as u64 + 130 {
+            s.push(sample(t, 1.0));
+        }
+    };
+    // The ring let go up to 130 and holds 131 on. A move back to 120 empties it.
+    let mut a = series_of(&[]);
+    fill(&mut a);
+    assert_eq!(a.lost_to(), Some(130));
+    a.truncate_from(120, 0);
+    assert_eq!(a.lost_to(), None, "replayed from the start: all rewritten");
+    // Replayed from the checkpoint at 110: what lies before it may be missing.
+    let mut b = series_of(&[]);
+    fill(&mut b);
+    b.truncate_from(120, 110);
+    assert_eq!(b.lost_to(), Some(109));
+    // Replayed from a checkpoint after everything it had let go (a gap in the run's trades):
+    // only what it let go stays missing, not what lies between that and the checkpoint.
+    let mut c = series_of(&[]);
+    c.push(sample(10, 1.0));
+    for t in 1_000..1_000 + RING as u64 {
+        c.push(sample(t, 1.0));
+    }
+    assert_eq!(c.lost_to(), Some(10));
+    c.truncate_from(1_000, 900);
+    assert_eq!(c.lost_to(), Some(10));
+    // A cut that leaves samples keeps it as it was.
+    let mut d = series_of(&[]);
+    fill(&mut d);
+    d.truncate_from(1_000, 0);
+    assert_eq!(d.lost_to(), Some(130));
+}
+
+#[test]
+fn a_new_run_forgets_what_the_series_let_go() {
+    let mut set = set();
+    for t in 1..=RING as u64 + 5 {
+        set.display(1, 0, 1.0, t);
+    }
+    assert!(set.get(2, 0).and_then(Series::lost_to).is_some());
+    set.clear_run();
+    assert_eq!(set.get(2, 0).and_then(Series::lost_to), None);
 }

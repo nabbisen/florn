@@ -1630,7 +1630,18 @@ impl ViewModel {
                         i.awaits_again = i.applied_at.is_some();
                     }
                     self.set_aside();
-                    self.series.truncate_from(to);
+                    // The Host replays from the nearest kept checkpoint at or before the instant
+                    // and its display is written from there on (RFC 009 rule 7): no listed
+                    // checkpoint is the instant itself, the safe side (a sample before it is
+                    // taken as not rewritten).
+                    let replay_from = self
+                        .checkpoints
+                        .iter()
+                        .map(|c| c.instant.tick)
+                        .filter(|t| *t <= to)
+                        .max()
+                        .unwrap_or(to);
+                    self.series.truncate_from(to, replay_from);
                 }
             }
             "run.branched" => {

@@ -371,7 +371,7 @@ fn a_merged_volume_is_marked_only_when_a_part_merged_in_was() {
 #[test]
 fn a_move_back_takes_the_bars_from_that_instant_on() {
     let mut set = set_with(&REPORTS);
-    set.truncate_from(25);
+    set.truncate_from(25, 0);
     assert_eq!(
         closed(&set, VENUE, SPAN),
         [bar_of_the_case(0), bar_of_the_case(1)]

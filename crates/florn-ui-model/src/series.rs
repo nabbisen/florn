@@ -112,6 +112,11 @@ pub struct Series {
     older: Vec<Sample>,
     /// The samples this series produced in the run, the ring's and those it let go.
     count: u64,
+    /// The tick of the newest sample the series let go (the ring's oldest, or one `fill` cut):
+    /// every sample at or before it may be missing, none after it is. `None` while the series
+    /// has let nothing go, and again when a move back is replayed from a checkpoint that
+    /// rewrites what it had let go.
+    lost_to: Option<u64>,
     /// After a move back, the tick of the newest sample kept: the way forward is told again, and
     /// what the series has is not taken twice.
     heard: Option<u64>,
@@ -134,6 +139,7 @@ impl Series {
             ring: VecDeque::new(),
             older: Vec::new(),
             count: 0,
+            lost_to: None,
             heard: None,
             columns: None,
         }
@@ -149,11 +155,13 @@ impl Series {
         }
         if self.ring.len() == RING
             && let Some(gone) = self.ring.pop_front()
-            && self.columns.as_ref().is_some_and(|c| gone.tick >= c.from)
         {
-            // What the window counted of it is not in the ring any more: counted again at the
-            // next draw.
-            self.columns = None;
+            self.lost_to = self.lost_to.max(Some(gone.tick));
+            if self.columns.as_ref().is_some_and(|c| gone.tick >= c.from) {
+                // What the window counted of it is not in the ring any more: counted again at
+                // the next draw.
+                self.columns = None;
+            }
         }
         self.ring.push_back(s);
         self.count += 1;
@@ -165,6 +173,13 @@ impl Series {
     /// The samples this series produced in the run: the ring holds the newest [`RING`] of them.
     pub fn count(&self) -> u64 {
         self.count
+    }
+
+    /// The tick of the newest sample this series let go, or `None` when it holds every sample
+    /// the run produced from the start (or from where the last move back was replayed from): a
+    /// span before it may have had samples the series does not hold.
+    pub fn lost_to(&self) -> Option<u64> {
+        self.lost_to
     }
 
     /// The newest sample.
@@ -269,6 +284,9 @@ impl Series {
             return 0;
         }
         let split = merged.len().saturating_sub(RING);
+        if let Some(cut) = split.checked_sub(1).and_then(|i| merged.get(i)) {
+            self.lost_to = self.lost_to.max(Some(cut.tick));
+        }
         let start = merged.get(split).map_or(u64::MAX, |x| x.tick);
         self.older.retain(|x| x.tick < start);
         self.ring = merged.split_off(split).into();
@@ -324,7 +342,11 @@ impl Series {
     /// A move backward (RFC 009 rule 7): the run is as it stood at the start of the instant `tick`,
     /// every event before it handled and none at it, so the samples from `tick` on are not of the
     /// run any more.
-    pub fn truncate_from(&mut self, tick: u64) {
+    ///
+    /// The replay starts at the checkpoint at `replay_from` and writes the display again from it;
+    /// when the cut leaves nothing, what the series had let go and the replay rewrites is not
+    /// missing any more, and only what lies before `replay_from` may be.
+    pub fn truncate_from(&mut self, tick: u64, replay_from: u64) {
         let before = self.ring.len() + self.older.len();
         while self.ring.back().is_some_and(|s| s.tick >= tick) {
             self.ring.pop_back();
@@ -336,6 +358,11 @@ impl Series {
         if gone > 0 {
             self.columns = None;
         }
+        if self.ring.is_empty() && self.older.is_empty() {
+            self.lost_to = self
+                .lost_to
+                .and_then(|l| replay_from.checked_sub(1).map(|c| l.min(c)));
+        }
     }
 
     /// Forget the run's samples: the series stays, as the scenario declares it.
@@ -343,6 +370,7 @@ impl Series {
         self.ring.clear();
         self.older.clear();
         self.count = 0;
+        self.lost_to = None;
         self.heard = None;
         self.columns = None;
     }
@@ -487,10 +515,11 @@ impl SeriesSet {
         }
     }
 
-    /// A move backward: the samples from the instant it reached on go.
-    pub fn truncate_from(&mut self, tick: u64) {
+    /// A move backward: the samples from the instant it reached on go. The replay writes the
+    /// display again from the checkpoint at `replay_from`.
+    pub fn truncate_from(&mut self, tick: u64, replay_from: u64) {
         for s in &mut self.series {
-            s.truncate_from(tick);
+            s.truncate_from(tick, replay_from);
         }
     }
 

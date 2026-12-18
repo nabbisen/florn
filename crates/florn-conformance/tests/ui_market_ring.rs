@@ -94,7 +94,10 @@ fn a_span_before_the_oldest_bar_the_ring_holds_is_not_held_and_not_a_span_with_n
         "the chart holds the ring's worth of bars"
     );
     let held = m.held_from.expect("the ring has let bars go");
-    assert_eq!(held, closed[0].end);
+    assert!(
+        held < closed[0].end,
+        "the newest let go is before the oldest held"
+    );
     let first = m.reading(10);
     assert!(
         first.bar.is_none() && first.not_held,
@@ -124,4 +127,13 @@ fn after_a_go_back_past_the_ring_the_series_are_rebuilt_by_the_replays_display()
     );
     let early = m.reading(10);
     assert!(early.bar.is_some(), "the first span is a bar: {early:?}");
+    // What the ring had let go is rewritten from the checkpoint the replay started at: nothing
+    // is missing when that is the start, and what lies before it is when it is not.
+    let from = vm
+        .checkpoints
+        .iter()
+        .map(|c| c.instant.tick)
+        .filter(|t| *t <= target)
+        .max();
+    assert_eq!(m.held_from, from.and_then(|c| c.checked_sub(1)), "{from:?}");
 }
