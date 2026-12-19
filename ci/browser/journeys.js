@@ -1562,15 +1562,15 @@ for (const name of browsers) {
       await sleep(100);
     }
     check(s.chain === digests.runs["market-lab"].chain && /fast.*629\.53 CR \(loss\)/.test(rows) && /slow.*667\.73 CR \(loss\)/.test(rows), `${name}: J8 the run to its end is the lab's recorded digest, the two followers 629.53 and 667.73 CR short, the faster ahead of the slower`, { chain: s.chain, expected: digests.runs["market-lab"].chain, rows: rows.slice(0, 300) });
-    const refusedNow = async () => page.$$eval("#timeline li.row", (lis) => lis.filter((li) => li.querySelector(".code")?.textContent.trim() === "market.order-rejected").map((li) => ({ tick: Number((li.querySelector(".tick")?.textContent || "").replace(/,/g, "")), text: li.textContent.replace(/\s+/g, " ") })));
+    const refusedNow = async (pg = page) => pg.$$eval("#timeline li.row", (lis) => lis.filter((li) => li.querySelector(".code")?.textContent.trim() === "market.order-rejected").map((li) => ({ tick: Number((li.querySelector(".tick")?.textContent || "").replace(/,/g, "")), text: li.textContent.replace(/\s+/g, " ") })));
     // The rows are painted a few times a second (rule 39): read until two reads, 300 ms apart, agree.
-    const refusedRows = async () => {
+    const refusedRows = async (pg = page) => {
       // The run's end is the last row: when it is there the rows of the whole run are.
-      await page.waitForFunction(() => [...document.querySelectorAll("#timeline li.row .code")].some((e) => e.textContent.trim() === "run.ended"), null, { timeout: 15000 });
-      let last = JSON.stringify(await refusedNow());
+      await pg.waitForFunction(() => [...document.querySelectorAll("#timeline li.row .code")].some((e) => e.textContent.trim() === "run.ended"), null, { timeout: 15000 });
+      let last = JSON.stringify(await refusedNow(pg));
       for (let k = 0; k < 20; k++) {
         await sleep(300);
-        const next = JSON.stringify(await refusedNow());
+        const next = JSON.stringify(await refusedNow(pg));
         if (next === last) break;
         last = next;
       }
@@ -1649,6 +1649,23 @@ for (const name of browsers) {
     s = await settledState(page);
     const again = await refusedRows();
     check(again.length === 1 && again[0].tick === refused[0].tick && /halted/.test(again[0].text) && s.applied === 0, `${name}: J8 the saved scenario run does what was seen: the same order refused at the same instant, with nothing done by hand`, { again, expected: refused });
+    // The same file in a page that has opened no lab (a reload): the application runs it at the seed it declares,
+    // so it is the same run, whatever was opened before it in a session.
+    {
+      const { page: p2, errors: e2 } = await openApp(fresh);
+      // The file names its two modules by hash: this page has the lab's modules from nowhere, so they are imported.
+      await importModule(p2, "market_maker.wasm");
+      await importModule(p2, "trend_follower.wasm");
+      const [chooser3] = await Promise.all([p2.waitForEvent("filechooser"), p2.click("#open-scenario")]);
+      await chooser3.setFiles(savedPath);
+      await until(p2, (x) => x.state === "ready" && x.market !== null, 20000, "saved scenario opened in a page with no lab");
+      await runToEnd(p2);
+      const s2 = await settledState(p2);
+      const third = await refusedRows(p2);
+      check(third.length === 1 && third[0].tick === refused[0].tick && /halted/.test(third[0].text) && s2.applied === 0 && s2.chain === s.chain, `${name}: J8 the saved file opened in a page with no lab opened before runs as it did (the same order refused at the same instant, the same digest)`, { third, expected: refused, chain: s2.chain, was: s.chain });
+      await consoleCheck(p2, e2, `${name}: J8 no error of the application in the console (the page with no lab)`);
+      await p2.close();
+    }
     // The lab again, and the record replayed in the application: a match, with the interventions applied again; and by the native Host.
     await page.click('button.lab[data-lab="market-lab"]');
     await until(page, (x) => x.state === "ready" && x.market !== null, 30000, "lab market-lab ready again");

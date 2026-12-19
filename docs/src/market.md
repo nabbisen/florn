@@ -8,7 +8,7 @@ Release 0.5.0 is the third domain, a market. Several agents, guests like any oth
 
 `market-lab`, "A market: a price forms from orders", is the fourth learning lab, under the motor lab in the list. It is one venue, one flow, a market maker and two trend followers, for three minutes at a tick of one nanosecond: `tie = "by-seed"`, the instrument ACME in credits (CR), a price step of 0.01 CR. The two followers follow one rule, buy at market after two rising prices in a row and sell after two falling, four lots at a time, and differ in one thing, how late they are: `fast` is 1 ms from the venue and `slow` is 20 ms. At 60 s a shock moves the model price from 100.00 CR to 110.00 CR; at 120 s trading halts for ten seconds.
 
-A bundled lab runs at the seed its scenario declares, so that every run of it is this run and the numbers below are what you will see; a scenario of your own runs at a seed the application draws and shows.
+A scenario runs at the seed it declares (`[seed] root` in its file), never at one the application draws, so that a run repeats exactly, in this session and in every other, and the numbers below are what you will see. Another seed is another `[seed] root` in the file.
 
 Choose it, and the lab opens as fast as possible (a nanosecond tick makes any slower pace take weeks). Press Run. The chart draws the price as candles, one per second, the ladder shows the five best levels of each side, and the table beside it gives each agent's position and what it has gained or lost. Three things are worth reading, each tested against the lab as shipped:
 

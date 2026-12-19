@@ -118,8 +118,6 @@ pub(super) fn Header(shared: Shared) -> impl IntoView {
         rev.track();
         read(&|vm| vm.run.state.as_str().to_string())
     };
-    // A bundled lab runs at the seed its manifest declares; any other scenario at the platform's choice.
-    let lab = shared.lab;
     let frame = shared.frame;
     let offline = shared.offline;
     let step_unit = shared.step_unit;
@@ -128,9 +126,7 @@ pub(super) fn Header(shared: Shared) -> impl IntoView {
     let s = shared.clone();
     let on_run = move |_| {
         s.update(|vm| match vm.run.state {
-            RunState::Ready | RunState::Ended => {
-                vm.new_run(vm.lab_seed(lab.get_untracked().as_deref()))
-            }
+            RunState::Ready | RunState::Ended => vm.new_run_of_scenario(),
             _ => vm.run(),
         });
         let s2 = s.clone();
@@ -152,7 +148,7 @@ pub(super) fn Header(shared: Shared) -> impl IntoView {
         };
         s.update(|vm| {
             if matches!(vm.run.state, RunState::Ready | RunState::Ended) {
-                vm.new_run(vm.lab_seed(lab.get_untracked().as_deref()));
+                vm.new_run_of_scenario();
             }
             vm.step(unit);
         });
@@ -175,7 +171,7 @@ pub(super) fn Header(shared: Shared) -> impl IntoView {
                 goto_problem.set(None);
                 s.update(|vm| {
                     if vm.run.state == RunState::Ready {
-                        vm.new_run(vm.lab_seed(lab.get_untracked().as_deref()));
+                        vm.new_run_of_scenario();
                     }
                     // Backward asks first when interventions would be undone (RFC 009 rule 19).
                     vm.goto(t);

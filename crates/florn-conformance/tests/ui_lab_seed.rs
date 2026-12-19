@@ -1,18 +1,24 @@
-//! A bundled lab runs at the seed its manifest declares (RFC 017 rule 10, "at the shipped seed";
-//! checklist B-73): the story's numbers and the time the guide names for a halt are those of the
-//! lab's run, which a platform-chosen seed would not give. The view model names the seed when the
-//! scenario open is the lab, and none for any other scenario, a person's own included.
+//! The application runs every scenario at the seed it declares (`[seed] root`, which every
+//! scenario has; RFC 004 section 3.3; checklist B-73), as `florn run` does without `--seed`: one
+//! file is one run in every session and in both Hosts, whatever was opened before it. The page
+//! used to draw a seed for each run, so a lab's story and the time the guide names for a halt were
+//! not the run's. The view model names the open scenario's seed, which `Run`, `Step` and "Go to…"
+//! use for the new run (`new_run_of_scenario`).
 use florn_admission::Admission;
 use florn_conformance::host;
 use florn_conformance::shipped;
-use florn_control::Envelope;
+use florn_control::{Envelope, RunState, Unit};
 use florn_host::Controller;
 use florn_platform::FixedPlatform;
 use florn_ui_model::ViewModel;
 
 type C = Controller<florn_engine_wasmtime::WasmtimeEngine>;
 
-fn open(name: &str) -> (C, ViewModel) {
+/// The platform's own choice of a seed in these tests (`FixedPlatform::default`): a run at this
+/// seed is a run the page drew.
+const DRAWN: u64 = 7;
+
+fn session() -> (C, ViewModel) {
     let mut c: C = Controller::new(
         host::engine(),
         Admission::default(),
@@ -21,7 +27,13 @@ fn open(name: &str) -> (C, ViewModel) {
         host::options(),
     );
     let mut vm = ViewModel::new();
-    let pump = |c: &mut C, vm: &mut ViewModel| loop {
+    vm.connect();
+    pump(&mut c, &mut vm);
+    (c, vm)
+}
+
+fn pump(c: &mut C, vm: &mut ViewModel) {
+    loop {
         let out = vm.take_outbox();
         if out.is_empty() {
             break;
@@ -30,43 +42,117 @@ fn open(name: &str) -> (C, ViewModel) {
             for reply in c.handle(Envelope::new(m)) {
                 vm.apply(&reply);
             }
+            let batch = c.take_display();
+            if !batch.is_empty() {
+                vm.display(&batch);
+            }
         }
-    };
-    vm.connect();
-    pump(&mut c, &mut vm);
+    }
+}
+
+/// The lab's file as the kit writes it, and a copy of it as a person's own file: another name and
+/// another declared seed, the same modules.
+fn lab_file() -> (String, Vec<Vec<u8>>) {
     let s = shipped::all()
         .into_iter()
-        .find(|s| s.scenario.name == name)
-        .unwrap_or_else(|| panic!("shipped scenario {name}"))
+        .find(|s| s.scenario.name == "market-lab")
+        .expect("shipped scenario market-lab")
         .scenario;
-    vm.open_scenario(s.text(&s.hashes()).into_bytes());
-    pump(&mut c, &mut vm);
-    for bytes in s.modules().into_values() {
-        vm.load_module(bytes);
+    (
+        s.text(&s.hashes()),
+        s.modules().into_values().collect::<Vec<_>>(),
+    )
+}
+
+fn persons_file() -> String {
+    let (text, _) = lab_file();
+    let own = text
+        .replace("name = \"market-lab\"", "name = \"my-market\"")
+        .replace("root = 1", "root = 3");
+    assert_ne!(own, text, "the copy differs from the lab in name and seed");
+    own
+}
+
+/// Open a file as the application does: the scenario, then its modules.
+fn open(c: &mut C, vm: &mut ViewModel, text: &str, modules: &[Vec<u8>]) {
+    vm.open_scenario(text.as_bytes().to_vec());
+    pump(c, vm);
+    for bytes in modules {
+        vm.load_module(bytes.clone());
     }
-    pump(&mut c, &mut vm);
-    let seed = vm.lab_seed(Some(name));
-    vm.new_run(seed);
-    pump(&mut c, &mut vm);
-    (c, vm)
+    pump(c, vm);
+}
+
+/// What "Run" does when the state is ready or ended, then the run to its end: the digest.
+fn run_to_end(c: &mut C, vm: &mut ViewModel) -> (Option<u64>, String) {
+    vm.new_run_of_scenario();
+    pump(c, vm);
+    let seed = vm.run.seed;
+    vm.step(Unit::ToTick(u64::MAX));
+    pump(c, vm);
+    pump(c, vm);
+    assert_eq!(vm.run.state, RunState::Ended, "the run ended");
+    (
+        seed,
+        vm.run.chain.clone().expect("an ended run has its digest"),
+    )
 }
 
 #[test]
-fn a_lab_runs_at_its_declared_seed() {
-    let (_c, vm) = open("market-lab");
-    assert_eq!(vm.lab_seed(Some("market-lab")), Some(1));
+fn a_lab_and_a_persons_scenario_each_run_at_their_declared_seed() {
+    let (text, modules) = lab_file();
+    let (mut c, mut vm) = session();
+    open(&mut c, &mut vm, &text, &modules);
+    assert_eq!(vm.scenario_seed(), Some(1), "the lab declares seed 1");
+    vm.new_run_of_scenario();
+    pump(&mut c, &mut vm);
     assert_eq!(vm.run.seed, Some(1), "the run shows the seed it ran at");
+
+    let (mut c, mut vm) = session();
+    open(&mut c, &mut vm, &persons_file(), &modules);
+    assert_eq!(
+        vm.scenario_seed(),
+        Some(3),
+        "the person's file declares seed 3"
+    );
+    vm.new_run_of_scenario();
+    pump(&mut c, &mut vm);
+    assert_eq!(vm.run.seed, Some(3));
+    assert_ne!(vm.run.seed, Some(DRAWN), "not a seed the platform drew");
 }
 
 #[test]
-fn another_scenario_than_the_lab_named_gets_the_platforms_choice() {
-    let (_c, vm) = open("market-lab");
-    assert_eq!(vm.lab_seed(None), None, "no lab opened");
+fn no_scenario_open_names_no_seed() {
+    let (_c, vm) = session();
+    assert_eq!(vm.scenario_seed(), None);
+}
+
+#[test]
+fn a_file_is_one_run_whatever_was_opened_before_it() {
+    let (text, modules) = lab_file();
+    let own = persons_file();
+
+    // The person's file opened first in a session, the lab never opened.
+    let (mut c, mut vm) = session();
+    open(&mut c, &mut vm, &own, &modules);
+    let (seed, alone) = run_to_end(&mut c, &mut vm);
+    assert_eq!(seed, Some(3));
+
+    // The same file after the lab was opened and run in the same session.
+    let (mut c, mut vm) = session();
+    open(&mut c, &mut vm, &text, &modules);
+    let (lab_seed, lab_chain) = run_to_end(&mut c, &mut vm);
+    assert_eq!(lab_seed, Some(1));
+    open(&mut c, &mut vm, &own, &modules);
+    let (seed, after_lab) = run_to_end(&mut c, &mut vm);
+    assert_eq!(seed, Some(3));
     assert_eq!(
-        vm.lab_seed(Some("motor-lab")),
-        None,
-        "a lab opened earlier is not this scenario"
+        alone, after_lab,
+        "the file's run does not depend on the session's history"
     );
-    let fresh = ViewModel::new();
-    assert_eq!(fresh.lab_seed(Some("market-lab")), None, "no scenario open");
+    assert_ne!(alone, lab_chain, "another seed is another run");
+
+    // Two runs of one file, the second a Run again after the first ended.
+    let (_, again) = run_to_end(&mut c, &mut vm);
+    assert_eq!(after_lab, again, "two runs of one file have one digest");
 }

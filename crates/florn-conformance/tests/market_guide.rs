@@ -68,3 +68,41 @@ fn the_market_chapters_state_the_numbers_the_lab_has_and_the_time_it_names() {
     assert!(MARKET.contains("no trade") && MARKET.contains("incomplete"));
     assert!(MARKET.contains("older than the chart holds"));
 }
+
+/// The chapters say what the application does with a scenario's seed: it runs at the one the file
+/// declares, as `ui_lab_seed.rs` holds, and says nothing of a seed it draws.
+#[test]
+fn the_market_chapters_say_a_scenario_runs_at_the_seed_it_declares() {
+    for (page, text, declares, another) in [
+        (
+            "market.md",
+            MARKET,
+            "runs at the seed it declares",
+            "another `[seed] root`",
+        ),
+        (
+            "ja/market.md",
+            MARKET_JA,
+            "宣言したシード（`[seed] root`）",
+            "別のシード",
+        ),
+    ] {
+        assert!(
+            text.contains(declares) && text.contains("[seed] root"),
+            "{page} says it"
+        );
+        assert!(
+            text.contains(another),
+            "{page} says how to run another seed"
+        );
+    }
+    for (page, text) in [("market.md", MARKET), ("ja/market.md", MARKET_JA)] {
+        for drawn in [
+            "draws and shows",
+            "at a seed the application draws",
+            "決めて表示する",
+        ] {
+            assert!(!text.contains(drawn), "{page} no longer says {drawn}");
+        }
+    }
+}
