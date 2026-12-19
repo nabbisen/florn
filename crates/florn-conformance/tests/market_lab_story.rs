@@ -136,8 +136,7 @@ fn the_shock_at_a_minute_moves_the_price_above_110_within_five_seconds() {
     let bars = bars(&run);
     let close_at = |s: u64| {
         bars.iter()
-            .filter(|(t, _)| *t <= s * SECOND)
-            .next_back()
+            .rfind(|(t, _)| *t <= s * SECOND)
             .map(|(_, b)| b[4])
             .expect("a bar")
     };

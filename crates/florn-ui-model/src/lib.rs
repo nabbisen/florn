@@ -515,6 +515,13 @@ impl ViewModel {
     pub fn admit(&mut self, bytes: Vec<u8>) {
         self.command(Command::Admit { bytes });
     }
+    /// The seed a bundled lab runs at, when the scenario open is that lab: the seed its manifest
+    /// declares, so that its story's numbers are the run's. Any other scenario, a person's own
+    /// included, gets none (`None` is the platform's choice, and the run shows what it chose).
+    pub fn lab_seed(&self, lab: Option<&str>) -> Option<u64> {
+        let (lab, scenario) = (lab?, self.scenario.as_ref()?);
+        (scenario.name == lab).then_some(scenario.seed)
+    }
     pub fn new_run(&mut self, seed: Option<u64>) {
         // Said by the new run's first entries, which arrive before its state does.
         self.status.swapping = None;

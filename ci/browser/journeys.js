@@ -1519,6 +1519,160 @@ for (const name of browsers) {
     check(false, `${name}: J7`, { error: String(err).split("\n")[0] });
   }
 
+  // J8 (RFC 017 rule 10; checklist B-73): open `market-lab`, run, watch the price form, the ladder and
+  // the two followers' profit rows, halt trading by intervention at 151 s, at which the lab's story names
+  // an order on its way (the slow follower's), see it refused `halted` in the timeline, go back to 140 s,
+  // re-apply both interventions at their instants, keep them as scheduled changes with no warning, save the
+  // scenario, export the run with its trace and replay it, in the application and under the native Host.
+  try {
+    const { page, errors } = await openApp(fresh);
+    let s;
+    const cellText = async (sel) => ((await page.textContent(sel)) || "").replace(/\s+/g, " ").trim();
+    await page.click('button.lab[data-lab="market-lab"]');
+    s = await until(page, (x) => x.state === "ready" && x.market !== null, 30000, "lab market-lab ready");
+    const names = await page.$$eval("#actors .actor .name", (els) => els.map((e) => e.textContent));
+    check(["venue", "flow", "maker", "fast", "slow"].every((n) => names.includes(n)) && names.length === 5, `${name}: J8 the actors list is the market lab's`, { names });
+    check((await page.inputValue("#speed")) === "0", `${name}: J8 the market lab opens as fast as possible`, { speed: await page.inputValue("#speed") });
+    const story = (await page.textContent("#lab-story")) || "";
+    const statement = /seeded model|シード付きのモデル/.test(story.split("\n")[0] || story);
+    check(/A market|市場/.test((await page.textContent("#lab-title")) || "") && statement, `${name}: J8 the lab opens with its story, the first paragraph saying that the market is a model`, { story: story.slice(0, 120) });
+    const goTo = async (text, tick) => {
+      await page.fill("#goto-tick", String(text));
+      await page.click("#goto");
+      return until(page, (x) => x.instant >= tick - 1000000 && x.state !== "running", 120000, `at ${text}`);
+    };
+    // The lab runs at the seed its manifest declares, so that its story's numbers are the run's.
+    // The price forms from the orders: the shock at 60 s moves it from about 100 CR to about 110.
+    await goTo("59s", 59000000000);
+    s = await state(page);
+    const before = s.market.last_price;
+    await goTo("65s", 65000000000);
+    s = await state(page);
+    check(before > 9800 && before < 10200 && s.market.last_price >= 11000 && s.market.last_price < 11200, `${name}: J8 the price forms near 100 CR and follows the shock at 60 s to about 110`, { before, after: s.market.last_price });
+    check(s.market.bars >= 60 && s.market.sells > 0 && s.market.buys > 0 && s.market.agents === 3, `${name}: J8 the chart holds its bars, the ladder both sides, the profit table the three agents`, { bars: s.market.bars, sells: s.market.sells, buys: s.market.buys, agents: s.market.agents });
+    // The run to its end, nothing done by hand: the recorded digest and the profit rows the story states.
+    await runToEnd(page);
+    s = await settledState(page);
+    const profitRows = async () => (await page.locator("#market-profit-table tr").allTextContents()).map((t) => t.replace(/\s+/g, " "));
+    // The panels follow the model a moment after it is final (a frame of 250 ms).
+    let rows = "";
+    for (let k = 0; k < 40; k++) {
+      rows = (await profitRows()).join(" | ");
+      if (/629\.53 CR/.test(rows)) break;
+      await sleep(100);
+    }
+    check(s.chain === digests.runs["market-lab"].chain && /fast.*629\.53 CR \(loss\)/.test(rows) && /slow.*667\.73 CR \(loss\)/.test(rows), `${name}: J8 the run to its end is the lab's recorded digest, the two followers 629.53 and 667.73 CR short, the faster ahead of the slower`, { chain: s.chain, expected: digests.runs["market-lab"].chain, rows: rows.slice(0, 300) });
+    const refusedNow = async () => page.$$eval("#timeline li.row", (lis) => lis.filter((li) => li.querySelector(".code")?.textContent.trim() === "market.order-rejected").map((li) => ({ tick: Number((li.querySelector(".tick")?.textContent || "").replace(/,/g, "")), text: li.textContent.replace(/\s+/g, " ") })));
+    // The rows are painted a few times a second (rule 39): read until two reads, 300 ms apart, agree.
+    const refusedRows = async () => {
+      // The run's end is the last row: when it is there the rows of the whole run are.
+      await page.waitForFunction(() => [...document.querySelectorAll("#timeline li.row .code")].some((e) => e.textContent.trim() === "run.ended"), null, { timeout: 15000 });
+      let last = JSON.stringify(await refusedNow());
+      for (let k = 0; k < 20; k++) {
+        await sleep(300);
+        const next = JSON.stringify(await refusedNow());
+        if (next === last) break;
+        last = next;
+      }
+      return JSON.parse(last);
+    };
+    let refused = await refusedRows();
+    check(refused.length === 0, `${name}: J8 the lab's own halt at 120 s refuses no order at its seed, and the timeline's default holds no cancel a fill overtook`, { refused });
+    // Back to the start of the halt's time, then halt by hand at 151 s, at which the slow follower's order is on its way.
+    // A move back asks first when it would undo an intervention (none yet); it moves on its own otherwise.
+    const goBack = async (text, tick) => {
+      await page.fill("#goto-tick", String(text));
+      await page.click("#goto");
+      const dialog = await page.waitForSelector("#go-back", { timeout: 3000 }).catch(() => null);
+      if (dialog) await page.click("#go-back-confirm");
+      return until(page, (x) => x.state === "paused" && x.now !== null && x.now <= tick, 60000, `back at ${text}`);
+    };
+    await goBack("140s", 140000000000);
+    await goTo("151s", 151000000000);
+    await page.click("#market-halt");
+    await goTo("161s", 161000000000);
+    await page.click("#market-resume");
+    await runToEnd(page);
+    s = await settledState(page);
+    refused = await refusedRows();
+    check(refused.length === 1 && /halted/.test(refused[0].text) && refused[0].tick >= 151000000000 && refused[0].tick < 151050000000, `${name}: J8 the halt at 151 s refuses exactly one order, saying halted, in the timeline and not the cancels a fill overtook`, { refused });
+    // Go back to 140 s; both interventions are listed as undone; re-apply both at their instants.
+    await page.fill("#goto-tick", "140s");
+    await page.click("#goto");
+    await page.waitForSelector("#go-back", { timeout: 10000 });
+    await page.click("#go-back-confirm");
+    s = await until(page, (x) => x.state === "paused" && x.now !== null && x.now <= 140000000000 && x.undone === 2, 60000, "went back to 140 s");
+    await page.click("#undone .reapply");
+    await until(page, (x) => x.undone === 1 && x.interventions === 1, 10000, "first re-applied");
+    await page.click("#undone .reapply");
+    await until(page, (x) => x.undone === 0 && x.interventions === 2, 10000, "second re-applied");
+    await runToEnd(page);
+    s = await settledState(page);
+    refused = await refusedRows();
+    check(s.applied === 2 && refused.length === 1 && /halted/.test(refused[0].text), `${name}: J8 re-applied at their instants the two interventions are applied again and the same order is refused`, { applied: s.applied, refused });
+    // The run record with its trace, exported before anything else is done with the run.
+    const labChain = s.chain;
+    await page.check("#export-payloads");
+    const [download] = await Promise.all([
+      page.waitForEvent("download", { timeout: 20000 }),
+      (async () => {
+        await page.click("#export-record");
+        await page.waitForSelector("#export-preview", { timeout: 10000 });
+        const preview = (await page.textContent("#export-preview")) || "";
+        check(/payload bytes included: yes/.test(preview), `${name}: J8 the preview says the payload bytes are included`, { preview: preview.slice(0, 160) });
+        await page.click("#export-confirm");
+      })(),
+    ]);
+    const labRecord = join(dir, `${name}-market-lab.florn-run`);
+    await download.saveAs(labRecord);
+    // A new run (Reset) gives the ended run's interventions to the list to keep; asked for their own
+    // instants, they carry no warning that they would move.
+    await page.click("#reset");
+    await page.waitForSelector("#keep-as-changes", { timeout: 15000 });
+    const kept = await page.locator("#kept li.kept-item").count();
+    const warned = await page.locator("#kept .keep-moves").count();
+    check(kept === 2 && warned === 0, `${name}: J8 the two interventions are listed to keep, none warning that it would move`, { kept, warned });
+    await page.click("#keep-as-changes");
+    await sleep(300);
+    const [save] = await Promise.all([page.waitForEvent("download", { timeout: 20000 }), page.click("#save-scenario")]);
+    const savedPath = join(dir, `${name}-market-lab-saved.toml`);
+    await save.saveAs(savedPath);
+    const saved = await readFile(savedPath, "utf8");
+    check((saved.match(/kind = "trading"/g) || []).length === 4 && /halted/.test(saved) && /open/.test(saved), `${name}: J8 the saved scenario holds the two kept changes beside the lab's own two`, { changes: (saved.match(/kind = "trading"/g) || []).length });
+    // What was saved does what was seen: the saved scenario, opened and run, refuses the same order.
+    // The run that Reset started is let end first: a scenario is opened between runs.
+    await runToEnd(page);
+    const [chooser2] = await Promise.all([page.waitForEvent("filechooser"), page.click("#open-scenario")]);
+    await chooser2.setFiles(savedPath);
+    await until(page, (x) => x.state === "ready" && x.market !== null, 20000, "saved scenario reopened");
+    await runToEnd(page);
+    s = await settledState(page);
+    const again = await refusedRows();
+    check(again.length === 1 && again[0].tick === refused[0].tick && /halted/.test(again[0].text) && s.applied === 0, `${name}: J8 the saved scenario run does what was seen: the same order refused at the same instant, with nothing done by hand`, { again, expected: refused });
+    // The lab again, and the record replayed in the application: a match, with the interventions applied again; and by the native Host.
+    await page.click('button.lab[data-lab="market-lab"]');
+    await until(page, (x) => x.state === "ready" && x.market !== null, 30000, "lab market-lab ready again");
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#replay-record")]);
+    await chooser.setFiles(labRecord);
+    await until(page, (x) => x.state === "paused" && x.interventions === 0, 20000, "replay started");
+    await page.click("#run");
+    s = await until(page, (x) => x.state === "ended" && x.replay, 120000, "replay ended");
+    await sleep(500);
+    s = await settledState(page);
+    check(s.replay === "replay.matched" && s.chain === labChain, `${name}: J8 the replay in the application reads matched, with the interventions applied again`, { replay: s.replay, applied: s.applied });
+    if (existsSync(runner)) {
+      const { stdout } = await run(runner, ["replay", labRecord, join(root, "scenarios/market-lab.toml"), "--modules", join(root, "scenarios/modules")]);
+      check(/^replay = matched$/m.test(stdout), `${name}: J8 the browser's record replays under the native Host to matched`, { tail: stdout.trim().split("\n").slice(-2) });
+    } else {
+      console.log(JSON.stringify({ notice: `${name}: the runner is not built; J8's native replay is skipped` }));
+    }
+    check(addressClean(page.url()), `${name}: J8 the address holds the origin, the path and the lab's name only`, { url: page.url() });
+    await consoleCheck(page, errors, `${name}: J8 no error of the application in the console`);
+    await page.close();
+  } catch (err) {
+    check(false, `${name}: J8`, { error: String(err).split("\n")[0] });
+  }
+
   // J7, the other half: a record exported without the payloads is compared by its chain alone, and
   // the chains agree.
   try {
