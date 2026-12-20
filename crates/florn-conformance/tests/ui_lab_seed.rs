@@ -156,3 +156,39 @@ fn a_file_is_one_run_whatever_was_opened_before_it() {
     let (_, again) = run_to_end(&mut c, &mut vm);
     assert_eq!(after_lab, again, "two runs of one file have one digest");
 }
+
+/// "Reset" before any run: the Host names no seed while a scenario is only ready, and the run it
+/// starts is at the one the file declares, not at one the platform draws.
+#[test]
+fn reset_before_any_run_starts_at_the_declared_seed() {
+    let (text, modules) = lab_file();
+    for (file, declared) in [(text, 1), (persons_file(), 3)] {
+        let (mut c, mut vm) = session();
+        open(&mut c, &mut vm, &file, &modules);
+        assert_eq!(vm.run.state, RunState::Ready, "no run has started");
+        assert_eq!(
+            vm.run.seed, None,
+            "the Host names no seed of a run that has not started"
+        );
+        vm.reset();
+        pump(&mut c, &mut vm);
+        assert_eq!(vm.run.seed, Some(declared));
+        assert_ne!(vm.run.seed, Some(DRAWN));
+    }
+}
+
+/// "Reset" after a run keeps that run's seed: the same inputs.
+#[test]
+fn reset_after_a_run_keeps_its_seed() {
+    let (_, modules) = lab_file();
+    let (mut c, mut vm) = session();
+    open(&mut c, &mut vm, &persons_file(), &modules);
+    let (seed, chain) = run_to_end(&mut c, &mut vm);
+    vm.reset();
+    pump(&mut c, &mut vm);
+    assert_eq!(vm.run.seed, seed);
+    vm.step(Unit::ToTick(u64::MAX));
+    pump(&mut c, &mut vm);
+    pump(&mut c, &mut vm);
+    assert_eq!(vm.run.chain, Some(chain), "the reset run is the run again");
+}

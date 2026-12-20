@@ -638,12 +638,14 @@ impl ViewModel {
         self.command(Command::SetPacing { pacing });
         self.query(Query::RunState);
     }
-    /// End the run and return to tick 0 with the same inputs.
+    /// End the run and return to tick 0 with the same inputs: the last run's seed, and before any
+    /// run (the Host names none while the scenario is only ready) the one the scenario declares,
+    /// never one the platform draws.
     pub fn reset(&mut self) {
         if matches!(self.run.state, RunState::Running | RunState::Paused) {
             self.command(Command::EndRun);
         }
-        let seed = self.run.seed;
+        let seed = self.run.seed.or(self.scenario_seed());
         self.new_run(seed);
     }
     /// Advance so that the events of the selected timeline entry's instant are handled;
