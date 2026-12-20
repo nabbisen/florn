@@ -6,35 +6,45 @@ florn は、小さなプログラム（アクターと呼びます）を、決�
 
 | やりたいこと | 方法 | 必要なもの |
 |---|---|---|
-| 絵を見ながら試す | [1. ブラウザーで学習ラボ](#1-ブラウザーで学習ラボ) | ダウンロード、Python 3、ブラウザー |
+| 絵を見ながら試す | [1. ブラウザーで学習ラボ](#1-ブラウザーで学習ラボ) | ダウンロードとブラウザー |
 | ターミナルからシナリオを動かす | [2. コマンドラインでシナリオ](#2-コマンドラインでシナリオ) | ダウンロード（Linux、または Apple のチップの Mac） |
 | 自分でビルドする、自分のプログラムを書く | [3. ソースから、自分のゲスト](#3-ソースから自分のゲスト) | Rust |
 
-ダウンロードはすべてリリースのページにあります：<https://github.com/nabbisen/florn/releases/tag/0.4.1>
+ダウンロードはすべてリリースのページにあります：<https://github.com/nabbisen/florn/releases/latest>
 
 ## 1. ブラウザーで学習ラボ
 
-1. リリースのページから **`florn-app-0.4.1.tar.gz`** をダウンロードします。
-2. 展開します。Linux、macOS、Windows 10 以降のターミナルで：
+1. リリースのページから、お使いのコンピューターのランナーをダウンロードします：
+
+   | コンピューター | ファイル |
+   |---|---|
+   | Linux、Intel または AMD の 64 ビット | `florn-0.5.0-x86_64-unknown-linux-gnu` |
+   | Linux、ARM の 64 ビット | `florn-0.5.0-aarch64-unknown-linux-gnu` |
+   | Apple のチップの Mac | `florn-0.5.0-aarch64-apple-darwin` |
+
+   このリリースに Windows 用のファイルはありません。Windows では、手順 3 のあとの注を見てください。
+2. ランナーを保存したフォルダーで、実行できるようにします（Linux x86-64 の例。お使いのファイル名にしてください）：
 
    ```sh
-   tar -xzf florn-app-0.4.1.tar.gz
-   cd florn-app-0.4.1
+   chmod +x florn-0.5.0-x86_64-unknown-linux-gnu
    ```
 
-3. フォルダーの中の小さなサーバーを起動します。Python 3（3.8 以降）が必要です：
+   Mac で、システムがファイルを知らないために開けないと言うときは、システム設定の「プライバシーとセキュリティ」で「このまま開く」を選ぶか、`xattr -d com.apple.quarantine florn-0.5.0-aarch64-apple-darwin` を実行します。
+3. アプリケーションを起動します。ランナーがその中に持っています：
 
    ```sh
-   python3 serve.py
+   ./florn-0.5.0-x86_64-unknown-linux-gnu app
    ```
 
-   Windows では `py serve.py` です。次のように表示されます：
+   次のように表示されます：
 
    ```text
    florn is at http://127.0.0.1:8765/  (Ctrl+C stops it)
    ```
 
-   このサーバーは、お使いのコンピューターの中だけで応答します。ポートが使われているときは `--port 8766`（ほかの番号でも可）を付け、次の手順ではその番号を使います。
+   これは、お使いのコンピューターの中だけで応答します。ポートが使われているときは `--port 8766`（ほかの番号でも可）を付け、次の手順ではその番号を使います。
+
+   **Windows** の場合、または Python のほうがよい場合は、代わりに **`florn-app-0.5.0.tar.gz`** をダウンロードして展開し（`tar -xzf florn-app-0.5.0.tar.gz`、続けて `cd florn-app-0.5.0`）、フォルダーの中の小さなサーバーを Python 3（3.8 以降）で起動します：`py serve.py`（Linux と macOS では `python3 serve.py`）。同じ行が表示され、同じように応答します。
 4. Chrome、Edge、Firefox、Safari のいずれかで <http://127.0.0.1:8765/> を開きます。florn のヘッダーが表示され、左の **学習ラボ** の下にシナリオの一覧があります。右上のステータス行の終わりに「cross-origin isolated: yes」と出ます。
 5. 一覧から **モーター制御: PID が速度を保つ** を選びます（一覧はスクロールします。モーターのラボは三つ目です）。回路の図が現れます：電圧源、モーター、二つの定数、`pid` という制御器です。ラボに表示される説明を読んでください。見どころが書かれています。
 6. **実行** を押します。ラボは「できるだけ速く」で開くので、しばらくすると、ステータス行に「ended」と出ます。
@@ -52,24 +62,24 @@ florn は、小さなプログラム（アクターと呼びます）を、決�
 
    | コンピューター | ファイル |
    |---|---|
-   | Linux、Intel または AMD の 64 ビット | `florn-0.4.1-x86_64-unknown-linux-gnu` |
-   | Linux、ARM の 64 ビット | `florn-0.4.1-aarch64-unknown-linux-gnu` |
-   | Apple のチップの Mac | `florn-0.4.1-aarch64-apple-darwin` |
+   | Linux、Intel または AMD の 64 ビット | `florn-0.5.0-x86_64-unknown-linux-gnu` |
+   | Linux、ARM の 64 ビット | `florn-0.5.0-aarch64-unknown-linux-gnu` |
+   | Apple のチップの Mac | `florn-0.5.0-aarch64-apple-darwin` |
 
-   このリリースに Windows 用のファイルはありません。Windows では 1 の方法を使うか、WSL の中で Linux 用のファイルを動かしてください。
-2. `florn-app-0.4.1.tar.gz` もダウンロードして展開します（1 の手順 2）。その `scenarios` フォルダーに、同梱のシナリオとそれが使うプログラムがあります。
+   このリリースに Windows 用のファイルはありません。Windows では 1 の Python のサーバーを使うか、WSL の中で Linux 用のファイルを動かしてください。
+2. `florn-app-0.5.0.tar.gz` もダウンロードして展開します（`tar -xzf florn-app-0.5.0.tar.gz`）。その `scenarios` フォルダーに、同梱のシナリオとそれが使うプログラムがあります。
 3. ランナーを保存したフォルダーで、実行できるようにします（Linux x86-64 の例。お使いのファイル名にしてください）：
 
    ```sh
-   chmod +x florn-0.4.1-x86_64-unknown-linux-gnu
+   chmod +x florn-0.5.0-x86_64-unknown-linux-gnu
    ```
 
-   Mac で、システムがファイルを知らないために開けないと言うときは、システム設定の「プライバシーとセキュリティ」で「このまま開く」を選ぶか、`xattr -d com.apple.quarantine florn-0.4.1-aarch64-apple-darwin` を実行します。
+   Mac で、システムがファイルを知らないために開けないと言うときは、システム設定の「プライバシーとセキュリティ」で「このまま開く」を選ぶか、`xattr -d com.apple.quarantine florn-0.5.0-aarch64-apple-darwin` を実行します。
 4. シナリオを動かします：
 
    ```sh
-   ./florn-0.4.1-x86_64-unknown-linux-gnu run florn-app-0.4.1/scenarios/motor-loop.toml \
-       --modules florn-app-0.4.1/scenarios/modules --seed 1
+   ./florn-0.5.0-x86_64-unknown-linux-gnu run florn-app-0.5.0/scenarios/motor-loop.toml \
+       --modules florn-app-0.5.0/scenarios/modules --seed 1
    ```
 
    何が起きたかの注記のあと、まとめが表示されます。見るのは次の行です：
@@ -78,7 +88,7 @@ florn は、小さなプログラム（アクターと呼びます）を、決�
    chain = 2def5bd5cc9bfd76d797f71e16fd53e21cc18adb5dd884a132f566beb6b8c462
    ```
 
-   **chain** は、実行で起きたすべてのことを順番に並べた指紋です。同じシナリオと同じシード（`--seed`）なら、どのコンピューターでも、どのブラウザーでも同じ chain になります。florn はそれを約束しています。`florn-app-0.4.1/scenarios/digests.toml` には、同梱の各シナリオが出すべき chain が書かれていて、`motor-loop` は上の行です。実行は `motor-loop.florn-run` という記録も書き出します。`florn replay` で再実行することも、ブラウザーで開くこともできます（1 の方法の **ファイル** パネル）。
+   **chain** は、実行で起きたすべてのことを順番に並べた指紋です。同じシナリオと同じシード（`--seed`）なら、どのコンピューターでも、どのブラウザーでも同じ chain になります。florn はそれを約束しています。`florn-app-0.5.0/scenarios/digests.toml` には、同梱の各シナリオが出すべき chain が書かれていて、`motor-loop` は上の行です。実行は `motor-loop.florn-run` という記録も書き出します。`florn replay` で再実行することも、ブラウザーで開くこともできます（1 の方法の **ファイル** パネル）。
 5. フォルダーにある別のシナリオも試せます：`echo-pair.toml`、`net-link-down.toml`、`rc-step.toml`。`florn help` でコマンドの一覧が出ます。
 
 ## 3. ソースから、自分のゲスト
@@ -99,8 +109,9 @@ rustup target add wasm32-unknown-unknown
 
 ## うまくいかないとき
 
-- **ページが開かない、起動できないと言われる。** `serve.py` を動かしているターミナルが開いたままか、アドレスのポートがサーバーの表示したものと同じかを確かめてください。
-- **「Address already in use」。** ほかのプログラムが 8765 を使っています。`python3 serve.py --port 8766` で起動し、そのポートを開きます。
+- **ページが開かない、起動できないと言われる。** `florn app`（または `serve.py`）を動かしているターミナルが開いたままか、アドレスのポートがその表示したものと同じかを確かめてください。
+- **「Address already in use」。** ほかのプログラムが 8765 を使っています。`./florn-0.5.0-x86_64-unknown-linux-gnu app --port 8766`（または `python3 serve.py --port 8766`）で起動し、そのポートを開きます。
+- **「This florn was built from source and does not hold the browser application」。** `cargo install florn` で入れたランナーには、アプリケーションが含まれていません。リリースのページのランナーか、`florn-app` のバンドルとその `serve.py` を使ってください。
 - **実行ボタンを押しても何も起きない。** **速度** のメニューを見てください。ゆっくりした速度は眺めるためのもので、最後まで進めるには **できるだけ速く** を選びます。
 - **プロットに実行の一部しか出ない。** 動かしたか拡大したためです。プロットの上の **全体表示** を押すと実行全体に戻ります。
 - **リリースのページのファイルが開けない。** リリースノートにすべてのファイルの SHA-256 があります。`sha256sum <ファイル>`（Linux）、`shasum -a 256 <ファイル>`（Mac）、`certutil -hashfile <ファイル> SHA256`（Windows）で照らし合わせてください。

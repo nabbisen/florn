@@ -6,35 +6,45 @@ Pick one of three ways in. You do not need to install Rust for the first two.
 
 | I want to… | Path | You need |
 |---|---|---|
-| Try it, with pictures | [1. The learning labs in your browser](#1-the-learning-labs-in-your-browser) | A download, Python 3, a web browser |
+| Try it, with pictures | [1. The learning labs in your browser](#1-the-learning-labs-in-your-browser) | A download and a web browser |
 | Run a scenario from a terminal | [2. A scenario from the command line](#2-a-scenario-from-the-command-line) | A download (Linux or a Mac with an Apple chip) |
 | Build it, or write my own program for it | [3. From source, and your own guests](#3-from-source-and-your-own-guests) | Rust |
 
-All downloads are on the release page: <https://github.com/nabbisen/florn/releases/tag/0.4.1>.
+All downloads are on the release page: <https://github.com/nabbisen/florn/releases/latest>.
 
 ## 1. The learning labs in your browser
 
-1. On the release page, download **`florn-app-0.4.1.tar.gz`**.
-2. Unpack it. On Linux, macOS and Windows 10 or later, in a terminal:
+1. On the release page, download the runner for your computer:
+
+   | Your computer | File |
+   |---|---|
+   | Linux, Intel or AMD 64-bit | `florn-0.5.0-x86_64-unknown-linux-gnu` |
+   | Linux, ARM 64-bit | `florn-0.5.0-aarch64-unknown-linux-gnu` |
+   | Mac with an Apple chip | `florn-0.5.0-aarch64-apple-darwin` |
+
+   There is no Windows file in this release: on Windows, follow the note after step 3.
+2. Make it executable, in the folder where you saved it (for the Linux x86-64 file; use your file's name):
 
    ```sh
-   tar -xzf florn-app-0.4.1.tar.gz
-   cd florn-app-0.4.1
+   chmod +x florn-0.5.0-x86_64-unknown-linux-gnu
    ```
 
-3. Start the small server that is in the folder. It needs Python 3 (3.8 or newer):
+   On a Mac, if the system will not open the file because it does not know it, open System Settings, Privacy & Security, and choose "Open Anyway" for it, or run `xattr -d com.apple.quarantine florn-0.5.0-aarch64-apple-darwin`.
+3. Start the application. The runner holds it inside:
 
    ```sh
-   python3 serve.py
+   ./florn-0.5.0-x86_64-unknown-linux-gnu app
    ```
 
-   On Windows the command is `py serve.py`. You should see:
+   You should see:
 
    ```text
    florn is at http://127.0.0.1:8765/  (Ctrl+C stops it)
    ```
 
-   The server answers only on your own computer. If the port is taken, add `--port 8766` (or another number) and use that number in the next step.
+   It answers only on your own computer. If the port is taken, add `--port 8766` (or another number) and use that number in the next step.
+
+   **On Windows**, or if you prefer Python, download **`florn-app-0.5.0.tar.gz`** instead, unpack it (`tar -xzf florn-app-0.5.0.tar.gz`, then `cd florn-app-0.5.0`) and start the small server in the folder, with Python 3 (3.8 or newer): `py serve.py` (on Linux and macOS, `python3 serve.py`). It prints the same line and answers the same way.
 4. Open <http://127.0.0.1:8765/> in Chrome, Edge, Firefox or Safari. The page shows the florn header and, under **Learning labs** at the left, a list of scenarios. The status line at the top right ends with "cross-origin isolated: yes".
 5. In the list, choose **Motor control: a PID loop holds a speed**. (The list scrolls; the motor lab is the third.) A picture of a circuit appears: a voltage source, a motor, two constants and a controller called `pid`. Read the story shown for the lab: it says what to watch.
 6. Press **Run**. The lab opens as fast as possible, so the status line says "ended" a moment later.
@@ -52,24 +62,24 @@ The runner is a single program with no installer. You run a scenario file and it
 
    | Your computer | File |
    |---|---|
-   | Linux, Intel or AMD 64-bit | `florn-0.4.1-x86_64-unknown-linux-gnu` |
-   | Linux, ARM 64-bit | `florn-0.4.1-aarch64-unknown-linux-gnu` |
-   | Mac with an Apple chip | `florn-0.4.1-aarch64-apple-darwin` |
+   | Linux, Intel or AMD 64-bit | `florn-0.5.0-x86_64-unknown-linux-gnu` |
+   | Linux, ARM 64-bit | `florn-0.5.0-aarch64-unknown-linux-gnu` |
+   | Mac with an Apple chip | `florn-0.5.0-aarch64-apple-darwin` |
 
-   There is no Windows file in this release. On Windows use path 1, or run the Linux file inside WSL.
-2. Download `florn-app-0.4.1.tar.gz` too and unpack it (step 2 of path 1): its `scenarios` folder holds the shipped scenarios and the programs they use.
+   There is no Windows file in this release. On Windows use path 1's Python server, or run the Linux file inside WSL.
+2. Download `florn-app-0.5.0.tar.gz` too and unpack it (`tar -xzf florn-app-0.5.0.tar.gz`): its `scenarios` folder holds the shipped scenarios and the programs they use.
 3. Make the runner executable, in the folder where you saved it (for the Linux x86-64 file; use your file's name):
 
    ```sh
-   chmod +x florn-0.4.1-x86_64-unknown-linux-gnu
+   chmod +x florn-0.5.0-x86_64-unknown-linux-gnu
    ```
 
-   On a Mac, if the system will not open the file because it does not know it, open System Settings, Privacy & Security, and choose "Open Anyway" for it, or run `xattr -d com.apple.quarantine florn-0.4.1-aarch64-apple-darwin`.
+   On a Mac, if the system will not open the file because it does not know it, open System Settings, Privacy & Security, and choose "Open Anyway" for it, or run `xattr -d com.apple.quarantine florn-0.5.0-aarch64-apple-darwin`.
 4. Run a scenario:
 
    ```sh
-   ./florn-0.4.1-x86_64-unknown-linux-gnu run florn-app-0.4.1/scenarios/motor-loop.toml \
-       --modules florn-app-0.4.1/scenarios/modules --seed 1
+   ./florn-0.5.0-x86_64-unknown-linux-gnu run florn-app-0.5.0/scenarios/motor-loop.toml \
+       --modules florn-app-0.5.0/scenarios/modules --seed 1
    ```
 
    It prints notes about what happened and then a summary. The line to look at is:
@@ -78,7 +88,7 @@ The runner is a single program with no installer. You run a scenario file and it
    chain = 2def5bd5cc9bfd76d797f71e16fd53e21cc18adb5dd884a132f566beb6b8c462
    ```
 
-   The **chain** is a fingerprint of everything that happened in the run, in order. The same scenario with the same seed gives the same chain on every computer and in every browser: that is what florn promises. The file `florn-app-0.4.1/scenarios/digests.toml` lists the chain each shipped scenario must give; for `motor-loop` it is the line above. The run also writes `motor-loop.florn-run`, a record you can replay with `florn replay`, or open in the browser (path 1: the **Files** panel).
+   The **chain** is a fingerprint of everything that happened in the run, in order. The same scenario with the same seed gives the same chain on every computer and in every browser: that is what florn promises. The file `florn-app-0.5.0/scenarios/digests.toml` lists the chain each shipped scenario must give; for `motor-loop` it is the line above. The run also writes `motor-loop.florn-run`, a record you can replay with `florn replay`, or open in the browser (path 1: the **Files** panel).
 5. Try another scenario from the folder: `echo-pair.toml`, `net-link-down.toml`, `rc-step.toml`. `florn help` lists the commands.
 
 ## 3. From source, and your own guests
@@ -99,8 +109,9 @@ To build the browser application from a checkout of the repository, and to run t
 
 ## If something goes wrong
 
-- **The page does not load, or says it cannot start.** Check that the terminal running `serve.py` is still open, and that the address has the port the server printed.
-- **"Address already in use".** Another program has port 8765: start with `python3 serve.py --port 8766` and open that port.
+- **The page does not load, or says it cannot start.** Check that the terminal running `florn app` (or `serve.py`) is still open, and that the address has the port it printed.
+- **"Address already in use".** Another program has port 8765: start with `./florn-0.5.0-x86_64-unknown-linux-gnu app --port 8766` (or `python3 serve.py --port 8766`) and open that port.
+- **"This florn was built from source and does not hold the browser application".** You installed the runner with `cargo install florn`, which does not include the application. Use the runner of the release page, or the `florn-app` bundle and its `serve.py`.
 - **Nothing seems to happen after Run.** Look at the **Speed** menu: a slow pace is for watching, and **as fast as possible** is for getting to the end.
 - **The plot shows only part of the run.** You moved or zoomed it. Press **Fit** above it for the whole run.
 - **A file on the release page does not open.** The release notes list the SHA-256 of every asset; compare with `sha256sum <file>` (Linux), `shasum -a 256 <file>` (Mac) or `certutil -hashfile <file> SHA256` (Windows).

@@ -23,6 +23,7 @@ florn resume <run.florn-checkpoint> <scenario.toml|package.florn> [--module <fil
 florn replay <run.florn-run> <scenario.toml|package.florn> [--module <file>]... [--modules <dir>]
           [--residency resident|swap]
 florn admit <module.wasm>
+florn app [--port N]
 florn probe [--instances N] [--memory BYTES]
 florn help
 ```
@@ -33,6 +34,7 @@ florn help
 | `resume` | Starts a run from a checkpoint file (RFC 009 rule 6) with the scenario and its modules, to the scenario's end or to `--to`, and writes the run record; `--residency swap` as for `run` | the same as `run`, with `handled` and `records` counted from the start of the run the checkpoint came from |
 | `replay` | Starts a run from the record's inputs, applies the recorded interventions, compares the chain at every stored point | the same, plus `replay = matched`, `within-tolerance`, `needs-payloads` or `diverged` |
 | `admit` | The admission step alone | `module`, `source`, `admitted`, `contract`, `kind`, `description`, `port-kind`, `param`, `channel`, `needs` lines |
+| `app` | Serves the browser application the binary holds, at `http://127.0.0.1:PORT/` (8765 unless `--port` says another; 0 picks a free one), on your own computer only, until you stop it with Ctrl+C. The runners of the release page hold the application; one built from source (`cargo install florn`) does not, and says where to get it | one line, `florn is at http://127.0.0.1:PORT/  (Ctrl+C stops it)` |
 | `probe` | The capacity and the build | `instances`, `memory`, `engine`, `arch`, `florn`, `control` |
 
 Modules are found by the hash the scenario names: give each file with `--module` or a directory with `--modules`; a module the scenario does not reference is reported, and a missing one is an error. A replay needs the scenario and the modules again, since a run record carries neither (it carries their hashes, and refuses a different module).
