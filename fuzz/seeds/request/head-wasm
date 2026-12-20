@@ -1,0 +1,3 @@
+HEAD /florn_host.wasm HTTP/1.1
+Host: localhost
+

@@ -25,12 +25,16 @@
 # found, kept under fuzz/seeds/module/ (a mutation of a shipped module whose contract section has a cycle
 # of packages: PR-55).
 #
-# The market target starts from one message of each layout (fuzz/seeds/market/).
+# The market target starts from one message of each layout (fuzz/seeds/market/). The request target
+# (PR-74a: what `florn app` reads from a browser) starts from requests of a browser and the forms
+# its server refuses (fuzz/seeds/request/); the parser it fuzzes is the runner's own file, included by
+# its path.
 #
 # Input length: 64 KiB, except for the run record, whose valid files reach 112 KiB (a seed longer
 # than -max_len is cut off, and a cut ZIP is no file): 256 KiB; the checkpoint, whose seeds reach
 # a few hundred KB: 512 KiB; the module, whose largest valid seed is 106 KB: 128 KiB; and the
-# market's messages, the longest of them 64 bytes: 128 bytes.
+# market's messages, the longest of them 64 bytes: 128 bytes; the request, whose limit is a head of
+# 8,192 bytes: 16 KiB.
 #
 # RSS limit: every target runs under one (libFuzzer's default of 2048 MB lets an allocation of
 # 1.9 GB, the size PR-32's parser bug asked for, go unseen). Measured over 60 seconds each on
@@ -67,6 +71,7 @@ for target in $targets; do
     checkpoint) max_len=524288 ;;
     module) max_len=131072 ;;
     market) max_len=128 ;;
+    request) max_len=16384 ;;
   esac
   case "$target" in
     manifest)
@@ -98,6 +103,11 @@ for target in $targets; do
       # One well-formed message of each layout of RFC 015 rule 12.
       mkdir -p "fuzz/corpus/$target"
       cp fuzz/seeds/market/* "fuzz/corpus/$target/"
+      ;;
+    request)
+      # Requests of a browser and the forms the server refuses (fuzz/seeds/request/).
+      mkdir -p "fuzz/corpus/$target"
+      cp fuzz/seeds/request/* "fuzz/corpus/$target/"
       ;;
     checkpoint)
       if [ -z "$checkpoint_seeds" ]; then

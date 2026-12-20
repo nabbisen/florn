@@ -79,3 +79,9 @@ name = "market"
 path = "fuzz_targets/market.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "request"
+path = "fuzz_targets/request.rs"
+test = false
+doc = false
