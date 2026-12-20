@@ -675,7 +675,7 @@ self.onmessage = async (e) => {
     const result = m.type === "scenario" ? await runScenario(m) : runBench(m);
     self.postMessage({ type: "done", result });
   } catch (err) {
-    self.postMessage({ type: "error", error: String((err && err.stack) || err) });
+    self.postMessage({ type: "error", error: errorText(err) });
   }
 };
 
@@ -687,4 +687,14 @@ self.onmessage = async (e) => {
   table = host.exports.__indirect_function_table;
   // Rule 32: nothing is posted to this worker before it says it is ready.
   self.postMessage({ type: "ready" });
-})().catch((err) => self.postMessage({ type: "error", error: String((err && err.stack) || err) }));
+})().catch((err) => self.postMessage({ type: "error", error: errorText(err) }));
+
+// What is said of an error that stopped the worker: its name and message, then its stack. Chromium's
+// stack begins with the message and WebKit's does not (PR-74's audit: a trap in a WebKit run said only
+// its WebAssembly frames, and what it was could not be told), so the message is put first where the
+// stack does not already hold it.
+function errorText(err) {
+  const said = String(err);
+  const stack = err && err.stack ? String(err.stack) : "";
+  return stack.includes(said) ? stack : stack ? `${said}\n${stack}` : said;
+}

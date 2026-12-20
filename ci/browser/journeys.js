@@ -208,8 +208,16 @@ async function offlineAfterRecords(browser, name) {
   // circuit's journeys had stored records of about 4 MB in other contexts; the journeys were moved and the
   // cause was not found. These two checks store three such records and then start offline: in the context
   // that visited and kept them, and in a context that visited while another kept them.
+  // What the browser itself says when a page or the browser goes away under the check (PR-74's audit: in
+  // run 49712224172 WebKit's page, context or browser was closed while the records were kept, and nothing said
+  // why): a crash of the page, its closing, and the browser's disconnection, with the stage and the time.
+  const events = [];
+  const t0 = Date.now();
+  browser.on("disconnected", () => events.push({ event: "browser disconnected", ms: Date.now() - t0 }));
   const keepRecord = async (ctx, setpoint) => {
     const { page } = await openApp(ctx);
+    page.on("crash", () => events.push({ event: "page crashed", setpoint, ms: Date.now() - t0 }));
+    page.on("close", () => events.push({ event: "page closed", setpoint, ms: Date.now() - t0 }));
     await page.click('button.lab[data-lab="motor-lab"]');
     await until(page, (x) => x.state === "ready" && x.nodes === 5, 30000, "motor-lab ready");
     await page.selectOption("#speed", "0");
@@ -309,7 +317,7 @@ async function offlineAfterRecords(browser, name) {
     await startOffline(one, "in the context that kept the records");
     await one.close();
   } catch (err) {
-    check(false, `${name}: offline start after records, one context`, { stage, error: String(err).split("\n").slice(0, 8).join(" | ").slice(0, 3000) });
+    check(false, `${name}: offline start after records, one context`, { stage, events, error: String(err).split("\n").slice(0, 8).join(" | ").slice(0, 3000) });
   }
   try {
     // Two ephemeral contexts: the first visits, the second keeps three records, then the first starts offline.
