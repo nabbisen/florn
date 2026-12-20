@@ -1,6 +1,6 @@
 # The browser interface
 
-The application of release 0.4: one window, one scenario, one run at a time, in English or Japanese. The Host runs in a worker; the shell on the main thread shows what the view model holds and draws the scene on a canvas. A scenario of the network shows its topology; a scenario of the circuit domain shows its schematic and the plots of its signals.
+The application of release 0.5: one window, one scenario, one run at a time, in English or Japanese. The Host runs in a worker; the shell on the main thread shows what the view model holds and draws the scene on a canvas. A scenario of the network shows its topology; a scenario of the circuit domain shows its schematic and the plots of its signals; a scenario of the market shows the price as candles with the volume, the order book's ladder, each agent's position and profit and loss, and the sessions' topology as a second view ([The market](./market.md)). A scenario runs at the seed it declares.
 
 ## Running it
 

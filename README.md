@@ -46,7 +46,7 @@ The `chain` line it prints is the digest of the run: the same on every computer 
 
 ## Design notes
 
-- Three layers: a domain-neutral **core** (actors, time, events, connections, resources, observation), **domain worlds** (network, circuit and control, finance), and **front ends** that are equal clients of one control interface.
+- Three layers: a domain-neutral **core** (actors, time, events, connections, resources, observation), **domain worlds** (network, circuit and control, market), and **front ends** that are equal clients of one control interface.
 - One Host core compiled for the browser and for native targets; only an engine adapter and a platform adapter differ.
 - Contracts are written in WIT. The WIT text is the contract of record.
 - Decisions are recorded as RFCs and never deleted.

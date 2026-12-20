@@ -24,7 +24,7 @@ Every requirement has a stable identifier, a statement, and three attributes.
 | **Source** | `study`, `derived` | `study`: traceable to the founding study. `derived`: added for product quality, security, or engineering; the rationale follows the statement in italics. |
 | **Verification** | `test`, `demo`, `inspect`, `analyse` | How conformance is shown: an automated test; a demonstration accepted by the owner; inspection of code or documents; analysis or measurement. |
 
-Releases are defined in `ROADMAP.md`. In short: `0.1` core on two Hosts, `0.2` network learning lab, `0.3` depth, `0.4` circuit and control, `0.5` finance, `0.6` native application, `1.0` stable contracts.
+Releases are defined in `ROADMAP.md`. In short: `0.1` core on two Hosts, `0.2` network learning lab, `0.3` depth, `0.4` circuit and control, `0.5` market, `0.6` native application, `1.0` stable contracts.
 
 ### 0.2 Words
 
