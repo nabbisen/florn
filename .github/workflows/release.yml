@@ -1,6 +1,8 @@
-# The release (RFC 006 rules 5 and 8; RFC 005 rule 35): on a tag, the runner for three targets,
-# the browser application as a bundle (the shell, the Host's worker module, the kit's page and
-# the shipped scenarios) to serve at an immutable versioned path, and the SHA-256 of every file,
+# The release (RFC 006 rules 5 and 8; RFC 005 rules 33 and 35): on a tag, the browser application
+# as a bundle (the shell, the Host's worker module, the kit's page and the shipped scenarios) to
+# serve at an immutable versioned path, built first; then the runner for three targets, each
+# with that bundle inside it (`florn app` serves it; the build checks every embedded file against
+# the bundle's SHA-256 list and fails on a difference: PR-74a); and the SHA-256 of every file,
 # published as a GitHub release with the notes of docs/src/releases/<tag>.md. Only GitHub's own
 # actions and the gh command line are used.
 
@@ -14,30 +16,6 @@ permissions:
   contents: write
 
 jobs:
-  runner:
-    name: runner (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            triple: x86_64-unknown-linux-gnu
-          - os: ubuntu-24.04-arm
-            triple: aarch64-unknown-linux-gnu
-          - os: macos-latest
-            triple: aarch64-apple-darwin
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build
-        run: |
-          cargo build --locked --release -p florn
-          cp target/release/florn "florn-${GITHUB_REF_NAME}-${{ matrix.triple }}"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: runner-${{ matrix.triple }}
-          path: florn-${{ github.ref_name }}-${{ matrix.triple }}
-
   app:
     name: browser application
     runs-on: ubuntu-latest
@@ -55,6 +33,43 @@ jobs:
           path: |
             florn-app-${{ github.ref_name }}.tar.gz
             florn-app-${{ github.ref_name }}.files.sha256
+      # The folder and its list of digests, for the runners to embed (the tarball is the asset a person
+      # downloads; this is the same folder, unpacked).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-folder
+          path: |
+            bundle/florn-app-${{ github.ref_name }}
+            bundle/florn-app-${{ github.ref_name }}.files.sha256
+
+  runner:
+    name: runner (${{ matrix.os }})
+    needs: app
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            triple: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            triple: aarch64-unknown-linux-gnu
+          - os: macos-latest
+            triple: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-folder
+          path: bundle
+      - name: Build, with the application inside (the build checks each embedded file against the bundle's SHA-256 list)
+        run: |
+          FLORN_APP_BUNDLE="$PWD/bundle/florn-app-${GITHUB_REF_NAME}" cargo build --locked --release -p florn
+          cp target/release/florn "florn-${GITHUB_REF_NAME}-${{ matrix.triple }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runner-${{ matrix.triple }}
+          path: florn-${{ github.ref_name }}-${{ matrix.triple }}
 
   publish:
     name: publish
@@ -62,10 +77,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # The runners and the bundle's tarball and list; not the unpacked folder the runners embedded.
       - uses: actions/download-artifact@v4
         with:
           path: assets
+          pattern: runner-*
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: app
+          path: assets
       - name: Hashes and notes
         run: |
           cd assets

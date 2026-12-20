@@ -132,6 +132,15 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: ci/browser
         run: node market.js --browsers ${{ matrix.browsers }}
+      # Once, in one browser (PR-74a): the journeys against `florn app`, the runner with the application inside,
+      # started in an empty folder: the page a person gets from the download.
+      - name: The journeys against florn app (the runner built with the bundle inside)
+        if: ${{ !cancelled() && contains(matrix.browsers, 'chromium') }}
+        run: |
+          ci/bundle.sh ci --no-build
+          FLORN_APP_BUNDLE="$PWD/bundle/florn-app-ci" cargo build --locked --release -p florn
+          cd ci/browser
+          node journeys.js --browsers chromium --app ../../target/release/florn
       # A journey whose digest was read before the run-state answer came, or that differs from the
       # recorded one, leaves its run record here, to be replayed natively (`florn replay`).
       - name: Records of a journey whose digest differs, if any
@@ -177,6 +186,13 @@ jobs:
           python-version: "3.x"
       - name: The bundle served by the newest Python
         run: python -I ci/check-bundle.py florn-app-ci.tar.gz
+      # `florn app` (PR-74a): the runner built the way the release builds it, with this bundle inside (the build
+      # checks every embedded file against the bundle's SHA-256 list), started in an empty folder and asked for
+      # every file of the bundle, byte for byte, and for what it must refuse.
+      - name: The runner with the application inside
+        run: FLORN_APP_BUNDLE="$PWD/bundle/florn-app-ci" cargo build --locked -p florn
+      - name: The bundle served by florn app
+        run: python -I ci/check-bundle.py florn-app-ci.tar.gz --florn target/debug/florn
 
   fuzz:
     name: fuzz (RFC 006 rule 7; weekly, on dispatch, and on a tag)

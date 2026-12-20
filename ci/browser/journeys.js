@@ -21,6 +21,12 @@
 // measured frame budget (rule 40) and the network log of one origin (rule 34).
 //
 // Usage: node journeys.js --browsers chromium,firefox[,webkit] [--port N] [--only J1 [--repeat N] | --only offline]
+//                         [--app PATH-TO-FLORN]
+//
+// `--app PATH` runs the journeys against `florn app` (PR-74a) instead of the kit's server: the runner
+// built with FLORN_APP_BUNDLE (the bundle ci/bundle.sh made), started on a free port in an empty
+// folder, so that what it serves is what it holds. Nothing else changes: the same journeys, the same
+// digests, the same headers.
 //
 // `--only J1 --repeat N` runs the first journey N times and nothing else, to measure what it does
 // under load; a run whose digest differs from the recorded one leaves its record in
@@ -30,7 +36,7 @@ import { fileURLToPath } from "node:url";
 import { readFile, mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { chromium, firefox, webkit } from "playwright";
 import { startServer } from "./serve.js";
@@ -63,7 +69,25 @@ const triangle = digests.runs["dv-triangle"];
 const LAB = "ospf-lab";
 const lab = digests.runs[LAB];
 
-const { server, origin } = await startServer({ www: join(root, "crates/florn-ui-web/www"), scenarios: join(root, "scenarios"), port: parseInt(arg("--port", "0"), 10) });
+// `florn app`, started as a person starts it: on a free port, in a folder with nothing in it.
+async function startApp(binary) {
+  const cwd = await mkdtemp(join(tmpdir(), "florn-app-cwd-"));
+  const child = spawn(binary, ["app", "--port", "0"], { cwd, stdio: ["ignore", "pipe", "inherit"] });
+  const origin = await new Promise((ok, no) => {
+    let text = "";
+    child.stdout.on("data", (d) => {
+      text += d;
+      const m = /http:\/\/127\.0\.0\.1:\d+/.exec(text);
+      if (m) ok(m[0]);
+    });
+    child.on("exit", (code) => no(new Error(`florn app exited (${code}) before it said where it is: ${text}`)));
+  });
+  return { server: { close: () => child.kill() }, origin };
+}
+const app = arg("--app", null);
+const { server, origin } = app
+  ? await startApp(resolve(app))
+  : await startServer({ www: join(root, "crates/florn-ui-web/www"), scenarios: join(root, "scenarios"), port: parseInt(arg("--port", "0"), 10) });
 let failures = 0;
 function check(ok, what, detail) {
   if (!ok) failures += 1;
