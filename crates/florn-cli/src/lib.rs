@@ -7,6 +7,7 @@
 //!           [--out <file>] [--trace] [--payloads] [--keep-records]
 //! florn replay <run.florn-run> <scenario.toml|package.florn> [--module <file>]... [--modules <dir>]
 //! florn admit <module.wasm>
+//! florn app [--port N]
 //! florn probe [--instances N] [--memory BYTES]
 //! florn help
 //! ```
@@ -17,6 +18,7 @@
 //! payloads), 2 a replay diverged, 3 the run ended with a run fault (the `ended` line says which).
 #![forbid(unsafe_code)]
 
+pub mod app;
 pub mod english;
 
 use std::path::{Path, PathBuf};
@@ -51,6 +53,8 @@ struct Args {
     checkpoint_out: Option<PathBuf>,
     /// `resume --to TICK`: stop there instead of at the scenario's end.
     to: Option<u64>,
+    /// `app --port N`: the port the application is served on (0: a free one).
+    port: Option<u16>,
     /// `run --cost-model N` (RFC 010 rule 9).
     cost_model: Option<u32>,
     /// `--residency resident|swap` (RFC 009 rule 14): swapping asked for.
@@ -58,7 +62,7 @@ struct Args {
 }
 
 fn usage() -> &'static str {
-    "usage:\n  florn run <scenario.toml|package.florn> [--module <file>]... [--modules <dir>] [--seed N] [--out <file>] [--trace] [--payloads] [--cost-model N] [--residency resident|swap] [--checkpoint-at TICK --checkpoint-out <file>]\n  florn resume <run.florn-checkpoint> <scenario.toml|package.florn> [--module <file>]... [--modules <dir>] [--to TICK] [--out <file>] [--trace] [--payloads] [--residency resident|swap]\n  florn replay <run.florn-run> <scenario.toml|package.florn> [--module <file>]... [--modules <dir>] [--residency resident|swap]\n  florn admit <module.wasm>\n  florn probe [--instances N] [--memory BYTES]\n  florn help\nexit codes: 0 done (a replay that matched or is within tolerance); 1 refused or failed (a replay that needs payloads); 2 the replay diverged; 3 the run ended with a run fault"
+    "usage:\n  florn run <scenario.toml|package.florn> [--module <file>]... [--modules <dir>] [--seed N] [--out <file>] [--trace] [--payloads] [--cost-model N] [--residency resident|swap] [--checkpoint-at TICK --checkpoint-out <file>]\n  florn resume <run.florn-checkpoint> <scenario.toml|package.florn> [--module <file>]... [--modules <dir>] [--to TICK] [--out <file>] [--trace] [--payloads] [--residency resident|swap]\n  florn replay <run.florn-run> <scenario.toml|package.florn> [--module <file>]... [--modules <dir>] [--residency resident|swap]\n  florn admit <module.wasm>\n  florn app [--port N]\n  florn probe [--instances N] [--memory BYTES]\n  florn help\nexit codes: 0 done (a replay that matched or is within tolerance); 1 refused or failed (a replay that needs payloads); 2 the replay diverged; 3 the run ended with a run fault"
 }
 
 fn parse_args(argv: &[String]) -> Result<Args, String> {
@@ -77,6 +81,7 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
         checkpoint_at: None,
         checkpoint_out: None,
         to: None,
+        port: None,
         cost_model: None,
         residency: florn_host::Residency::Resident,
     };
@@ -138,6 +143,13 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
             "--residency" => {
                 a.residency = florn_host::Residency::parse(&value(&mut i, "--residency")?)
                     .ok_or_else(|| "--residency is resident or swap".to_string())?
+            }
+            "--port" => {
+                a.port = Some(
+                    value(&mut i, "--port")?
+                        .parse()
+                        .map_err(|_| "--port needs a port number, 0 to 65535".to_string())?,
+                )
             }
             "--cost-model" => {
                 a.cost_model = Some(
@@ -595,6 +607,41 @@ fn cmd_admit(args: &Args) -> Result<ExitCode, String> {
     }
 }
 
+/// `florn app` (RFC 005 rule 33): serve the browser application this binary holds, for one
+/// person on this computer. A build from source holds none and says where to get it.
+fn cmd_app(args: &Args) -> Result<ExitCode, String> {
+    if let Some(extra) = args.positional.first() {
+        return Err(format!("florn app takes no file ({extra})\n{}", usage()));
+    }
+    let files = app::files();
+    if files.is_empty() {
+        return Err(format!(
+            "This florn was built from source and does not hold the browser application. \
+             Download the runner of a release, which does, from {repo}/releases/latest, \
+             or the bundle florn-app-<version>.tar.gz from the same page and serve its folder \
+             with the serve.py inside it.",
+            repo = env!("CARGO_PKG_REPOSITORY")
+        ));
+    }
+    let port = args.port.unwrap_or(app::DEFAULT_PORT);
+    let listener = app::listen(port).map_err(|e| {
+        format!(
+            "cannot listen on port {port}: {e}. Try another: florn app --port {}",
+            if port == u16::MAX {
+                8766
+            } else {
+                port.max(8765) + 1
+            }
+        )
+    })?;
+    let bound = listener.local_addr().map_err(|e| e.to_string())?.port();
+    println!("florn is at http://127.0.0.1:{bound}/  (Ctrl+C stops it)");
+    use std::io::Write as _;
+    let _ = std::io::stdout().flush();
+    app::serve(listener, files);
+    Ok(ExitCode::SUCCESS)
+}
+
 fn cmd_probe(args: &Args) -> Result<ExitCode, String> {
     let mut c = controller(args)?;
     match send(&mut c, Message::Query(Query::Capacity)) {
@@ -631,6 +678,7 @@ pub fn run(argv: Vec<String>) -> ExitCode {
         "replay" => cmd_replay(&args),
         "admit" => cmd_admit(&args),
         "probe" => cmd_probe(&args),
+        "app" => cmd_app(&args),
         "--version" | "version" => {
             println!("florn {}", env!("CARGO_PKG_VERSION"));
             Ok(ExitCode::SUCCESS)

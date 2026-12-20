@@ -9,6 +9,9 @@ repository.workspace = true
 rust-version.workspace = true
 publish = true
 
+[build-dependencies]
+sha2 = { workspace = true }
+
 [dependencies]
 florn-control = { workspace = true }
 florn-host = { workspace = true }
