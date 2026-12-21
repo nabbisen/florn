@@ -40,7 +40,7 @@ tar -xzf florn-app-0.5.0.tar.gz
     --modules florn-app-0.5.0/scenarios/modules --seed 1
 ```
 
-The `chain` line it prints is the digest of the run: the same on every computer and in every browser, and `florn-app-0.5.0/scenarios/digests.toml` records what it must be. [Getting started](./docs/src/getting-started.md) (in English and [Japanese](./docs/src/ja/getting-started.md)) goes through both, step by step.
+The `chain` line it prints is the digest of the run: the same on every computer and in every browser, and `florn-app-0.5.0/scenarios/digests.toml` records what it must be. [Getting started](./docs/src/getting-started.md) (in English and [Japanese](./docs/src/ja/getting-started.md)) goes through both, step by step, and [`examples/`](./examples/README.md) is a path of four walkthroughs after it (English and Japanese): run a lab, change one value, write a market agent of your own, go back and branch.
 
 **With Rust**, to install the runner (`cargo install florn`), to write a guest of your own (add `rustup target add wasm32-unknown-unknown`, then start with the [module author's chapter](./docs/src/module-authors.md) and the SDK's template in [`crates/florn-guest`](./crates/florn-guest)), or to build everything from a checkout: `cargo test -p florn-conformance` runs the whole kit, and `ci/build-shell.sh` builds the browser application (see the [interface chapter](./docs/src/interface.md)).
 

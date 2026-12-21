@@ -107,6 +107,10 @@ rustup target add wasm32-unknown-unknown
 
 To build the browser application from a checkout of the repository, and to run the project's own checks, see [Contributing](./contributing.md) and the end of [The browser interface](./interface.md).
 
+## Then: the examples
+
+When the first run works, the `examples` folder of the download (`florn-app-0.5.0/examples`, and [in the repository](https://github.com/nabbisen/florn/tree/main/examples)) is a path of four walkthroughs, each in English and in Japanese: run a lab and replay the browser's record natively, change one value and see what a digest depends on, write a market agent of your own and run it, and go back and branch. Their commands are run by the project's checks, so what they show is what the runner does.
+
 ## If something goes wrong
 
 - **The page does not load, or says it cannot start.** Check that the terminal running `florn app` (or `serve.py`) is still open, and that the address has the port it printed.
