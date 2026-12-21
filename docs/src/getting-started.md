@@ -110,7 +110,7 @@ To build the browser application from a checkout of the repository, and to run t
 ## If something goes wrong
 
 - **The page does not load, or says it cannot start.** Check that the terminal running `florn app` (or `serve.py`) is still open, and that the address has the port it printed.
-- **"Address already in use".** Another program has port 8765: start with `./florn-0.5.0-x86_64-unknown-linux-gnu app --port 8766` (or `python3 serve.py --port 8766`) and open that port.
+- **"Address already in use".** Another program has port 8765: start with `./florn-0.5.0-x86_64-unknown-linux-gnu app --port 8766` (or `python3 serve.py --port 8766`) and open that port. The files the page keeps for you (saved scenarios, modules, runs) are kept for one address and port: at another port they are not shown, and they are not lost; start on 8765 again to see them. Open the page only while the terminal says that florn is listening.
 - **"This florn was built from source and does not hold the browser application".** You installed the runner with `cargo install florn`, which does not include the application. Use the runner of the release page, or the `florn-app` bundle and its `serve.py`.
 - **Nothing seems to happen after Run.** Look at the **Speed** menu: a slow pace is for watching, and **as fast as possible** is for getting to the end.
 - **The plot shows only part of the run.** You moved or zoomed it. Press **Fit** above it for the whole run.

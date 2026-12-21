@@ -11,6 +11,10 @@ name: release
 on:
   push:
     tags: ["[0-9]*"]
+  # A dispatch builds the application and the three runners with it inside, and publishes nothing:
+  # the way to run this workflow once before a tag (a tag's own workflow file is the one that runs,
+  # and tags are not moved). The bundle is then named for the branch.
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -73,6 +77,7 @@ jobs:
 
   publish:
     name: publish
+    if: github.event_name == 'push'
     needs: [runner, app]
     runs-on: ubuntu-latest
     steps:
