@@ -25,7 +25,7 @@ Planned by evidence, not by date. Each ends with a report from the architect to 
 | M1 | The core prepared | PR-58 to PR-63 | Phase 4's three carry-overs closed; C-1, C-2, C-5 to C-8 made, each tested in the kit's test domain or in the domain it changes; every shipped scenario keeps its digest; a dispatched CI run green. No market code yet |
 | M2 | The market, headless | PR-64 to PR-70 | Agents trade against the venue natively and through the kit in three browsers; every market scenario has one digest under both Hosts and on every engine; a checkpoint at the half restores in the other Host; the run record's budget is measured. **This is the roadmap's exit criterion** |
 | M3 | The application | PR-71 to PR-73 | J8 and `market-lab` pass in Chromium, Firefox and WebKit; the guide's chapters in both languages; the owner's hands-on pass at their own pace |
-| M4 | Release 0.5.0 | PR-74, PR-75 | The security audit and the threat model's new rows; the compatibility page; the release notes carry the evidence for the exit criterion; the owner approves the tag |
+| M4 | Release 0.5.0 | PR-74 to PR-75 (PR-74a, PR-74b, PR-74c) | The security audit and the threat model's new rows; the compatibility page; the release notes carry the evidence for the exit criterion; the owner approves the tag |
 
 The critical path is PR-61 (a change that carries an intervention) and PR-62 (series declared by a domain), on which the market's shocks and chart depend, then PR-64 to PR-67 (the domain, the contract, the venue) to PR-70 (the cross-Host identity). A milestone does not wait for the owner's pending hands-on checks of earlier releases.
 
