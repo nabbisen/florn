@@ -21,6 +21,7 @@ ci/check-test-layout.sh
 ci/check-float-flags.sh
 python3 -I ci/check-float-methods.py
 ci/test-gates.sh
+ci/check-examples.sh --pages       # the examples' pages; with a runner (target/release/florn) it runs them all
 ```
 
 After any change to the SDK or an example guest, regenerate the shipped modules and digests, and commit them:

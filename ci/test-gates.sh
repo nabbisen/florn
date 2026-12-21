@@ -23,6 +23,8 @@
 #     of every method it lists fails `cargo clippy -D warnings`, each method named, and the
 #     operations the rule allows pass
 #   - the browser kit's page opener: a mutated copy that never retries fails its test
+#   - ci/check-examples.sh --pages (PR-74b): a page that lacks a command of its commands.sh, a missing page, three
+#     examples, a page that shows another crate than the one built, no recorded output; the tree that is right passes
 set -uo pipefail
 cd "$(dirname "$0")/.."
 scratch=$(mktemp -d)
@@ -622,6 +624,40 @@ for f in ('ci/check-bundle.py', 'ci/serve.py'):
 else
   echo "skip  the bundle check's controls: python3 is not installed"
 fi
+
+# --- the examples' check (PR-74b) ------------------------------------------------------------------------------
+# ci/check-examples.sh --pages: four folders, each with both pages, its commands in both pages as lines, and the
+# crate of example 3 shown as it is. A small tree stands in for examples/.
+mini_examples() { # mini_examples DIR: a tree with ci/check-examples.sh and four examples that pass
+  rm -rf "$1"
+  mkdir -p "$1/ci"
+  cp ci/check-examples.sh "$1/ci/"
+  for n in 01-a 02-b 03-c 04-d; do
+    mkdir -p "$1/examples/$n"
+    printf 'florn run a.toml\nflorn admit b.wasm\n' >"$1/examples/$n/commands.sh"
+    for page in README.md README.ja.md; do
+      printf '# x\n```sh\nflorn run a.toml\nflorn admit b.wasm\n```\n' >"$1/examples/$n/$page"
+    done
+    : >"$1/examples/$n/expected.txt"
+  done
+  printf '# x\n' >"$1/examples/README.md"; printf '# x\n' >"$1/examples/README.ja.md"
+  mkdir -p "$1/examples/03-c/dip-buyer/src"
+  printf 'fn a() {}\n' >"$1/examples/03-c/dip-buyer/src/lib.rs"
+  for page in README.md README.ja.md; do printf '```rust\nfn a() {}\n```\n' >>"$1/examples/03-c/$page"; done
+}
+check_examples() { (cd "$1" && ci/check-examples.sh --pages); }
+mini_examples "$scratch/ex"
+expect pass "a tree of four examples with their pages passes the examples' check" check_examples "$scratch/ex"
+mini_examples "$scratch/ex"; printf '# x\n' >"$scratch/ex/examples/02-b/README.ja.md"
+expect fail "an example whose Japanese page lacks a command fails" check_examples "$scratch/ex"
+mini_examples "$scratch/ex"; rm "$scratch/ex/examples/04-d/README.md"
+expect fail "an example without its English page fails" check_examples "$scratch/ex"
+mini_examples "$scratch/ex"; rm -r "$scratch/ex/examples/04-d"
+expect fail "three examples fail" check_examples "$scratch/ex"
+mini_examples "$scratch/ex"; printf 'fn b() {}\n' >"$scratch/ex/examples/03-c/dip-buyer/src/lib.rs"
+expect fail "a page that shows another crate than the one built fails" check_examples "$scratch/ex"
+mini_examples "$scratch/ex"; rm "$scratch/ex/examples/01-a/expected.txt"
+expect fail "an example with no recorded output fails" check_examples "$scratch/ex"
 
 echo
 echo "$tested controls tested, $failed wrong"

@@ -121,6 +121,11 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps $(echo "${{ matrix.browsers }}" | tr ',' ' ')
+      # The examples (PR-74b): each folder's commands run with the runner, and what they print is compared with
+      # its expected.txt; example 3 builds a crate for wasm32 (the target is added above). On both architectures
+      # of this job: the digests of the shipped scenarios are the same on both, and example 3's output holds no hash.
+      - name: The examples run and print what their pages say
+        run: ci/check-examples.sh target/release/florn
       - name: The conformance kit under the browser Host (AC-001, AC-002, AC-007; RFC 005 section 11)
         working-directory: ci/browser
         run: node run.js --browsers ${{ matrix.browsers }}
