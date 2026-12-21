@@ -1,6 +1,6 @@
 //! The browser application inside the binary (RFC 005 rule 33; PR-74a). When `FLORN_APP_BUNDLE`
 //! names the folder `ci/bundle.sh` made (`bundle/florn-app-NAME`), every file of it but
-//! `serve.py` is embedded in the runner, to be served by `florn app`; the build **checks each
+//! `serve.py` and the `examples/` folder is embedded in the runner, to be served by `florn app`; the build **checks each
 //! file against the bundle's own list of SHA-256 digests** (`bundle/florn-app-NAME.files.sha256`,
 //! next to the folder, the list the release publishes) and fails on a file that differs, a file
 //! the list does not name or a name the folder does not hold. With no variable (a build from
@@ -43,8 +43,12 @@ fn embedded(folder: &Path) -> BTreeMap<String, PathBuf> {
     let mut found = BTreeMap::new();
     walk(folder, folder, &mut found);
     found.remove("/serve.py");
+    // The examples are in the tarball to be read and run beside the scenarios; they are not the
+    // application, and the runner neither holds them nor serves them.
+    found.retain(|name, _| !name.starts_with("/examples/"));
     let mut listed: BTreeMap<String, String> = list;
     listed.remove("/serve.py");
+    listed.retain(|name, _| !name.starts_with("/examples/"));
     for (name, path) in &found {
         let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("cannot read {name}: {e}"));
         let digest = hex(&Sha256::digest(&bytes));

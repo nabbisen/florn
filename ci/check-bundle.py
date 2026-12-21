@@ -12,7 +12,7 @@ newest Python, which is what the guide's "3.8 or newer" rests on.
 
 With `--florn PATH` the check is made of the runner as well (PR-74a): `florn app --port 0` is started
 in an empty folder (so that it can read nothing from the bundle) and asked the same, and then for every
-file of the bundle but serve.py: the same bytes, with the media type and the headers; serve.py, a
+file of the bundle but serve.py and the examples: the same bytes, with the media type and the headers; serve.py, a
 method other than GET and HEAD, and paths that lead out are refused. The runner must have been built
 with FLORN_APP_BUNDLE naming this bundle's folder.
 """
@@ -33,6 +33,9 @@ def problems_of(root):
     """What is missing from the unpacked bundle itself (before any server)."""
     found = []
     need = ["index.html", "sw.js", "serve.py", "labs.txt", "florn_host.wasm", "florn_shell_bg.wasm", "florn_shell.js", "scenarios/digests.toml"]
+    # The examples are in the tarball, and the check of the pages is theirs (ci/check-examples.sh).
+    if os.path.isdir(os.path.join(root, "examples")):
+        need += ["examples/README.md", "examples/README.ja.md", "examples/01-run-a-lab/commands.sh"]
     for f in need:
         if not os.path.isfile(os.path.join(root, f)):
             found.append("the bundle has no " + f)
@@ -145,7 +148,7 @@ def runner_problems(root, port, get):
         for name in names:
             path = os.path.join(folder, name)
             url = "/" + os.path.relpath(path, root).replace(os.sep, "/")
-            if url == "/serve.py":
+            if url == "/serve.py" or url.startswith("/examples/"):
                 continue
             served += 1
             status, r, body = get(url)
@@ -165,6 +168,8 @@ def runner_problems(root, port, get):
         found.append("only " + str(served) + " files were found in the bundle")
     if get("/serve.py")[0] != 404:
         found.append("/serve.py is served by the runner")
+    if os.path.isdir(os.path.join(root, "examples")) and get("/examples/README.md")[0] != 404:
+        found.append("/examples/README.md is served by the runner")
     for path in ["/scenarios/", "/scenarios", "/./index.html", "//index.html", "/index.html/", "/%2e%2e/index.html"]:
         if get(path)[0] != 404:
             found.append(path + " is served")
