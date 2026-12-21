@@ -1,8 +1,10 @@
 //! The dip buyer: a small market agent. It watches the last trade price, which it
 //! hears a latency late, and buys `size` lots at market when the price is at or below
-//! `buy-below`, and sells `size` lots when it is at or above `sell-above`, never holding more
-//! than `limit` lots either way. Prices are counts of price steps (9990 is 99.90 at a step of
-//! 0.01). Every trade it sends it reports, with the price it saw and its position.
+//! `buy-below`, and sells `size` lots when it is at or above `sell-above`, never able to hold
+//! more than `limit` lots either way: it counts the orders it has sent that are not yet filled
+//! (`worst_position`), not only the fills it has had (`position`). Prices are counts of price
+//! steps (9990 is 99.90 at a step of 0.01). Every trade it sends it reports, with the price it
+//! saw and its position as its fills have made it (`filled-position`).
 //
 // The module is WebAssembly; on another target this file is empty, so that `cargo build` and
 // `cargo test` of the crate on your own computer do nothing.
@@ -22,7 +24,7 @@ florn_guest_market::agent! {
         (limit, "limit", u64, false, default = 20),
     ],
     telemetry: [
-        (1, "trade", Traded, [(buy, "buy", bool), (price, "price", s64), (position, "position", s64)]),
+        (1, "trade", Traded, [(buy, "buy", bool), (price, "price", s64), (filled_position, "filled-position", s64)]),
     ],
     resources: [("memory", "1MiB")]
 }
@@ -47,9 +49,13 @@ impl Agent for DipBuyer {
 
     fn on_market_data(&mut self, session: &mut Session, m: &MarketData) {
         let Some(last) = m.last else { return };
-        let side = if last.price <= self.buy_below && session.position() < self.limit {
+        // Where the agent could end if everything it has sent, and what rests on the book, filled
+        // whole: `position()` has only the fills, and an order on its way is not in it yet.
+        let (lowest, highest) = session.worst_position();
+        let size = self.size as i64;
+        let side = if last.price <= self.buy_below && highest + size <= self.limit {
             Side::Buy
-        } else if last.price >= self.sell_above && session.position() > -self.limit {
+        } else if last.price >= self.sell_above && lowest - size >= -self.limit {
             Side::Sell
         } else {
             return;
@@ -59,7 +65,7 @@ impl Agent for DipBuyer {
             Traded {
                 buy: side == Side::Buy,
                 price: last.price,
-                position: session.position(),
+                filled_position: session.position(),
             }
             .report();
         }

@@ -11,8 +11,8 @@ param size: u64, default 1
 param limit: u64, default 20
 channel 1: trade
 needs memory = 1048576
-handled = 1986
-records = 1989
+handled = 1981
+records = 1984
 ended = end-reached
 handled = 1956
 records = 1959

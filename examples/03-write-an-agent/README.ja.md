@@ -20,9 +20,11 @@ florn-guest-market = "0.5.0"
 ```rust
 //! The dip buyer: a small market agent. It watches the last trade price, which it
 //! hears a latency late, and buys `size` lots at market when the price is at or below
-//! `buy-below`, and sells `size` lots when it is at or above `sell-above`, never holding more
-//! than `limit` lots either way. Prices are counts of price steps (9990 is 99.90 at a step of
-//! 0.01). Every trade it sends it reports, with the price it saw and its position.
+//! `buy-below`, and sells `size` lots when it is at or above `sell-above`, never able to hold
+//! more than `limit` lots either way: it counts the orders it has sent that are not yet filled
+//! (`worst_position`), not only the fills it has had (`position`). Prices are counts of price
+//! steps (9990 is 99.90 at a step of 0.01). Every trade it sends it reports, with the price it
+//! saw and its position as its fills have made it (`filled-position`).
 //
 // The module is WebAssembly; on another target this file is empty, so that `cargo build` and
 // `cargo test` of the crate on your own computer do nothing.
@@ -42,7 +44,7 @@ florn_guest_market::agent! {
         (limit, "limit", u64, false, default = 20),
     ],
     telemetry: [
-        (1, "trade", Traded, [(buy, "buy", bool), (price, "price", s64), (position, "position", s64)]),
+        (1, "trade", Traded, [(buy, "buy", bool), (price, "price", s64), (filled_position, "filled-position", s64)]),
     ],
     resources: [("memory", "1MiB")]
 }
@@ -67,9 +69,13 @@ impl Agent for DipBuyer {
 
     fn on_market_data(&mut self, session: &mut Session, m: &MarketData) {
         let Some(last) = m.last else { return };
-        let side = if last.price <= self.buy_below && session.position() < self.limit {
+        // Where the agent could end if everything it has sent, and what rests on the book, filled
+        // whole: `position()` has only the fills, and an order on its way is not in it yet.
+        let (lowest, highest) = session.worst_position();
+        let size = self.size as i64;
+        let side = if last.price <= self.buy_below && highest + size <= self.limit {
             Side::Buy
-        } else if last.price >= self.sell_above && session.position() > -self.limit {
+        } else if last.price >= self.sell_above && lowest - size >= -self.limit {
             Side::Sell
         } else {
             return;
@@ -79,7 +85,7 @@ impl Agent for DipBuyer {
             Traded {
                 buy: side == Side::Buy,
                 price: last.price,
-                position: session.position(),
+                filled_position: session.position(),
             }
             .report();
         }
@@ -87,7 +93,7 @@ impl Agent for DipBuyer {
 }
 ```
 
-上から読みます。**`agent!`** がモジュールを宣言します。`kind`、シナリオが設定できる**パラメーター**（名前、型、既定値）、報告する**テレメトリ**（`trade` の一チャンネルで、フィールドは整数と真偽値です。マーケットの数は正確だからです）、Host に求めるものです。**`init`** はパラメーターを受け取ります。すでに `Config` に読み込まれています。**`on_market_data`** は、取引所がマーケットの状態を送ってきたときに呼ばれます。エージェントはそこで決めて、送ります。**`session.send_order`** は、まず取引所の制限に照らして注文を検査し、通れば送ります。価格は呼び値の整数倍の数です。モジュールにはループも、時計も、自前の乱数もありません。することはすべて、送られてきたものへの答えで、だから実行は正確に繰り返されます。
+上から読みます。**`agent!`** がモジュールを宣言します。`kind`、シナリオが設定できる**パラメーター**（名前、型、既定値）、報告する**テレメトリ**（`trade` の一チャンネルで、フィールドは整数と真偽値です。マーケットの数は正確だからです）、Host に求めるものです。**`init`** はパラメーターを受け取ります。すでに `Config` に読み込まれています。**`on_market_data`** は、取引所がマーケットの状態を送ってきたときに呼ばれます。エージェントはそこで決めて、送ります。**`session.send_order`** は、まず取引所の制限に照らして注文を検査し、通れば送ります。価格は呼び値の整数倍の数です。**どのポジションを検査しているか。** `session.position()` ではありません。それはエージェントの**約定**がもたらしたものだけで、途中にある注文（取引所がまだ答えておらず、答えが届くには遅延がかかります）は入っていません。それを検査するエージェントは、同じポジションのままもう一度送り、上限を超えてしまうことがあります。検査するのは **`session.worst_position()`** です。送ったもの、板に残っているものがすべて全量約定したときに行き着く、最も低いポジションと最も高いポジションで、買いは「最も高い位置に `size` を足して `limit` 以下」のときだけ、売りは「最も低い位置から `size` を引いて `-limit` 以上」のときだけ送ります。`trade` レポートがどちらの数かは名前でわかります。`filled-position` は、この注文の前に、約定がつくったポジションです。下の実行では、エージェントは 2 ロットの買いを五回して 10 で止まり、上限を超えません。実行の記録から、到達した最も高いポジションは 10、最も低いポジションは 0 です。モジュールにはループも、時計も、自前の乱数もありません。することはすべて、送られてきたものへの答えで、だから実行は正確に繰り返されます。
 
 ## ビルド、admit、実行
 
@@ -101,10 +107,10 @@ florn run my-market-quiet.toml --module dip-buyer/target/wasm32-unknown-unknown/
 ```
 
 1. クレートを WebAssembly に**ビルド**します。モジュールは `dip-buyer/target/wasm32-unknown-unknown/release/dip_buyer.wasm` です。
-2. **admit** します。ランナーが Host と同じようにモジュールを検査し、マニフェストからわかったことを表示します。契約（`florn:market/agent@0.1.0`）、種別、ポート、既定値つきのパラメーター、テレメトリのチャンネル、そして二つのハッシュです。**`source`** はあなたのモジュールのバイト列のハッシュで、シナリオはこれでモジュールを指します。（あなたのものは、ほかの誰のものとも、私のものとも違います。同じソースが別の種類のコンピューターでは別のバイト列になるからです。このサンプルがハッシュではなく、実行のすることを比べるのは、そのためです。）
+2. **admit** します。ランナーが Host と同じようにモジュールを検査し、マニフェストからわかったことを表示します。契約（`florn:market/agent@0.1.0`）、種別、ポート、既定値つきのパラメーター、テレメトリのチャンネル、そして二つのハッシュです。**`source`** はあなたのモジュールのバイト列のハッシュで、シナリオはこれでモジュールを指します。（あなたのものは、ほかの誰のものとも、私のものとも違います。同じソースが別のコンピューターや別の Rust では別のバイト列になりうるからです。ビルドは、どこで何を使って作られたかを記録に残します。このサンプルがハッシュではなく、実行のすることを比べるのは、そのためです。）
 3. **ハッシュをシナリオに入れます。** `market-dip.toml` は、マーケットの取引所とそのフローに、あなたのモジュールのアクター `dip` を一つ加えたもので、`sha256 = "PUT-THE-MODULES-HASH-HERE"` という仮の行があります。`sed` コマンドが、その行にあなたのハッシュを入れた `my-market-dip.toml` を書きます。
 4. **動かします。** `--module` でランナーにモジュールを渡します。シナリオは `buy-below = 9995`、`sell-above = 10005`（呼び値 0.01 で 99.95 と 100.05）、`limit = 10` ロットを設定しています。
-5. **取引しないエージェントでもう一度動かします。** 同じシナリオで `buy-below = 0`、`sell-above = 999999` です。`handled`、Host が処理したイベントの数を比べます。**エージェントのいる実行は 30 多く処理しました。** エージェントの注文と、それへの取引所の答えです。エージェントは取引しており、取引した市場は同じ市場です（同じフロー、同じシード）。
+5. **取引しないエージェントでもう一度動かします。** 同じシナリオで `buy-below = 0`、`sell-above = 999999` です。`handled`、Host が処理したイベントの数を比べます。**エージェントのいる実行は 25 多く処理しました。** エージェントの五回の注文と、それぞれが引き起こすことです。フローとシードは同じですが、エージェントの取引は、そのあとフローの注文がぶつかる板を変えるので、最初の取引から価格は違ってきます。同じ市場ではなく、同じ始まりの市場です。
 
 ## 試してみる
 

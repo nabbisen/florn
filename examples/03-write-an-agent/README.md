@@ -20,9 +20,11 @@ The whole agent is `src/lib.rs`:
 ```rust
 //! The dip buyer: a small market agent. It watches the last trade price, which it
 //! hears a latency late, and buys `size` lots at market when the price is at or below
-//! `buy-below`, and sells `size` lots when it is at or above `sell-above`, never holding more
-//! than `limit` lots either way. Prices are counts of price steps (9990 is 99.90 at a step of
-//! 0.01). Every trade it sends it reports, with the price it saw and its position.
+//! `buy-below`, and sells `size` lots when it is at or above `sell-above`, never able to hold
+//! more than `limit` lots either way: it counts the orders it has sent that are not yet filled
+//! (`worst_position`), not only the fills it has had (`position`). Prices are counts of price
+//! steps (9990 is 99.90 at a step of 0.01). Every trade it sends it reports, with the price it
+//! saw and its position as its fills have made it (`filled-position`).
 //
 // The module is WebAssembly; on another target this file is empty, so that `cargo build` and
 // `cargo test` of the crate on your own computer do nothing.
@@ -42,7 +44,7 @@ florn_guest_market::agent! {
         (limit, "limit", u64, false, default = 20),
     ],
     telemetry: [
-        (1, "trade", Traded, [(buy, "buy", bool), (price, "price", s64), (position, "position", s64)]),
+        (1, "trade", Traded, [(buy, "buy", bool), (price, "price", s64), (filled_position, "filled-position", s64)]),
     ],
     resources: [("memory", "1MiB")]
 }
@@ -67,9 +69,13 @@ impl Agent for DipBuyer {
 
     fn on_market_data(&mut self, session: &mut Session, m: &MarketData) {
         let Some(last) = m.last else { return };
-        let side = if last.price <= self.buy_below && session.position() < self.limit {
+        // Where the agent could end if everything it has sent, and what rests on the book, filled
+        // whole: `position()` has only the fills, and an order on its way is not in it yet.
+        let (lowest, highest) = session.worst_position();
+        let size = self.size as i64;
+        let side = if last.price <= self.buy_below && highest + size <= self.limit {
             Side::Buy
-        } else if last.price >= self.sell_above && session.position() > -self.limit {
+        } else if last.price >= self.sell_above && lowest - size >= -self.limit {
             Side::Sell
         } else {
             return;
@@ -79,7 +85,7 @@ impl Agent for DipBuyer {
             Traded {
                 buy: side == Side::Buy,
                 price: last.price,
-                position: session.position(),
+                filled_position: session.position(),
             }
             .report();
         }
@@ -87,7 +93,7 @@ impl Agent for DipBuyer {
 }
 ```
 
-Read it from the top. **`agent!`** declares the module: its `kind`, the **parameters** a scenario may set (each with a name, a type, and a default), the **telemetry** it reports (one channel, `trade`, whose fields are whole numbers and a boolean: a market's numbers are exact), and what it needs of the Host. **`init`** receives the parameters, already read into `Config`. **`on_market_data`** is called when the venue sends the state of the market; the agent decides, and sends. **`session.send_order`** checks the order against the venue's limits first and sends it only if it passes. Prices are whole counts of the price step. The module has no loop, no clock, no random number of its own: everything it does is an answer to something that was sent to it, which is why a run repeats exactly.
+Read it from the top. **`agent!`** declares the module: its `kind`, the **parameters** a scenario may set (each with a name, a type, and a default), the **telemetry** it reports (one channel, `trade`, whose fields are whole numbers and a boolean: a market's numbers are exact), and what it needs of the Host. **`init`** receives the parameters, already read into `Config`. **`on_market_data`** is called when the venue sends the state of the market; the agent decides, and sends. **`session.send_order`** checks the order against the venue's limits first and sends it only if it passes. Prices are whole counts of the price step. **Which position does it test?** Not `session.position()`, which holds only what the agent's **fills** have brought it to: an order on its way (the venue has not answered yet, and the answer takes a latency to arrive) is not in it, so an agent that tested it could send again on the same position and end above its limit. It tests **`session.worst_position()`**, the lowest and the highest position it could reach if everything it has sent or has resting filled whole, and sends a buy only if the highest plus `size` is at most `limit` (a sell, if the lowest less `size` is at least `-limit`). The `trade` report says which number it gives: `filled-position` is the position its fills have made, before this order. In the run below the agent buys five orders of two and stops at 10, never above its limit: from the run's records, the highest position it reached is 10 and the lowest 0. The module has no loop, no clock, no random number of its own: everything it does is an answer to something that was sent to it, which is why a run repeats exactly.
 
 ## Build, admit, run
 
@@ -101,10 +107,10 @@ florn run my-market-quiet.toml --module dip-buyer/target/wasm32-unknown-unknown/
 ```
 
 1. **Build** the crate for WebAssembly. The module is `dip-buyer/target/wasm32-unknown-unknown/release/dip_buyer.wasm`.
-2. **Admit** it: the runner checks the module the way the Host would, and prints what it learnt from the manifest: the contract (`florn:market/agent@0.1.0`), the kind, the port, the parameters with their defaults, the telemetry channel, and two hashes. **`source`** is the hash of your module's bytes: the scenario names the module by it. (Yours differs from anyone else's, and from mine: the same source builds to other bytes on another kind of computer. That is why this example compares what the run does and not its hashes.)
+2. **Admit** it: the runner checks the module the way the Host would, and prints what it learnt from the manifest: the contract (`florn:market/agent@0.1.0`), the kind, the port, the parameters with their defaults, the telemetry channel, and two hashes. **`source`** is the hash of your module's bytes: the scenario names the module by it. (Yours differs from anyone else's, and from mine: the same source can build to other bytes on another computer, or with another Rust, because a build records things about where and with what it was made. That is why this example compares what the run does and not its hashes.)
 3. **Put the hash in a scenario.** `market-dip.toml` is the market's venue and its flow with one actor, `dip`, of your module, and a placeholder line `sha256 = "PUT-THE-MODULES-HASH-HERE"`. The `sed` command writes `my-market-dip.toml` with your hash in its place.
 4. **Run it**, giving the runner the module with `--module`. The scenario sets `buy-below = 9995` and `sell-above = 10005` (99.95 and 100.05 at a price step of 0.01) and `limit = 10` lots.
-5. **Run it again with an agent that never trades:** the same scenario with `buy-below = 0` and `sell-above = 999999`. Compare `handled`, the number of events the Host handled: **the run with the agent handled 30 more**. They are the agent's orders and the venue's answers to them: the agent traded, and the market it traded in is the same market (the same flow, the same seed).
+5. **Run it again with an agent that never trades:** the same scenario with `buy-below = 0` and `sell-above = 999999`. Compare `handled`, the number of events the Host handled: **the run with the agent handled 25 more**: the agent's five orders and what each one sets going. The flow and the seed are the same, but the agent's trades change the book that the flow's orders then meet, so the prices differ from its first trade on: it is the same start of a market, not the same market.
 
 ## Try
 
