@@ -12,3 +12,10 @@
 /ci/browser/j1-records
 /bundle
 /florn-app-*
+# What running the examples writes in their folders (examples/README.md)
+/examples/*/*.florn-run
+/examples/*/*.florn-checkpoint
+/examples/*/motor-lab-150.toml
+/examples/*/my-market-*.toml
+/examples/*/dip-buyer/target
+/examples/*/dip-buyer/Cargo.lock

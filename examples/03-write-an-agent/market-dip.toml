@@ -1,0 +1,85 @@
+# market-dip: the market-maker scenario's venue and flow with one dip buyer in place of the maker.
+# The line `sha256 = "PUT-THE-MODULES-HASH-HERE"` is replaced by the hash `florn admit` prints for
+# your build (the example's README says how).
+
+florn = 1
+name = "market-dip"
+domains = ["core", "market"]
+
+[time]
+tick = "1ns"
+end = "2000000000ns"
+
+[order]
+tie = "by-seed"
+
+[seed]
+root = 1
+
+[limits.default]
+memory = "2MiB"
+
+[market]
+bar-span = "1000000000ns"
+
+[[market.instruments]]
+id = 1
+name = "ACME"
+currency = "CR"
+price-step = "0.01CR"
+min-price = "0.01CR"
+max-price = "1000.00CR"
+model-price = "100.00CR"
+
+[modules.dip_buyer]
+sha256 = "PUT-THE-MODULES-HASH-HERE"
+contract = "florn:market/agent@0.1.0"
+
+[[actors]]
+id = 1
+name = "venue"
+kind = "builtin"
+builtin = "market/venue"
+ports = [{ id = 0, name = "s0", type = "market/session" }, { id = 1, name = "s1", type = "market/session" }]
+
+[[actors]]
+id = 2
+name = "flow"
+kind = "builtin"
+builtin = "market/flow"
+ports = [{ id = 0, name = "venue", type = "market/session" }]
+[actors.config]
+mean-gap = "5000000ns"
+max-offset = 10
+max-size = 10
+market-orders-per-thousand = 100
+max-walk = 1
+
+[[actors]]
+id = 3
+name = "dip"
+kind = "module"
+module = "dip_buyer"
+ports = [{ id = 0, name = "venue", type = "market/session" }]
+[actors.config]
+buy-below = 9995
+sell-above = 10005
+size = 2
+limit = 10
+
+[[connections]]
+id = 100
+name = "flow"
+type = "market/session"
+ports = ["venue.s0", "flow.venue"]
+[connections.attrs]
+latency = "1000000ns"
+
+
+[[connections]]
+id = 101
+name = "dip"
+type = "market/session"
+ports = ["venue.s1", "dip.venue"]
+[connections.attrs]
+latency = "1000000ns"

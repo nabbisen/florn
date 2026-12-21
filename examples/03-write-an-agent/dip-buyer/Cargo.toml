@@ -1,0 +1,18 @@
+[package]
+name = "dip-buyer"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# From crates.io, as the guide writes it. In a checkout of florn, the check of this example
+# (ci/check-examples.sh) replaces both lines by paths to the crates beside it.
+florn-guest = "0.5.0"
+florn-guest-market = "0.5.0"
+
+# This crate is its own workspace, so that building it inside a checkout of florn does not
+# join the checkout's.
+[workspace]

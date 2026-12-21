@@ -1,0 +1,19 @@
+module = dip-buyer/target/wasm32-unknown-unknown/release/dip_buyer.wasm
+source = <hash>
+admitted = <hash>
+contract = florn:market/agent@0.1.0
+kind = dip-buyer
+description = Buys at market when the last price is at or below buy-below, sells when at or above sell-above
+port-kind venue: type market/session, 1 to 1
+param buy-below: u64, default 9990
+param sell-above: u64, default 10010
+param size: u64, default 1
+param limit: u64, default 20
+channel 1: trade
+needs memory = 1048576
+handled = 1986
+records = 1989
+ended = end-reached
+handled = 1956
+records = 1959
+ended = end-reached
