@@ -19,7 +19,7 @@ use std::io::{Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use request::{Method, Parsed, Refusal};
 
@@ -40,12 +40,33 @@ pub fn files() -> Files {
 pub const DEFAULT_PORT: u16 = 8765;
 /// The most connections served at once; a connection beyond it is closed unanswered.
 pub const MAX_CONNECTIONS: usize = 64;
-const READ_TIMEOUT: Duration = Duration::from_secs(10);
-const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
-/// After an answer, the connection is read for no longer than this between reads and for no
-/// more than [`DRAIN_LIMIT`] bytes, and then dropped.
-const DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
+/// What the client still sends after the answer is read for no more than this many bytes.
 const DRAIN_LIMIT: usize = 256 * 1024;
+
+/// The time a connection may take, each **in total** and not per read or write: a client that
+/// sends or reads a byte at a time gets no more than the whole. Loopback is every user's of the
+/// computer, and the connections are few (RFC 006 C25).
+#[derive(Clone, Copy, Debug)]
+pub struct Deadlines {
+    /// From the accept to the end of the request's head.
+    pub head: Duration,
+    /// From the first byte of the answer to its last.
+    pub answer: Duration,
+    /// From the end of the answer to the end of what the client still sends.
+    pub drain: Duration,
+}
+
+/// The deadlines of the command: 10 seconds, 30 seconds and 2 seconds.
+pub const DEADLINES: Deadlines = Deadlines {
+    head: Duration::from_secs(10),
+    answer: Duration::from_secs(30),
+    drain: Duration::from_secs(2),
+};
+
+/// What is left of `total` since `start`, or `None` when none is.
+fn left(start: Instant, total: Duration) -> Option<Duration> {
+    total.checked_sub(start.elapsed()).filter(|d| !d.is_zero())
+}
 
 /// The media types of `TYPES` in `ci/browser/serve.js`; anything else is a plain byte stream.
 pub const TYPES: &[(&str, &str)] = &[
@@ -86,20 +107,28 @@ pub fn listen(port: u16) -> std::io::Result<TcpListener> {
     TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
 }
 
-/// Serve `files` on `listener` for ever.
+/// Serve `files` on `listener` for ever, with the deadlines of the command.
 pub fn serve(listener: TcpListener, files: Files) {
+    serve_with(listener, files, DEADLINES)
+}
+
+/// [`serve`] with other deadlines: the tests' (short ones).
+pub fn serve_with(listener: TcpListener, files: Files, deadlines: Deadlines) {
     let open = Arc::new(AtomicUsize::new(0));
     for stream in listener.incoming() {
-        let Ok(stream) = stream else { continue };
+        let Ok(stream) = stream else {
+            // A persistent error (no file descriptor left) must not spin a core.
+            std::thread::sleep(Duration::from_millis(50));
+            continue;
+        };
         if open.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
             open.fetch_sub(1, Ordering::SeqCst);
             continue; // dropped: closed with no answer
         }
-        let open = Arc::clone(&open);
         let spawned = std::thread::Builder::new().spawn({
             let open = Arc::clone(&open);
             move || {
-                let _ = answer(stream, files);
+                let _ = answer(stream, files, deadlines);
                 open.fetch_sub(1, Ordering::SeqCst);
             }
         });
@@ -110,9 +139,8 @@ pub fn serve(listener: TcpListener, files: Files) {
 }
 
 /// Read one request from the connection and answer it. The connection is closed after.
-fn answer(mut stream: TcpStream, files: Files) -> std::io::Result<()> {
-    stream.set_read_timeout(Some(READ_TIMEOUT))?;
-    stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
+fn answer(mut stream: TcpStream, files: Files, deadlines: Deadlines) -> std::io::Result<()> {
+    let accepted = Instant::now();
     let mut head = Vec::with_capacity(1024);
     let mut chunk = [0u8; 1024];
     let parsed = loop {
@@ -120,6 +148,11 @@ fn answer(mut stream: TcpStream, files: Files) -> std::io::Result<()> {
             Parsed::More => {}
             done => break done,
         }
+        // Each read waits for what is left of the head's time, so that a byte at a time buys none.
+        let Some(rest) = left(accepted, deadlines.head) else {
+            return Ok(());
+        };
+        stream.set_read_timeout(Some(rest))?;
         let n = stream.read(&mut chunk)?;
         if n == 0 {
             return Ok(()); // closed before a request: nothing to answer
@@ -137,15 +170,31 @@ fn answer(mut stream: TcpStream, files: Files) -> std::io::Result<()> {
             None => not_found(req.method),
         },
     };
-    stream.write_all(&reply)?;
+    let started = Instant::now();
+    let mut sent = 0;
+    while sent < reply.len() {
+        let Some(rest) = left(started, deadlines.answer) else {
+            return Ok(()); // a client that does not read: dropped
+        };
+        stream.set_write_timeout(Some(rest))?;
+        let n = stream.write(&reply[sent..])?;
+        if n == 0 {
+            return Ok(());
+        }
+        sent += n;
+    }
     stream.flush()?;
     // Close the way that lets the browser read the answer: end our side, then read what the
     // client is still sending (a request refused at its first bytes is often not all sent) for a
     // moment and a little, so that the close does not reset the connection under the answer.
     stream.shutdown(Shutdown::Write)?;
-    stream.set_read_timeout(Some(DRAIN_TIMEOUT))?;
+    let draining = Instant::now();
     let mut drained = 0usize;
     while drained < DRAIN_LIMIT {
+        let Some(rest) = left(draining, deadlines.drain) else {
+            break;
+        };
+        stream.set_read_timeout(Some(rest))?;
         match stream.read(&mut chunk) {
             Ok(0) | Err(_) => break,
             Ok(n) => drained += n,

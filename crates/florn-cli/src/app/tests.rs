@@ -441,3 +441,110 @@ fn the_connection_limit_is_the_number_the_rfc_states() {
     assert_eq!(MAX_CONNECTIONS, 64);
     assert_eq!(DEFAULT_PORT, 8765);
 }
+
+fn start_with(files: Files, deadlines: Deadlines) -> u16 {
+    let listener = listen(0).expect("listen");
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || serve_with(listener, files, deadlines));
+    port
+}
+
+const SHORT: Deadlines = Deadlines {
+    head: Duration::from_secs(1),
+    answer: Duration::from_secs(1),
+    drain: Duration::from_secs(1),
+};
+
+#[test]
+fn the_shipped_deadlines_are_the_numbers_the_rfc_states() {
+    assert_eq!(DEADLINES.head, Duration::from_secs(10));
+    assert_eq!(DEADLINES.answer, Duration::from_secs(30));
+    assert_eq!(DEADLINES.drain, Duration::from_secs(2));
+    assert_eq!(DRAIN_LIMIT, 256 * 1024);
+}
+
+/// The head's time is in total: a client that sends a byte every 300 ms, which no single read
+/// would call slow, is dropped at the deadline, and another client is answered meanwhile.
+#[test]
+fn a_client_that_sends_a_byte_at_a_time_is_dropped_at_the_heads_deadline() {
+    let port = start_with(TABLE, SHORT);
+    let began = std::time::Instant::now();
+    let trickler = std::thread::spawn(move || {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let request = b"GET /index.html HTTP/1.1\r\nX: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        for byte in request {
+            if s.write_all(&[*byte]).is_err() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(300));
+            if began.elapsed() > Duration::from_secs(8) {
+                break;
+            }
+        }
+        began.elapsed()
+    });
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(
+        get(port, "/index.html").status,
+        200,
+        "another client waits for the slow one"
+    );
+    let ended = trickler.join().unwrap();
+    // The server drops it at one second; the client learns by a failed write within a few more.
+    assert!(
+        ended < Duration::from_secs(4),
+        "the connection held for {ended:?}"
+    );
+}
+
+/// The answer's time is in total: a client that asks for a file larger than the sockets hold and
+/// reads nothing is dropped at the deadline, not kept for ever.
+#[test]
+fn a_client_that_does_not_read_the_answer_is_dropped_at_its_deadline() {
+    let big: Files = Box::leak(Box::new([(
+        "/big.bin",
+        Box::leak(vec![7u8; 96 << 20].into_boxed_slice()) as &'static [u8],
+    )]));
+    let port = start_with(big, SHORT);
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.write_all(b"GET /big.bin HTTP/1.1\r\n\r\n").unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    // The server has dropped the connection: what is left to read ends, and not in a wait.
+    s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let mut got = 0usize;
+    let mut buf = vec![0u8; 1 << 20];
+    let ended = loop {
+        match s.read(&mut buf) {
+            Ok(0) => break "eof".to_string(),
+            Ok(n) => got += n,
+            Err(e) => break format!("{:?}", e.kind()),
+        }
+    };
+    assert!(
+        got < 96 << 20,
+        "the whole answer was written to a client that did not read"
+    );
+    assert!(
+        ended == "eof" || ended == "ConnectionReset",
+        "ended by {ended}"
+    );
+}
+
+/// The drain's time is in total: a client that keeps sending after its refusal is let go.
+#[test]
+fn a_client_that_goes_on_sending_after_its_answer_is_let_go() {
+    let port = start_with(TABLE, SHORT);
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.write_all(b"POST /index.html HTTP/1.1\r\n\r\n").unwrap();
+    let mut answer = Vec::new();
+    s.read_to_end(&mut answer).unwrap();
+    assert!(answer.starts_with(b"HTTP/1.1 405"));
+    let began = std::time::Instant::now();
+    while s.write_all(b"x").is_ok() {
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(
+            began.elapsed() < Duration::from_secs(5),
+            "still being read after 5 s"
+        );
+    }
+}
