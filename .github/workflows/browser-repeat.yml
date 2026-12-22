@@ -1,0 +1,103 @@
+name: browser-repeat
+
+# The kit's pages again and again, to count how often one fails (PR-74c; ci/browser/repeat.js). Started by
+# hand: a trap in the Host's module under WebKit on the macOS runner (`RuntimeError: Out of bounds memory
+# access`) ended two checks of the browser job, each in one run and in none of the runs beside it, and what it
+# is cannot be told from one failure. This runs the pages of the shipped scenarios (start, resume of a native
+# checkpoint, write of a checkpoint) in one browser, pass after pass, and prints how many of how many failed
+# and with what error. It publishes nothing and is not part of the gate.
+on:
+  workflow_dispatch:
+    inputs:
+      browser:
+        description: "The browser: webkit (on macOS) or chromium or firefox (on Ubuntu)"
+        default: webkit
+        type: choice
+        options: [webkit, chromium, firefox]
+      passes:
+        description: "How many passes over the scenarios"
+        default: "10"
+      kinds:
+        description: "Which pages: start,resume,write"
+        default: "start,resume,write"
+      only:
+        description: "Only these scenarios, comma separated (empty: all)"
+        default: ""
+      skip:
+        description: "Not these scenarios, comma separated"
+        default: ""
+      jsc:
+        description: "Options of the browser's JavaScriptCore as name=value, comma separated (empty: none)"
+        default: ""
+      names:
+        description: "Keep the function names in the Host's module (the code is the shipped code; frames then carry names)"
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  repeat:
+    name: repeat (${{ inputs.browser }})
+    runs-on: ${{ inputs.browser == 'webkit' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup target add wasm32-unknown-unknown
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-repeat-${{ runner.os }}-${{ hashFiles('**/Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml') }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-cli-0.2.126-${{ runner.os }}
+      - name: wasm-bindgen (the shell's bindings; the version the crate pins)
+        run: command -v wasm-bindgen && wasm-bindgen --version | grep -q "0.2.126" || cargo install --locked wasm-bindgen-cli --version 0.2.126
+      - name: The Host's worker module and the shell
+        env:
+          CARGO_PROFILE_RELEASE_STRIP: ${{ inputs.names && 'debuginfo' || 'symbols' }}
+        run: ci/build-shell.sh
+      - name: The module under test
+        run: shasum -a 256 crates/florn-ui-web/www/florn_host.wasm
+      - name: The runner (it writes the checkpoints the page resumes)
+        run: cargo build --locked --release -p florn
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ci/browser/package-lock.json
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('ci/browser/package-lock.json') }}
+      - name: Playwright (test tooling, pinned by the lock file)
+        working-directory: ci/browser
+        run: |
+          npm ci
+          npx playwright install --with-deps ${{ inputs.browser }}
+      - name: The pages, pass after pass
+        working-directory: ci/browser
+        env:
+          PASSES: ${{ inputs.passes }}
+          KINDS: ${{ inputs.kinds }}
+          ONLY: ${{ inputs.only }}
+          SKIP: ${{ inputs.skip }}
+          JSC: ${{ inputs.jsc }}
+        run: |
+          node repeat.js --browsers "${{ inputs.browser }}" --passes "$PASSES" --kinds "$KINDS" --only "$ONLY" --skip "$SKIP" --jsc "$JSC" | tee repeat.log
+      - name: The log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: repeat-log-${{ inputs.browser }}
+          path: ci/browser/repeat.log
+          if-no-files-found: ignore

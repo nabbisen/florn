@@ -692,9 +692,19 @@ self.onmessage = async (e) => {
 // What is said of an error that stopped the worker: its name and message, then its stack. Chromium's
 // stack begins with the message and WebKit's does not (PR-74's audit: a trap in a WebKit run said only
 // its WebAssembly frames, and what it was could not be told), so the message is put first where the
-// stack does not already hold it.
+// stack does not already hold it. A trap in the Host's module also says how much memory the module
+// held when it was raised (PR-74c: an out-of-bounds access that comes and goes is told from one that
+// follows the memory by this), and the call the script was making is in the stack.
 function errorText(err) {
   const said = String(err);
   const stack = err && err.stack ? String(err.stack) : "";
-  return stack.includes(said) ? stack : stack ? `${said}\n${stack}` : said;
+  const text = stack.includes(said) ? stack : stack ? `${said}\n${stack}` : said;
+  if (err instanceof WebAssembly.RuntimeError && hostMemory) {
+    try {
+      return `${text}\n[the Host's memory: ${hostMemory.buffer.byteLength / 65536} pages of 64 KiB]`;
+    } catch (_) {
+      return text;
+    }
+  }
+  return text;
 }
