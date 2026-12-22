@@ -11,6 +11,7 @@ use florn_engine::{
     TrapKind,
 };
 
+use crate::mark::within;
 use crate::sig::{self, MAX_SLOTS};
 
 /// The import bindings of the instance whose guest runs: (shape, slot) to the import's name,
@@ -72,19 +73,13 @@ thread_local! {
     static CURRENT: Cell<(i32, InstanceId)> = const { Cell::new((-1, 0)) };
     static CURRENT_IMPORTS: RefCell<Option<ImportMap>> = const { RefCell::new(None) };
     static REFUSED: Cell<bool> = const { Cell::new(false) };
-    /// How many of the Host's functions that a guest calls are being run: raised at their entry,
-    /// lowered at their normal exit and before a refusal. A trap or a panic inside one leaves it
-    /// raised, since nothing runs after a trap; the worker reads it ([`florn_host_depth`]) after a
-    /// guest's call ends in a trap, and a depth higher than at the call's start means the trap was
-    /// the Host's, not the guest's (RFC 005 rule 32).
-    static HOST_DEPTH: Cell<u32> = const { Cell::new(0) };
 }
 
-/// The depth of the Host's functions that a guest called and that have not returned: the worker
-/// compares it before a guest's call and after its trap (RFC 005 rule 32).
+/// The depth of the Host's functions that a guest called and that have not returned (`mark.rs`):
+/// the worker compares it before a guest's call and after its trap (RFC 005 rule 32).
 #[unsafe(no_mangle)]
 pub extern "C" fn florn_host_depth() -> u32 {
-    HOST_DEPTH.with(|d| d.get())
+    crate::mark::depth()
 }
 
 fn last_error() -> String {
@@ -174,6 +169,9 @@ pub unsafe extern "C" fn florn_call(shape: i32, func: u32, args: *const u64, res
 /// the trap was the Host's; the trap unwinds the guest to the worker's `try`.
 fn refuse() -> ! {
     REFUSED.with(|r| r.set(true));
+    // Every refusal is inside a trampoline's mark: lowered once, so that the depth is what it was and the
+    // trap stays the guest's (`mark.rs`).
+    crate::mark::lower_before_trap();
     core::arch::wasm32::unreachable()
 }
 
@@ -190,12 +188,7 @@ fn dispatch(name: &str, args: &[Flat]) -> Vec<Flat> {
         inst: js,
         realloc: None,
     };
-    HOST_DEPTH.with(|d| d.set(d.get() + 1));
-    let out = handler.call(id, name, args, &mut mem);
-    // Not reached after a trap or a panic in the Host's own code: the mark stays raised, which
-    // is how the worker knows the trap was not the guest's. A refusal lowers it first.
-    HOST_DEPTH.with(|d| d.set(d.get() - 1));
-    match out {
+    match handler.call(id, name, args, &mut mem) {
         Ok(v) => v,
         Err(_) => refuse(),
     }
@@ -205,33 +198,41 @@ fn dispatch(name: &str, args: &[Flat]) -> Vec<Flat> {
 /// WebAssembly-to-WebAssembly (RFC 005 rule 7), 64-bit values included.
 #[unsafe(no_mangle)]
 pub extern "C" fn florn_import_send(port: i32, ptr: i32, len: i32) {
-    dispatch("send", &[Flat::I32(port), Flat::I32(ptr), Flat::I32(len)]);
+    within(|| {
+        dispatch("send", &[Flat::I32(port), Flat::I32(ptr), Flat::I32(len)]);
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn florn_import_set_timer(timer: i32, delay: i64) {
-    dispatch("set-timer", &[Flat::I32(timer), Flat::I64(delay)]);
+    within(|| {
+        dispatch("set-timer", &[Flat::I32(timer), Flat::I64(delay)]);
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn florn_import_cancel_timer(timer: i32) {
-    dispatch("cancel-timer", &[Flat::I32(timer)]);
+    within(|| {
+        dispatch("cancel-timer", &[Flat::I32(timer)]);
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn florn_import_random() -> i64 {
-    match dispatch("random", &[]).first() {
+    within(|| match dispatch("random", &[]).first() {
         Some(Flat::I64(v)) => *v,
         _ => refuse(),
-    }
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn florn_import_report(channel: i32, ptr: i32, len: i32) {
-    dispatch(
-        "report",
-        &[Flat::I32(channel), Flat::I32(ptr), Flat::I32(len)],
-    );
+    within(|| {
+        dispatch(
+            "report",
+            &[Flat::I32(channel), Flat::I32(ptr), Flat::I32(len)],
+        );
+    })
 }
 
 /// Dispatch an import bound by shape and slot (RFC 008 rule 6): the name comes from the
@@ -268,19 +269,21 @@ macro_rules! import_slot {
     ($f:ident, $shape:literal, $slot:literal, ($($a:ident: $t:ident),*)) => {
         #[unsafe(no_mangle)]
         pub extern "C" fn $f($($a: $t),*) {
-            dispatch_slot($shape, $slot, &[$(import_slot!(@flat $t, $a)),*]);
+            within(|| {
+                dispatch_slot($shape, $slot, &[$(import_slot!(@flat $t, $a)),*]);
+            })
         }
     };
     ($f:ident, $shape:literal, $slot:literal, ($($a:ident: $t:ident),*) -> i32) => {
         #[unsafe(no_mangle)]
         pub extern "C" fn $f($($a: $t),*) -> i32 {
-            first_i32(dispatch_slot($shape, $slot, &[$(import_slot!(@flat $t, $a)),*]))
+            within(|| first_i32(dispatch_slot($shape, $slot, &[$(import_slot!(@flat $t, $a)),*])))
         }
     };
     ($f:ident, $shape:literal, $slot:literal, ($($a:ident: $t:ident),*) -> i64) => {
         #[unsafe(no_mangle)]
         pub extern "C" fn $f($($a: $t),*) -> i64 {
-            first_i64(dispatch_slot($shape, $slot, &[$(import_slot!(@flat $t, $a)),*]))
+            within(|| first_i64(dispatch_slot($shape, $slot, &[$(import_slot!(@flat $t, $a)),*])))
         }
     };
     (@flat i32, $a:ident) => { Flat::I32($a) };

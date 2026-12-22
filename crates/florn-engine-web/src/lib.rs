@@ -24,6 +24,7 @@
 //! worker; and the pointers the worker hands back into this module's memory.
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 
+pub mod mark;
 pub mod sig;
 
 #[cfg(target_arch = "wasm32")]
