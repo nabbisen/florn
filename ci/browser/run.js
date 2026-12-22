@@ -143,11 +143,13 @@ for (const name of browsers) {
   const context = await browser.newContext();
   watchContext(context);
   // A navigation that times out or a page that crashes is opened again once in a fresh context,
-  // counted and printed (open.js); the count is printed at the end of the browser's run.
+  // counted and printed (open.js); the count is printed at the end of the browser's run. WebKit's own
+  // failures (a trap of the Host's module, a crashed page) are retried once in the whole run, no more.
   const { open, stats: openStats, missing } = makeOpener({
     firstContext: context,
     newContext: () => browser.newContext(),
     origin,
+    engine: name,
     attachPage: watchPage,
     attachContext: watchContext,
   });
@@ -566,7 +568,7 @@ for (const name of browsers) {
         for (const n of await caches.keys()) {
           for (const k of await (await caches.open(n)).keys()) have.add(new URL(k.url).pathname);
         }
-        return ["/kit.html", "/main.js", "/page.css", "/worker.js", "/display.js", ...need].every((f) => have.has(f));
+        return ["/kit.html", "/main.js", "/page.css", "/worker.js", "/display.js", "/guard.js", ...need].every((f) => have.has(f));
       }, need, { timeout: 60000, polling: 250 });
     } finally {
       await warm.close();
@@ -621,7 +623,7 @@ for (const name of browsers) {
 
   check(foreign.size === 0, `${name}: the network log holds only the page's origins`, { foreign: [...foreign] });
   check(consoleErrors.length === 0, `${name}: no error in the console`, { errors: consoleErrors.slice(0, 5) });
-  console.log(JSON.stringify({ browser: name, opens: openStats.opens, retries: openStats.retries }));
+  console.log(JSON.stringify({ browser: name, opens: openStats.opens, retries: openStats.retries, engine_retries: openStats.engineRetries }));
   await browser.close();
 }
 server.close();

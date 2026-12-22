@@ -218,6 +218,10 @@ pub const TABLE: &[(&str, &str)] = &[
     ),
     ("host.limited-by", "The run is limited by {what}."),
     (
+        "host.engine-trapped",
+        "The browser's engine stopped the Host: {text}. What was shown up to then is as it was and nothing after it is shown; files kept in this browser are kept. Reload the page and run again: the run repeats exactly.",
+    ),
+    (
         "actor.faulted",
         "Actor {actor} faulted with {fault} after {metered} units of work; the policy is {policy}.",
     ),

@@ -5,7 +5,7 @@
 // shell needs from the page: sending control messages, pacing, reading the display stream,
 // files in and out, the labs. The shell reaches the Host through `florn_handle_bytes` only:
 // every command, query and subscription is one encoded control message.
-import init, { shell_start, shell_reply, shell_frame, shell_scenario, shell_module, shell_admit, shell_file, shell_labs, shell_offline, shell_state, shell_files, shell_evicted } from "./florn_shell.js";
+import init, { shell_host_failed, shell_start, shell_reply, shell_frame, shell_scenario, shell_module, shell_admit, shell_file, shell_labs, shell_offline, shell_state, shell_files, shell_evicted } from "./florn_shell.js";
 import { createReader } from "./display.js";
 
 const query = new URLSearchParams(location.search);
@@ -280,6 +280,13 @@ worker.onmessage = async (e) => {
     if (dropped > 0) worker.postMessage({ type: "display-dropped", records: dropped });
   } else if (m.type === "error") {
     console.error("worker:", m.error);
+  } else if (m.type === "host-failed") {
+    // The engine stopped the Host's module (rule 32): the shell says so and goes no further.
+    console.error("worker:", m.error);
+    if (shell) shell_host_failed(m.text);
   }
 };
-worker.onerror = (e) => console.error("worker:", e.message || e);
+worker.onerror = (e) => {
+  console.error("worker:", e.message || e);
+  if (shell) shell_host_failed(String(e.message || e));
+};

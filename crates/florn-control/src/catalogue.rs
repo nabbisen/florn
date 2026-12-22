@@ -105,6 +105,7 @@ pub enum Code {
     HostNotReproducible,
     HostSwapping,
     HostLimitedBy,
+    HostEngineTrapped,
     ActorFaulted,
     ActorText,
     RunEnded,
@@ -804,6 +805,14 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Info,
         scope: ScopeKind::Run,
         ends: Ends::Nothing,
+    },
+    Entry {
+        code: Code::HostEngineTrapped,
+        name: "host.engine-trapped",
+        params: &[("text", ParamType::Text)],
+        severity: Severity::Error,
+        scope: ScopeKind::Run,
+        ends: Ends::Run,
     },
     Entry {
         code: Code::ActorFaulted,

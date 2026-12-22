@@ -56,6 +56,7 @@
  "code.host.not-reproducible": "実行はマシンの状態{reason}により終了し、再現できません：{text}。",
  "code.host.swapping": "{actors}個のアクターのうち{resident}個が常駐しています。スワップには1KBあたり{cost}かかります。",
  "code.host.limited-by": "実行は{what}に制限されています。",
+ "code.host.engine-trapped": "ブラウザーのエンジンがホストを停止させました：{text}。そこまでに表示したものはそのままで、それ以降のものは表示されません。このブラウザーに保存したファイルは残っています。ページを再読み込みして、もう一度実行してください。実行は正確に繰り返されます。",
  "code.actor.faulted": "アクター{actor}は{metered}単位の作業の後に{fault}でフォールトしました。ポリシーは{policy}です。",
  "code.actor.text": "アクター{actor}の出力：{text}。",
  "code.run.ended": "実行が終了しました：{reason}。",

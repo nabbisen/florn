@@ -194,6 +194,60 @@ async function openApp(context, query = "") {
   await page.waitForFunction(() => window.florn && window.florn.state().admitted >= 2, null, { timeout: 60000 });
   return { page, errors };
 }
+async function engineStops(browser, name) {
+  // J9 (RFC 005 rule 32; PR-74c): the browser's engine stops the Host's module while a run goes on. A trap
+  // is provoked without a switch in the shipped files: the worker's file is served with a wrapper over the
+  // module's pump that throws a WebAssembly.RuntimeError once the page says so (the page keeps no service
+  // worker in this context, so that the served file is the one the worker runs). The application says so
+  // with the code of its own, in both languages, stops calling the module, disables what reaches it and
+  // shows no digest after it.
+  try {
+    const stopped = await browser.newContext({ serviceWorkers: "block" });
+    await stopped.addInitScript(() => {
+      const Real = window.Worker;
+      window.Worker = function (...a) {
+        const w = new Real(...a);
+        window.__hostWorker = w;
+        return w;
+      };
+    });
+    let patched = 0;
+    await stopped.route("**/worker.js", async (route) => {
+      const response = await route.fetch();
+      const original = await response.text();
+      const hook = "  hostRaw = instance.exports;\n";
+      if (!original.includes(hook)) throw new Error("worker.js has no line `hostRaw = instance.exports;`: the journey's wrapper has nowhere to go");
+      const wrapper = `  hostRaw = (() => { const e = instance.exports; let armed = false; self.addEventListener("message", (m) => { if (m.data && m.data.type === "provoke-trap") { armed = true; m.stopImmediatePropagation(); } }); return { ...e, florn_pump_bytes: (...a) => { if (armed) throw new WebAssembly.RuntimeError("Out of bounds memory access (provoked by the journey)"); return e.florn_pump_bytes(...a); } }; })();\n`;
+      patched += 1;
+      await route.fulfill({ response, body: original.replace(hook, wrapper) });
+    });
+    const { page } = await openApp(stopped);
+    await page.click('button.lab[data-lab="motor-lab"]');
+    await until(page, (x) => x.state === "ready" && x.nodes === 5, 30000, "motor-lab ready");
+    await page.selectOption("#speed", "1000");
+    await page.click("#run");
+    await until(page, (x) => x.state === "running" && x.records > 0, 30000, "the run is going");
+    await page.evaluate(() => window.__hostWorker.postMessage({ type: "provoke-trap" }));
+    await page.waitForSelector('#notices li[data-code="host.engine-trapped"]', { timeout: 20000 });
+    const text = (await page.textContent('#notices li[data-code="host.engine-trapped"] .text')) || "";
+    check(patched === 1 && /engine stopped the Host/.test(text) && /Out of bounds memory access/.test(text), `${name}: J9 a trap in the Host's module is said with a code of its own, with what the engine said`, { text: text.slice(0, 200), patched });
+    const off = await page.evaluate(() => ({ run: document.querySelector("#run").disabled, pause: document.querySelector("#pause").disabled, step: document.querySelector("#step").disabled, reset: document.querySelector("#reset").disabled, goto: document.querySelector("#goto").disabled, inert: [...document.querySelectorAll("main.layout, .bottom, .controls")].map((e) => e.hasAttribute("inert")), status: document.querySelector("#status-state").textContent }));
+    check(off.run && off.pause && off.step && off.reset && off.goto && off.inert.every(Boolean) && /engine/.test(off.status), `${name}: J9 every control that reaches the Host is disabled and the status line says the engine stopped it`, off);
+    const before = await state(page);
+    await sleep(1500);
+    const after = await state(page);
+    check(before.records === after.records && before.replies === after.replies && after.chain === null && after.state !== "ended", `${name}: J9 nothing more is shown of the run and no digest is shown`, { before: before.records, after: after.records, chain: after.chain, state: after.state });
+    await page.click("#lang-ja");
+    await sleep(300);
+    const ja = (await page.textContent('#notices li[data-code="host.engine-trapped"] .text')) || "";
+    check(/ブラウザーのエンジン/.test(ja), `${name}: J9 the notice is in Japanese when the language is`, { ja: ja.slice(0, 80) });
+    await page.close();
+    await stopped.close();
+  } catch (err) {
+    check(false, `${name}: J9`, { error: String(err).split("\n")[0] });
+  }
+}
+
 async function openLab(page, name, nodes = 4) {
   await page.click(`button.lab[data-lab="${name}"]`);
   await until(page, (s) => s.state === "ready" && s.nodes === nodes, 30000, `lab ${name} ready`);
@@ -430,6 +484,11 @@ for (const name of browsers) {
     browser = await engines[name].launch();
   } catch (err) {
     check(false, `${name}: launch`, { error: String(err).split("\n")[0] });
+    continue;
+  }
+  if (only === "J9") {
+    await engineStops(browser, name);
+    await browser.close();
     continue;
   }
   if (only === "offline") {
@@ -1721,6 +1780,8 @@ for (const name of browsers) {
   } catch (err) {
     check(false, `${name}: J8`, { error: String(err).split("\n")[0] });
   }
+
+  await engineStops(browser, name);
 
   // J7, the other half: a record exported without the payloads is compared by its chain alone, and
   // the chains agree.

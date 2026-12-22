@@ -360,6 +360,13 @@ pub fn shell_evicted(kind: &str, name: &str) {
     with_shared(|s| s.update(|vm| vm.evicted(kind, name)));
 }
 
+/// The browser's engine stopped the Host's module (rule 32): the first line of what it said. The
+/// view then sends nothing, shows the code `host.engine-trapped`, and its controls are disabled.
+#[wasm_bindgen]
+pub fn shell_host_failed(text: &str) {
+    with_shared(|s| s.update(|vm| vm.engine_trapped(text)));
+}
+
 /// Whether the page is cached for offline use (rule 35).
 #[wasm_bindgen]
 pub fn shell_offline(ready: bool) {

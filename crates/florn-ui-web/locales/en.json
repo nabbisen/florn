@@ -37,6 +37,7 @@
  },
  "status": {
   "instant": "t =",
+  "engine_failed": "stopped by the browser's engine; reload the page",
   "messages": "Telemetry uses messages on this page; shared memory is unavailable."
  },
  "offline": {

@@ -10,7 +10,7 @@ const CACHE = "florn-0.4";
 // first visit, so a cache that waited for a second fetch would leave an application visited once unable
 // to start offline (PR-55). What a page fetches later (the labs' scenarios and modules) is cached as it
 // is fetched.
-const FILES = ["./", "./index.html", "./florn_shell_bg.wasm", "./florn_host.wasm", "./shell.css", "./app.js", "./florn_shell.js", "./worker.js", "./display.js", "./labs.txt", "./palette.txt", "./kit.html", "./page.css", "./main.js", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
+const FILES = ["./", "./index.html", "./florn_shell_bg.wasm", "./florn_host.wasm", "./shell.css", "./app.js", "./florn_shell.js", "./worker.js", "./display.js", "./guard.js", "./labs.txt", "./palette.txt", "./kit.html", "./page.css", "./main.js", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 const HEADERS = {
   "Cross-Origin-Opener-Policy": "same-origin",
   "Cross-Origin-Embedder-Policy": "require-corp",

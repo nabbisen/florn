@@ -12,6 +12,7 @@
 
 pub mod amount;
 pub mod draft;
+mod engine;
 pub mod fields;
 pub mod gap;
 pub mod goto;
@@ -397,6 +398,8 @@ pub struct ViewModel {
     /// The world's events so far: (at, target, event, detail).
     events: Vec<(At, u32, String, String)>,
     outbox: Vec<Message>,
+    /// What the engine said when it stopped the Host's module (`engine.rs`): the first time only.
+    engine_trap: Option<String>,
     /// The reference of the latest `intervene` this view asked, counted over its whole life, so
     /// that a late answer never meets another request.
     last_reference: u64,
@@ -447,14 +450,18 @@ impl ViewModel {
     pub fn take_outbox(&mut self) -> Vec<Message> {
         std::mem::take(&mut self.outbox)
     }
+    // Once the engine has stopped the Host's module nothing is sent: it would be a call into an
+    // instance that stopped halfway (`engine.rs`).
     fn send(&mut self, m: Message) {
-        self.outbox.push(m);
+        if self.engine_trap.is_none() {
+            self.outbox.push(m);
+        }
     }
     fn command(&mut self, c: Command) {
-        self.outbox.push(Message::Command(c));
+        self.send(Message::Command(c));
     }
     fn query(&mut self, q: Query) {
-        self.outbox.push(Message::Query(q));
+        self.send(Message::Query(q));
     }
 
     /// The shell is connected to a Host: subscribe to everything a view reads and ask what
@@ -1245,7 +1252,9 @@ impl ViewModel {
                                 protocol: p.clone(),
                                 payload: b.clone(),
                             };
-                            self.outbox.push(Message::Query(q));
+                            if self.engine_trap.is_none() {
+                                self.outbox.push(Message::Query(q));
+                            }
                         }
                         _ => {
                             m.pending = false;

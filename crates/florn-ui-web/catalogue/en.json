@@ -56,6 +56,7 @@
  "code.host.not-reproducible": "The run ended on a condition of the machine, {reason}, and is not reproducible: {text}.",
  "code.host.swapping": "{resident} of {actors} actors are resident; a swap costs {cost} per KB.",
  "code.host.limited-by": "The run is limited by {what}.",
+ "code.host.engine-trapped": "The browser's engine stopped the Host: {text}. What was shown up to then is as it was and nothing after it is shown; files kept in this browser are kept. Reload the page and run again: the run repeats exactly.",
  "code.actor.faulted": "Actor {actor} faulted with {fault} after {metered} units of work; the policy is {policy}.",
  "code.actor.text": "Actor {actor} says: {text}.",
  "code.run.ended": "The run ended: {reason}.",

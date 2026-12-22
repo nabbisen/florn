@@ -29,6 +29,9 @@ pub(super) fn Header(shared: Shared) -> impl IntoView {
     let state = move || {
         status_rev.track();
         rev.track();
+        if read(&|vm| vm.engine_failed().to_string()) == "true" {
+            return t_string!(i18n, status.engine_failed).to_string();
+        }
         let st = read(&|vm| vm.run.state.as_str().to_string());
         catalogue::enum_text(lang_of(i18n.get_locale()), "run-state", &st)
     };
@@ -114,9 +117,17 @@ pub(super) fn Header(shared: Shared) -> impl IntoView {
             .flatten()
         })
     };
+    // The run's state, or `engine-failed` once the browser's engine has stopped the Host's module
+    // (rule 32): every control that would reach the Host is then disabled.
     let can_run = move || {
         rev.track();
-        read(&|vm| vm.run.state.as_str().to_string())
+        read(&|vm| {
+            if vm.engine_failed() {
+                "engine-failed".to_string()
+            } else {
+                vm.run.state.as_str().to_string()
+            }
+        })
     };
     let frame = shared.frame;
     let offline = shared.offline;
@@ -218,10 +229,10 @@ pub(super) fn Header(shared: Shared) -> impl IntoView {
             <div class="row">
                 <h1>{t!(i18n, title)}</h1>
                 <span id="scenario-name" class="scenario-name">{scenario_name}</span>
-                <div class="controls" role="group" aria-label=move || t_string!(i18n, run.controls)>
-                    <button type="button" id="run" on:click=on_run disabled=move || matches!(can_run().as_str(), "no-scenario" | "invalid" | "running")>{t!(i18n, run.run)}</button>
+                <div class="controls" role="group" aria-label=move || t_string!(i18n, run.controls) inert=move || (can_run() == "engine-failed").then_some("")>
+                    <button type="button" id="run" on:click=on_run disabled=move || matches!(can_run().as_str(), "no-scenario" | "invalid" | "running" | "engine-failed")>{t!(i18n, run.run)}</button>
                     <button type="button" id="pause" on:click=on_pause disabled=move || can_run() != "running">{t!(i18n, run.pause)}</button>
-                    <button type="button" id="step" on:click=on_step disabled=move || matches!(can_run().as_str(), "no-scenario" | "invalid" | "running")>{t!(i18n, run.step)}</button>
+                    <button type="button" id="step" on:click=on_step disabled=move || matches!(can_run().as_str(), "no-scenario" | "invalid" | "running" | "engine-failed")>{t!(i18n, run.step)}</button>
                     <label>{t!(i18n, run.step_unit)}
                         <select id="step-unit" on:change=on_unit>
                             <option value="event">{t!(i18n, run.unit_event)}</option>
@@ -236,12 +247,12 @@ pub(super) fn Header(shared: Shared) -> impl IntoView {
                             }).collect_view()}
                         </select>
                     </label>
-                    <button type="button" id="reset" on:click=on_reset disabled=move || matches!(can_run().as_str(), "no-scenario" | "invalid")>{t!(i18n, run.reset)}</button>
+                    <button type="button" id="reset" on:click=on_reset disabled=move || matches!(can_run().as_str(), "no-scenario" | "invalid" | "engine-failed")>{t!(i18n, run.reset)}</button>
                     <label>{t!(i18n, run.goto)}
                         <input type="text" id="goto-tick" node_ref=goto_ref placeholder="1s" autocomplete="off" spellcheck="false" aria-describedby="goto-problem" aria-invalid=move || goto_problem.get().is_some().to_string() on:input=move |_| goto_problem.set(None)/>
                     </label>
                     <span id="goto-problem" class="problems" role="alert">{goto_text}</span>
-                    <button type="button" id="goto" on:click=on_goto disabled=move || matches!(can_run().as_str(), "no-scenario" | "invalid" | "running")>{t!(i18n, run.goto_button)}</button>
+                    <button type="button" id="goto" on:click=on_goto disabled=move || matches!(can_run().as_str(), "no-scenario" | "invalid" | "running" | "engine-failed")>{t!(i18n, run.goto_button)}</button>
                     <label>{t!(i18n, run.residency)}
                         <select id="residency" on:change=on_residency>
                             <option value="resident">{t!(i18n, run.resident)}</option>

@@ -5,6 +5,7 @@
 // budget global is shared by every guest and reached by the Host through the budget module.
 // When the page draws, each Host tick's display batch goes out through the display transport.
 import { RECORD, createWriter } from "./display.js";
+import { guard, reporter } from "./guard.js";
 
 // (module
 //   (import "env" "gas_counter" (global $g (mut i64)))
@@ -17,7 +18,11 @@ const budget = new WebAssembly.Instance(new WebAssembly.Module(BUDGET_MODULE), {
   env: { gas_counter: gasGlobal },
 });
 
+// The Host's module as the worker calls it: every export guarded (guard.js), so that the first trap stops
+// every call into the instance and is said once. `hostRaw` is the module's own exports, which the guests'
+// imports are bound to (a guest's call into the Host is not the worker's).
 let host = null;
+let hostRaw = null;
 let hostMemory = null;
 // The memory the page holds for the run: the Host's own and every live guest's, in bytes, and the
 // most it was at a sampling (after each control message, each paced slice and each growth of a
@@ -118,7 +123,7 @@ function importsFor(bindings) {
   for (const line of bindings.split("\n")) {
     if (line === "") continue;
     const [module, name, exportName] = line.split("\t");
-    const f = host.exports[exportName];
+    const f = hostRaw[exportName];
     if (typeof f !== "function") throw new Error("no Host export " + exportName + " for " + module + " " + name);
     if (!obj[module]) obj[module] = {};
     obj[module][name] = f;
@@ -189,7 +194,9 @@ const florn = {
   },
   engine_call(i, sig, func, args, results) {
     try {
-      host.exports.florn_call(sig, func, args, results);
+      // Not through the guard: a guest's trap comes out of the Host's own trampoline into this catch, where it is
+      // the guest's fault and the Host goes on (RFC 005 rule 10); only a trap of the Host's module itself fails the instance.
+      hostRaw.florn_call(sig, func, args, results);
       return 0;
     } catch (e) {
       fail(e, 0);
@@ -623,8 +630,24 @@ function startShell(m) {
   }, 16);
 }
 
+// The browser's engine stopped the Host's module (RFC 005 rule 32): the first trap, or an error the worker
+// did not catch, ends the shell's pump, calls nothing more into the instance, and tells the page once
+// (guard.js).
+const hostFailure = reporter({
+  stop: () => {
+    if (shellTimer) clearInterval(shellTimer);
+    shellTimer = null;
+  },
+  post: (m) => self.postMessage(m),
+  text: (err) => errorText(err),
+});
+self.addEventListener("error", (e) => hostFailure(e.error || e.message));
+self.addEventListener("unhandledrejection", (e) => hostFailure(e.reason));
+
 self.onmessage = async (e) => {
   const m = e.data;
+  // After a trap nothing is called into the instance (hostFailure); what the page asks gets no answer.
+  if (hostFailure.done() && (m.type === "shell" || m.type === "control" || m.type === "display-dropped")) return;
   if (m.type === "shell") {
     startShell(m);
     return;
@@ -682,9 +705,10 @@ self.onmessage = async (e) => {
 (async () => {
   const bytes = await (await fetch("florn_host.wasm")).arrayBuffer();
   const { instance } = await WebAssembly.instantiate(bytes, { florn });
-  host = instance;
-  hostMemory = host.exports.memory;
-  table = host.exports.__indirect_function_table;
+  hostRaw = instance.exports;
+  host = { exports: guard(hostRaw, hostFailure).exports };
+  hostMemory = hostRaw.memory;
+  table = hostRaw.__indirect_function_table;
   // Rule 32: nothing is posted to this worker before it says it is ready.
   self.postMessage({ type: "ready" });
 })().catch((err) => self.postMessage({ type: "error", error: errorText(err) }));

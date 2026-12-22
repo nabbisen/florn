@@ -75,10 +75,18 @@ pub fn App() -> impl IntoView {
             let _ = el.set_attribute("lang", lang);
         }
     });
+    // The browser's engine stopped the Host's module (rule 32): the panels that reach the Host are
+    // inert, and the notices and the language stay as they are.
+    let rev = shared.rev;
+    let sv = StoredValue::new_local(shared.clone());
+    let engine_failed = move || {
+        rev.track();
+        sv.with_value(|s| s.read(|vm| vm.engine_failed()).unwrap_or(false))
+    };
     let s = shared.clone();
     view! {
         <Header shared=s.clone()/>
-        <main class="layout">
+        <main class="layout" inert=move || engine_failed().then_some("")>
             <div class="column left">
                 <Actors shared=s.clone()/>
                 <Labs shared=s.clone()/>
@@ -92,7 +100,7 @@ pub fn App() -> impl IntoView {
                 <Interventions shared=s.clone()/>
             </div>
         </main>
-        <div class="bottom">
+        <div class="bottom" inert=move || engine_failed().then_some("")>
             <Timeline shared=s.clone()/>
             <Plots shared=s.clone()/>
         </div>
