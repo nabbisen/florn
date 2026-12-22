@@ -94,6 +94,15 @@ jobs:
           JSC: ${{ inputs.jsc }}
         run: |
           node repeat.js --browsers "${{ inputs.browser }}" --passes "$PASSES" --kinds "$KINDS" --only "$ONLY" --skip "$SKIP" --jsc "$JSC" | tee repeat.log
+      # What the system wrote of a crash of the browser's web process (a `.ips` report with the stack of the
+      # process, where the engine's own code is named), if there was one (PR-74c).
+      - name: Crash reports of the browser, if any
+        if: always() && runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: crash-reports-${{ inputs.browser }}
+          path: ~/Library/Logs/DiagnosticReports
+          if-no-files-found: ignore
       - name: The log
         if: always()
         uses: actions/upload-artifact@v4

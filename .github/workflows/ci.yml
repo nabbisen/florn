@@ -146,6 +146,15 @@ jobs:
           FLORN_APP_BUNDLE="$PWD/bundle/florn-app-ci" cargo build --locked --release -p florn
           cd ci/browser
           node journeys.js --browsers chromium --app ../../target/release/florn
+      # What the system wrote of a crash of the browser's web process (a `.ips` report with the stack of the
+      # process, where the engine's own code is named), if there was one (PR-74c).
+      - name: Crash reports of the browser, if any
+        if: always() && runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: crash-reports-${{ strategy.job-index }}
+          path: ~/Library/Logs/DiagnosticReports
+          if-no-files-found: ignore
       # A journey whose digest was read before the run-state answer came, or that differs from the
       # recorded one, leaves its run record here, to be replayed natively (`florn replay`).
       - name: Records of a journey whose digest differs, if any
