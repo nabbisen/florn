@@ -5,7 +5,7 @@
 // budget global is shared by every guest and reached by the Host through the budget module.
 // When the page draws, each Host tick's display batch goes out through the display transport.
 import { RECORD, createWriter } from "./display.js";
-import { guard, reporter } from "./guard.js";
+import { guard, guestCall, reporter } from "./guard.js";
 
 // (module
 //   (import "env" "gas_counter" (global $g (mut i64)))
@@ -47,6 +47,8 @@ const instances = [];
 // Table slots freed by dropped instances, for the next exports resolved.
 const freeSlots = [];
 const importObjects = new Map();
+// What the Host said when it panicked, kept: the panic ends in a trap (`unreachable`) that says nothing.
+let panicText = "";
 let lastError = "";
 let lastErrorKind = 0;
 // Views made over guest memories: one per instance, plus one per growth (RFC 005 rule 6).
@@ -136,6 +138,7 @@ const florn = {
   // A panic in the Host (RFC 005 rule 10): logged, and the Host's error for the page.
   host_panic(ptr, len) {
     const s = text(ptr, len);
+    panicText = s;
     fail(s, 0);
     console.error("florn host: " + s);
   },
@@ -193,17 +196,16 @@ const florn = {
     return index;
   },
   engine_call(i, sig, func, args, results) {
-    try {
-      // Not through the guard: a guest's trap comes out of the Host's own trampoline into this catch, where it is
-      // the guest's fault and the Host goes on (RFC 005 rule 10); only a trap of the Host's module itself fails the instance.
-      hostRaw.florn_call(sig, func, args, results);
-      return 0;
-    } catch (e) {
-      fail(e, 0);
-      if (e instanceof RangeError) return 2;
-      if (e instanceof WebAssembly.RuntimeError) return 1;
-      return 3;
-    }
+    // Not through the guard: a guest's trap comes out of the Host's own trampoline into here, where it is the
+    // guest's fault and the Host goes on (RFC 005 rule 10); a trap in the Host's own function that the guest
+    // called is told by its mark (guard.js, guestCall), fails the instance, and goes on up.
+    const r = guestCall(() => hostRaw.florn_host_depth(), () => hostRaw.florn_call(sig, func, args, results), hostFailure);
+    if (r.ok) return 0;
+    const e = r.error;
+    fail(e, 0);
+    if (e instanceof RangeError) return 2;
+    if (e instanceof WebAssembly.RuntimeError) return 1;
+    return 3;
   },
   engine_memory_size(i) {
     return inst(i).memory.buffer.byteLength;
@@ -639,7 +641,7 @@ const hostFailure = reporter({
     shellTimer = null;
   },
   post: (m) => self.postMessage(m),
-  text: (err) => errorText(err),
+  text: (err) => (panicText ? `the Host panicked: ${panicText.split("\n")[0]}\n${errorText(err)}\n[the Host's panic: ${panicText}]` : errorText(err)),
 });
 self.addEventListener("error", (e) => hostFailure(e.error || e.message));
 self.addEventListener("unhandledrejection", (e) => hostFailure(e.reason));

@@ -41,3 +41,25 @@ export function reporter({ stop, post, text }) {
   report.done = () => done;
   return report;
 }
+
+// A call from the Host into a guest (`engine_call`), where a trap is the guest's fault unless it came from
+// the Host's own code. The guest's imports are bound straight to the Host's functions (WebAssembly to
+// WebAssembly, rule 8), so a trap or a panic inside one of those functions unwinds through the guest's frames
+// into the worker's `catch` without passing the guard above. The Host raises a mark (`florn_host_depth`) on
+// entering such a function and lowers it on leaving, or before it refuses; a trap leaves it raised. So a depth
+// higher than at the start of the call means the Host's instance stopped halfway: that is its failure (`onFail`
+// is told, and the error goes on up, ending the outer call that the guard sees), not the guest's. Returns
+// `{ ok: true }`, or `{ ok: false, error }` for the guest's own trap.
+export function guestCall(depth, run, onFail) {
+  const before = depth();
+  try {
+    run();
+    return { ok: true };
+  } catch (error) {
+    if (depth() > before) {
+      onFail(error);
+      throw error;
+    }
+    return { ok: false, error };
+  }
+}

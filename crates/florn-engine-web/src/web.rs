@@ -72,6 +72,19 @@ thread_local! {
     static CURRENT: Cell<(i32, InstanceId)> = const { Cell::new((-1, 0)) };
     static CURRENT_IMPORTS: RefCell<Option<ImportMap>> = const { RefCell::new(None) };
     static REFUSED: Cell<bool> = const { Cell::new(false) };
+    /// How many of the Host's functions that a guest calls are being run: raised at their entry,
+    /// lowered at their normal exit and before a refusal. A trap or a panic inside one leaves it
+    /// raised, since nothing runs after a trap; the worker reads it ([`florn_host_depth`]) after a
+    /// guest's call ends in a trap, and a depth higher than at the call's start means the trap was
+    /// the Host's, not the guest's (RFC 005 rule 32).
+    static HOST_DEPTH: Cell<u32> = const { Cell::new(0) };
+}
+
+/// The depth of the Host's functions that a guest called and that have not returned: the worker
+/// compares it before a guest's call and after its trap (RFC 005 rule 32).
+#[unsafe(no_mangle)]
+pub extern "C" fn florn_host_depth() -> u32 {
+    HOST_DEPTH.with(|d| d.get())
 }
 
 fn last_error() -> String {
@@ -177,7 +190,12 @@ fn dispatch(name: &str, args: &[Flat]) -> Vec<Flat> {
         inst: js,
         realloc: None,
     };
-    match handler.call(id, name, args, &mut mem) {
+    HOST_DEPTH.with(|d| d.set(d.get() + 1));
+    let out = handler.call(id, name, args, &mut mem);
+    // Not reached after a trap or a panic in the Host's own code: the mark stays raised, which
+    // is how the worker knows the trap was not the guest's. A refusal lowers it first.
+    HOST_DEPTH.with(|d| d.set(d.get() - 1));
+    match out {
         Ok(v) => v,
         Err(_) => refuse(),
     }

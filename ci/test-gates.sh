@@ -534,6 +534,10 @@ if command -v node >/dev/null 2>&1; then
   expect fail "a guard that calls into the instance again after a trap fails the test" node "$scratch/guard-latch/test-guard.mjs"
   mutate_guard once 's/    if (done) return;//'
   expect fail "a failure said twice fails the test" node "$scratch/guard-once/test-guard.mjs"
+  mutate_guard ignoremark 's/if (depth() > before) {/if (false) {/'
+  expect fail "a catch that ignores the Host's mark fails the test" node "$scratch/guard-ignoremark/test-guard.mjs"
+  mutate_guard alwayshost 's/if (depth() > before) {/if (true) {/'
+  expect fail "a catch that takes every trap of a guest as the Host's fails the test" node "$scratch/guard-alwayshost/test-guard.mjs"
 else
   echo "skip  the opener's test: node is not installed"
 fi
