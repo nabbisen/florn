@@ -504,6 +504,36 @@ if command -v node >/dev/null 2>&1; then
   cp ci/browser/open.js ci/browser/test-open.mjs "$scratch/open/"
   sed -i 's/if (!retry || !isTransient(err, err.pageCrashed)) throw err;/throw err;/' "$scratch/open/open.js"
   expect fail "an opener that never retries fails the test" node "$scratch/open/test-open.mjs"
+  # WebKit's own failures (PR-74c): once, only WebKit, only the engine's trap, at most one in a run.
+  mutate_open() { # mutate_open NAME SED-EXPRESSION: a copy of the opener and its test with one defect
+    mkdir -p "$scratch/open-$1"
+    cp ci/browser/open.js ci/browser/test-open.mjs "$scratch/open-$1/"
+    sed -i "$2" "$scratch/open-$1/open.js"
+    if cmp -s ci/browser/open.js "$scratch/open-$1/open.js"; then echo "the defect '$1' changed nothing" >&2; fi
+  }
+  mutate_open noceiling 's/ && stats.engineRetries < 1) {/) {/'
+  expect fail "an opener with no ceiling on WebKit's retries fails the test" node "$scratch/open-noceiling/test-open.mjs"
+  mutate_open anybrowser 's/const webkit = engine === "webkit";/const webkit = true;/'
+  expect fail "an opener that retries the engine's trap in every browser fails the test" node "$scratch/open-anybrowser/test-open.mjs"
+  mutate_open anyerror 's/result.error.startsWith("RuntimeError: Out of bounds memory access")/result.error.length > 0/'
+  expect fail "an opener that retries any error of a page fails the test" node "$scratch/open-anyerror/test-open.mjs"
+  mutate_open uncounted 's/if (engineEvent) stats.engineRetries += 1;//'
+  expect fail "an opener that does not count the engine's retries fails the test" node "$scratch/open-uncounted/test-open.mjs"
+  # The guard of the Host's module (PR-74c): the first trap stops every call into the instance and is said once.
+  expect pass "the Host module's guard passes its test" node ci/browser/test-guard.mjs
+  mutate_guard() { # mutate_guard NAME SED-EXPRESSION: a copy of the guard and its test with one defect
+    mkdir -p "$scratch/guard-$1"
+    cp crates/florn-ui-web/www/guard.js "$scratch/guard-$1/guard.js"
+    sed 's|../../crates/florn-ui-web/www/guard.js|./guard.js|' ci/browser/test-guard.mjs >"$scratch/guard-$1/test-guard.mjs"
+    sed -i "$2" "$scratch/guard-$1/guard.js"
+    if cmp -s crates/florn-ui-web/www/guard.js "$scratch/guard-$1/guard.js"; then echo "the defect '$1' changed nothing" >&2; return 0; fi
+  }
+  mutate_guard nostop 's/    stop();//'
+  expect fail "a failure that does not stop the pump fails the test" node "$scratch/guard-nostop/test-guard.mjs"
+  mutate_guard latch 's/if (failure !== null) throw failure;//'
+  expect fail "a guard that calls into the instance again after a trap fails the test" node "$scratch/guard-latch/test-guard.mjs"
+  mutate_guard once 's/    if (done) return;//'
+  expect fail "a failure said twice fails the test" node "$scratch/guard-once/test-guard.mjs"
 else
   echo "skip  the opener's test: node is not installed"
 fi

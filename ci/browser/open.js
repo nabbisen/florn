@@ -7,6 +7,14 @@
 // A page that gives no run (an error, or a scenario without a chain), or none at all, leaves
 // what it said in `missing()` until the next open, for the failing check to print.
 //
+// WebKit's own failures (PR-74c): on the macOS runner WebKit 27.2 sometimes crashes the page's process or
+// stops the Host's module with `RuntimeError: Out of bounds memory access`, about one page in two
+// thousand, in the engine (the count and the system's crash report are in the PR-74c review request).
+// A page of a WebKit run that ends so is opened again once in a fresh context, printed with the whole error,
+// and counted; **at most one such retry in one browser's run**: a second is a failure, so that a rise of
+// the rate, or a fault of ours that only looks intermittent (it would trap again), is not absorbed. Chromium
+// and Firefox are never retried for either (`engine` is the browser's name, given by the caller).
+//
 // The module holds no browser: `firstContext` and `newContext` are whatever has a `newPage`
 // and a `close`, so that `test-open.mjs` exercises the rule with fakes.
 
@@ -24,8 +32,14 @@ function runMissing(query, result) {
   return Boolean(result.error) || (/(^|&)scenario=/.test(query) && !result.chain);
 }
 
-export function makeOpener({ firstContext, newContext, origin, attachPage, attachContext, log = (o) => console.log(JSON.stringify(o)) }) {
-  const stats = { opens: 0, retries: 0 };
+/// Whether a page's result is the Host's module stopped by WebKit's engine (the error says so first).
+export function isEngineTrap(result) {
+  return Boolean(result) && typeof result.error === "string" && result.error.startsWith("RuntimeError: Out of bounds memory access");
+}
+
+export function makeOpener({ firstContext, newContext, origin, engine = null, attachPage, attachContext, log = (o) => console.log(JSON.stringify(o)) }) {
+  const stats = { opens: 0, retries: 0, engineRetries: 0 };
+  const webkit = engine === "webkit";
   let missing = null;
 
   async function once(context, query, timeout, at, navTimeout) {
@@ -61,13 +75,12 @@ export function makeOpener({ firstContext, newContext, origin, attachPage, attac
   async function open(query, timeout = 900000, at = origin, { retry = true, navTimeout = 120000 } = {}) {
     stats.opens += 1;
     missing = null;
-    try {
-      return await once(firstContext, query, timeout, at, navTimeout);
-    } catch (err) {
-      if (!retry || !isTransient(err, err.pageCrashed)) throw err;
+    // A retry in a fresh context, printed with its reason and the whole error, and counted.
+    const again = async (reason, error, engineEvent) => {
       stats.retries += 1;
+      if (engineEvent) stats.engineRetries += 1;
       missing = null;
-      log({ retry: stats.retries, query, reason: err.pageCrashed ? "page crashed" : "navigation timed out", error: String(err.message || err).split("\n")[0] });
+      log({ retry: stats.retries, query, reason, ...(engineEvent ? { engine: engine, engine_retries: stats.engineRetries } : {}), error });
       const fresh = await newContext();
       if (attachContext) attachContext(fresh);
       try {
@@ -75,7 +88,21 @@ export function makeOpener({ firstContext, newContext, origin, attachPage, attac
       } finally {
         await fresh.close().catch(() => {});
       }
+    };
+    let result;
+    try {
+      result = await once(firstContext, query, timeout, at, navTimeout);
+    } catch (err) {
+      if (!retry || !isTransient(err, err.pageCrashed)) throw err;
+      const crash = Boolean(err.pageCrashed) || /Page crashed|Target crashed/.test(String((err && err.message) || err));
+      // A crashed page is WebKit's to retry, once in a run; a navigation that timed out is any browser's.
+      if (crash && (!webkit || stats.engineRetries >= 1)) throw err;
+      return again(crash ? "page crashed" : "navigation timed out", String(err.message || err).split("\n")[0], crash);
     }
+    if (retry && webkit && isEngineTrap(result) && stats.engineRetries < 1) {
+      return again("engine trap", result.error, true);
+    }
+    return result;
   }
 
   return { open, stats, missing: () => missing };
