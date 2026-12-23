@@ -45,7 +45,7 @@ All downloads are on the release page: <https://github.com/nabbisen/florn/releas
    It answers only on your own computer. If the port is taken, add `--port 8766` (or another number) and use that number in the next step.
 
    **On Windows**, or if you prefer Python, download **`florn-app-0.5.0.tar.gz`** instead, unpack it (`tar -xzf florn-app-0.5.0.tar.gz`, then `cd florn-app-0.5.0`) and start the small server in the folder, with Python 3 (3.8 or newer): `py serve.py` (on Linux and macOS, `python3 serve.py`). It prints the same line and answers the same way.
-4. Open <http://127.0.0.1:8765/> in Chrome, Edge, Firefox or Safari. The page shows the florn header and, under **Learning labs** at the left, a list of scenarios. The status line at the top right ends with "cross-origin isolated: yes".
+4. While florn listens, that is, while the line `florn is at http://127.0.0.1:PORT/` is the last thing it printed and you have not pressed Ctrl+C, open <http://127.0.0.1:8765/> (with the port it printed) in Chrome, Edge, Firefox or Safari. The page is served by florn itself, so it is gone when florn stops: start florn again to open it again. The page shows the florn header and, under **Learning labs** at the left, a list of scenarios. The status line at the top right ends with "cross-origin isolated: yes".
 5. In the list, choose **Motor control: a PID loop holds a speed**. (The list scrolls; the motor lab is the third.) A picture of a circuit appears: a voltage source, a motor, two constants and a controller called `pid`. Read the story shown for the lab: it says what to watch.
 6. Press **Run**. The lab opens as fast as possible, so the status line says "ended" a moment later.
 7. The plot at the lower right shows the whole run: the motor's speed rises, overshoots a little above 100, and settles at 100 rad/s, the speed the controller was asked for. At one second a load is added, and the speed dips a little and recovers.
@@ -122,4 +122,4 @@ When the first run works, the `examples` folder of the download (`florn-app-0.5.
 
 ## See also
 
-[The browser interface](./interface.md), [The learning lab](./lab.md), [For automation users](./automation.md) (the runner, run records, digests, replay), [Compatibility and versions](./compatibility.md), and the release notes of [0.4.1](./releases/0.4.1.md). The rules behind it are the RFCs in the repository's `rfcs/` folder.
+[The browser interface](./interface.md), [The learning lab](./lab.md), [For automation users](./automation.md) (the runner, run records, digests, replay), [Compatibility and versions](./compatibility.md), and the release notes of [0.5.0](./releases/0.5.0.md). The rules behind it are the RFCs in the repository's `rfcs/` folder.

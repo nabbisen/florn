@@ -30,7 +30,7 @@ min-price = "0.01CR"
 max-price = "1000.00CR"
 
 [modules.bad_layout]
-sha256 = "9402a16b17264e7befe0ff413312b7a9a11999ebc6655ebf306f30e809aea9e1"
+sha256 = "6fd547308c42af11db6a211fa3ce722a1c0dff7305f7aff1eebbedd93a030486"
 contract = "florn:market/agent@0.1.0"
 
 [[actors]]

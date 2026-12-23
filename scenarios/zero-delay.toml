@@ -19,7 +19,7 @@ root = 1
 memory = "2MiB"
 
 [modules.pinger]
-sha256 = "d358c5781a35598551cc424553e62adc6af00e4413e4ff70cef3f847836cf448"
+sha256 = "674894f99e5c4c3d7e83a92ab5c25ebd5a2aa81259eb5ea958609e8d12e64052"
 contract = "florn:core/guest@0.1.0"
 
 [[actors]]

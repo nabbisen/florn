@@ -11,6 +11,7 @@
 - [The learning lab](./lab.md)
 - [The market](./market.md)
 - [Compatibility and versions](./compatibility.md)
+- [Release notes: 0.5.0](./releases/0.5.0.md)
 - [Release notes: 0.4.1](./releases/0.4.1.md)
 - [Release notes: 0.4.0](./releases/0.4.0.md)
 - [Release notes: 0.3.1](./releases/0.3.1.md)

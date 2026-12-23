@@ -19,7 +19,7 @@ root = 1
 memory = "2MiB"
 
 [modules.bad_device]
-sha256 = "590661d50b19cf023110869d542ea077b5ee9c925ed0ba15eab7765fe03086e9"
+sha256 = "8cfc14d9a648e829b201d06791ae459843310f88d7d7e957cf828fed0c2f4858"
 contract = "florn:circuit/device@0.1.0"
 
 [[actors]]

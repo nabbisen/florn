@@ -19,7 +19,7 @@ root = 1
 memory = "2MiB"
 
 [modules.distance_vector]
-sha256 = "b486f9907f09f003855e29353c8d60f13a43041c94aafd271114f939f2890325"
+sha256 = "e4e0b93aec0a70741f13df1bdde716431e411691924468c097627d1fbcc27d17"
 contract = "florn:network/router@0.1.0"
 
 [[actors]]

@@ -19,7 +19,7 @@ root = 1
 memory = "2MiB"
 
 [modules.net_echo]
-sha256 = "5dc3da14f1f22f5d29987e5f706aee780b381fc8f575d6fcd96173ee6b5e8d4a"
+sha256 = "d79ab01839d5ee783302a34b2a60cf8e09d4e4a8b04e076dee13fe09fb98e294"
 contract = "florn:network/router@0.1.0"
 
 [[actors]]

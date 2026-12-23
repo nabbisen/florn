@@ -242,14 +242,19 @@ fn what_a_move_back_undid_does_not_come_back_from_a_checkpoint() {
 
 /// A record 0.4.1 wrote, its two requests in the order of their instants: the records that
 /// replayed before the rule keep their numbers and their digests. It names its module by its
-/// bytes, so it is replayed over the committed ones, which 0.4.1 shipped: a guest built from
-/// source need not have the same bytes on another machine (RFC 002 rule 1).
+/// bytes, so it is replayed over the module it was made with, kept beside the record
+/// (`records/dv-triangle-0.4.1.distance_vector.wasm`, the bytes 0.4.1 shipped; release 0.5.0
+/// regenerated the shipped modules, so the committed ones are no longer those): a guest built
+/// from source need not have the same bytes on another machine (RFC 002 rule 1).
 #[test]
 fn a_record_of_0_4_1_replays() {
     let record = RunToml::parse(include_str!("records/dv-triangle-0.4.1.toml")).expect("0.4.1's");
     assert_eq!(record.environment.florn_version, "0.4.1");
     assert_eq!(record.inputs.interventions.len(), 2);
-    let s = scenario().shipped();
+    let s = scenario().shipped().module(
+        "distance_vector",
+        include_bytes!("records/dv-triangle-0.4.1.distance_vector.wasm").to_vec(),
+    );
     let modules = s.modules();
     for m in &record.inputs.modules {
         assert_eq!(

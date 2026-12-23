@@ -19,7 +19,7 @@ root = 1
 memory = "2MiB"
 
 [modules.bgp]
-sha256 = "4a7e4cef19d7066993cc787c489a15e3224f1d795842fff39ff7a41cbfb75066"
+sha256 = "a43b7b154525e8a921ecf67c3c9684c831809379f4cc0f287b8f539aa57a5209"
 contract = "florn:network/router@0.1.0"
 
 [[actors]]

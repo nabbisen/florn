@@ -32,7 +32,7 @@ max-price = "1000.00CR"
 model-price = "100.00CR"
 
 [modules.agent_fault]
-sha256 = "484fef8ac332d05016cd7a185b289d89b844c6479cae9af639f107b387914b9a"
+sha256 = "da93554b73a144aa8bb7fa6cf0a79e965ba70f315bdc81e8d296040e57a7fbc2"
 contract = "florn:market/agent@0.1.0"
 
 [[actors]]

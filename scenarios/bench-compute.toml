@@ -20,11 +20,11 @@ memory = "2MiB"
 budget = 100000000
 
 [modules.pinger]
-sha256 = "d358c5781a35598551cc424553e62adc6af00e4413e4ff70cef3f847836cf448"
+sha256 = "674894f99e5c4c3d7e83a92ab5c25ebd5a2aa81259eb5ea958609e8d12e64052"
 contract = "florn:core/guest@0.1.0"
 
 [modules.bench_compute]
-sha256 = "e3be9161656c7b24219a37777451080121085f4ac9b0ca2117323b2305b5d805"
+sha256 = "410e38d0f12585380f49db6755f139742de1a1a7388edfb7ec78d018282e1d98"
 contract = "florn:core/guest@0.1.0"
 
 [[actors]]

@@ -41,11 +41,7 @@ _None at present._
 
 ### Accepted
 
-| ID | Title | Accepted | Implemented by |
-|----|-------|----------|----------------|
-| 015 | [Market domain: instruments, sessions, the venue and the flow as built-ins, the message contract, money, the core's findings](./accepted/015-market-domain.md) | 2026-12-02 | Phase 5, release 0.5.0; [handoff package](./handoffs/015-market-domain/README.md) |
-| 016 | [The market venue: latency, arrivals, the order book and matching, self-trades, limits, the flow, shocks, money and its bounds, price bars](./accepted/016-market-venue.md) | 2026-12-02 | Phase 5, release 0.5.0 |
-| 017 | [The market workspace: the price chart, the book, profit and loss, exact numbers, the model stated, the market lab and journey J8](./accepted/017-market-workspace.md) | 2026-12-02 | Phase 5, release 0.5.0 |
+_None at present._
 
 ### Implemented
 
@@ -66,6 +62,9 @@ _None at present._
 | 012 | [Circuit domain: nets, signals, the plant in the Host, device models and sampled controllers, the `florn:circuit` contract, the time coupling](./done/012-circuit-domain.md) | 0.4.0 (accepted 2026-10-31) |
 | 013 | [The circuit solver: modified nodal analysis, Newton iteration, transient integration, step control, and the tolerance of Tier 2](./done/013-circuit-solver.md) | 0.4.0 (accepted 2026-10-31) |
 | 014 | [Waveforms and the circuit workspace: the display path for sampled values, the plots panel, the schematic scene, the solver in the inspectors, the motor lab](./done/014-waveforms-and-circuit-workspace.md) | 0.4.0 (accepted 2026-10-31) |
+| 015 | [Market domain: instruments, sessions, the venue and the flow as built-ins, the message contract, money, the core's findings](./done/015-market-domain.md) | 0.5.0 (accepted 2026-12-02) |
+| 016 | [The market venue: latency, arrivals, the order book and matching, self-trades, limits, the flow, shocks, money and its bounds, price bars](./done/016-market-venue.md) | 0.5.0 (accepted 2026-12-02) |
+| 017 | [The market workspace: the price chart, the book, profit and loss, exact numbers, the model stated, the market lab and journey J8](./done/017-market-workspace.md) | 0.5.0 (accepted 2026-12-02) |
 
 ### Archive
 

@@ -19,7 +19,7 @@ root = 1
 memory = "2MiB"
 
 [modules.ospf]
-sha256 = "0bc1aef09394aba571a9dbdcc45ee397d63b42164443518851cd31dff097ca3b"
+sha256 = "5e687e422fb72a1cbe020f1d6f3247820fb4dbdee38c94ee73f2db8b7f19bfdf"
 contract = "florn:network/router@0.1.0"
 
 [[actors]]

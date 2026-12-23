@@ -489,7 +489,7 @@ fn only_runs_of_one_version_and_a_continuous_domain_are_compared_within_a_tolera
     change_report(&mut r, 0, payload(f64::from_bits(level.to_bits() + 1), 10));
     // Another florn version: Tier 3, nothing is promised, a difference is `diverged`.
     let mut other_version = from_another_host(r.clone());
-    other_version.run.environment.florn_version = "0.5.0".into();
+    other_version.run.environment.florn_version = "0.4.0".into();
     assert!(matches!(
         replay(true, &other_version).1,
         Replayed::Diverged {
