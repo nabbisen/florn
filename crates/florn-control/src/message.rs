@@ -605,6 +605,7 @@ pub struct TelemetryRecord {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActorInfo {
     pub summary: ActorSummary,
+    /// False only once the actor has faulted; true before a run.
     pub alive: bool,
     pub faults: Vec<FaultInfo>,
     pub recent_telemetry: Vec<TelemetryRecord>,

@@ -11,8 +11,9 @@ All notable changes to florn are recorded here. The format follows [Keep a Chang
 - **The price axis says amounts for any price step** (RFC 017 rules 1 and 3): each tick is its number of steps times the step, by integer arithmetic. With a step of 5CR, 0.05CR or 0.25CR, 0.5.0 wrote the number of steps divided by a power of ten.
 - **"No trade" is said only of a span that has ended** (rule 3, amended): the span holding the run's instant is "in progress", or "in progress, no trade yet", and nothing is said of a span before a run or after the instant. The chart writes "in progress" over that span.
 - **The chart's window includes its first bar**, and its description counts bars, not the columns they are drawn in.
-- **A message's row shows the message it delivered**, not one the receiver sent in answer.
-- **"Take down" is offered only where the Host accepts it** (a network's nodes and links), and an actor is no longer "faulted" before the first run.
+- **A message's row shows the message it delivered**, not one the receiver sent in answer, with the instant it was sent, and lists what the receiver sent, each of which opens (0.5.0 opened only the first send of a row). An arrival whose send the view has not read, as after loading a checkpoint, says it was sent before this history.
+- **Loading a checkpoint no longer leaves the application asking for the trace without end**: it asked for the records from before the checkpoint, which the Host does not have.
+- **"Take down" is offered only where the Host accepts it** (a network's connections, and the actors on them), and an actor is no longer "faulted" before the first run.
 - **A time just under the next unit is not rounded into it**: 999999999ns read "1000 ms".
 
 ## [0.5.0] - 2026-12-23

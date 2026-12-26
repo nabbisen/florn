@@ -470,6 +470,7 @@
  "label.authoring.dropped": "次のアクターはエディターに取り込めないため、この下書きは適用も保存もできません: {actors}。読み込み済みのシナリオはそのまま実行できます。",
  "label.status.swapping": "スワップ中: {actors}個のアクターのうち{resident}個が常駐",
  "label.inspector.checkpoint": "ティック{instant}、レコード{records}件、{bytes}",
+ "label.inspector.send": "送信{seq}：ポート{port}、{length}バイト",
  "label.inspector.parent": "実行{parent}のティック{instant}から",
  "label.files.item": "{kind} {name}（{bytes}）",
  "label.go_back.text.one": "ティック{tick}へ戻ります。それ以降の介入{count}個は取り消されます。",

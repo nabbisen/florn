@@ -116,7 +116,7 @@ pub(super) fn Timeline(shared: Shared) -> impl IntoView {
                                 e.code.clone()
                             },
                             detail: e.detail.clone(),
-                            has_send: !e.sends.is_empty() || e.delivered.is_some(),
+                            has_send: !e.sends.is_empty() || vm.timeline.is_arrival(e),
                             selected: vm.timeline.selected == Some(i),
                         }
                     })
@@ -194,7 +194,7 @@ pub(super) fn Timeline(shared: Shared) -> impl IntoView {
                     let Row { i, tick, kind, class, origin, target, code, detail, has_send, selected } = row;
                     let kind_text = kind_label(kind);
                     let kind_attr = kind_text.clone();
-                    let select = move |_| sv.with_value(|s| if has_send { s.select(Selection::Message { entry: i, send: 0 }) } else { s.update(|vm| vm.timeline.selected = Some(i)) });
+                    let select = move |_| sv.with_value(|s| if has_send { s.select(Selection::Message { entry: i, send: None }) } else { s.update(|vm| vm.timeline.selected = Some(i)) });
                     let tab = move || if stop.get() == i { "0" } else { "-1" };
                     view! {
                         <li class="row" data-kind=kind_attr aria-selected=selected.to_string()>

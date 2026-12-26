@@ -56,10 +56,11 @@ pub enum Selection {
     None,
     Actor(u32),
     Connection(u32),
-    /// A committed send of a timeline entry: the entry's index and the send's.
+    /// A message of a timeline entry. `send` `None` is the entry's own message: the one it is the
+    /// arrival of, or else the first its activation sent. `Some(i)` is its activation's send `i`.
     Message {
         entry: usize,
-        send: usize,
+        send: Option<usize>,
     },
     World,
 }
@@ -409,7 +410,7 @@ pub struct ViewModel {
     /// The samples the display dropped, and the fill that makes them good (RFC 017 rule 3).
     gap: gap::Gap,
     /// A `payload` or `decode` answer on its way for the message inspector.
-    message_pending: Option<(usize, usize)>,
+    message_pending: Option<usize>,
     /// A `load-scenario` on its way: its refusals go to the draft's fields.
     loading_draft: bool,
     /// A scenario a person opened (a lab or a file) is on its way: its answer sets the pace. It holds
@@ -432,6 +433,9 @@ pub struct ViewModel {
     pub non_convergence: Option<NonConvergence>,
     /// A branch started: the next run identity is this run gone on, not a new run.
     branching: Option<String>,
+    /// A checkpoint file was given to the Host: the run it starts has its records from the
+    /// checkpoint's count on, not from the first, until its state says how many that is.
+    from_checkpoint: bool,
     /// The instant a move backward reached, said by `run.rewound`, until the state follows.
     rewound_to: Option<u64>,
     /// What the views had from notifications when the run moved back, until the state follows.
@@ -536,6 +540,7 @@ impl ViewModel {
     pub fn new_run(&mut self, seed: Option<u64>) {
         // Said by the new run's first entries, which arrive before its state does.
         self.status.swapping = None;
+        self.from_checkpoint = false;
         self.command(Command::NewRun {
             seed: seed.map_or(SeedChoice::Choose, SeedChoice::Given),
             residency: self.residency,
@@ -550,6 +555,7 @@ impl ViewModel {
     /// A run from a checkpoint file (RFC 009 rule 6).
     pub fn load_checkpoint(&mut self, bytes: Vec<u8>) {
         self.status.swapping = None;
+        self.from_checkpoint = true;
         self.command(Command::LoadCheckpoint { bytes });
         self.query(Query::RunState);
         self.query(Query::Checkpoints);
@@ -783,6 +789,7 @@ impl ViewModel {
             self.command(Command::EndRun);
         }
         self.status.swapping = None;
+        self.from_checkpoint = false;
         self.command(Command::Replay { record });
         self.query(Query::RunState);
     }
@@ -979,30 +986,19 @@ impl ViewModel {
     }
 
     /// Whether "take down" and "bring up" mean anything for the element: they are the network's
-    /// (`node` and `link`), so never for a built-in of the market, a session, or a part of a
-    /// circuit, where the Host refuses them.
+    /// (`node` and `link`), so for a connection of the network's and for an actor with a port on
+    /// one, and never else, where the Host refuses them.
     pub fn offers_down(&self, selection: Selection) -> bool {
         let Some(s) = &self.scenario else {
             return false;
         };
-        if !s.domains.iter().any(|d| d == "network") {
-            return false;
-        }
+        let mut links = s
+            .connections
+            .iter()
+            .filter(|c| c.ty.as_deref().is_some_and(|t| t.starts_with("network/")));
         match selection {
-            Selection::Actor(id) => s.actors.iter().any(|a| {
-                a.id == id
-                    && !a
-                        .builtin
-                        .as_deref()
-                        .is_some_and(|b| b.starts_with("market/") || b.starts_with("circuit/"))
-            }),
-            Selection::Connection(id) => s.connections.iter().any(|c| {
-                c.id == id
-                    && !c
-                        .ty
-                        .as_deref()
-                        .is_some_and(|t| t.starts_with("market/") || t.starts_with("circuit/"))
-            }),
+            Selection::Actor(id) => links.any(|c| c.ports.iter().any(|(a, _)| *a == id)),
+            Selection::Connection(id) => links.any(|c| c.id == id),
             _ => false,
         }
     }
@@ -1085,19 +1081,26 @@ impl ViewModel {
         })
     }
 
-    fn message_inspector(&mut self, entry: usize, send: usize) -> Inspector {
+    fn message_inspector(&mut self, entry: usize, pick: Option<usize>) -> Inspector {
         let Some(e) = self.timeline.entries.get(entry) else {
             return Inspector::None;
         };
-        // A message's row is its arrival: the message is the one it delivered, from the
-        // sender's activation, not one this activation sent. A row that is not an arrival says
-        // what it sent.
-        let arrival = e.delivered.is_some();
-        let s = e.delivered.as_ref().or_else(|| e.sends.get(send));
-        let Some(s) = s else {
-            return Inspector::None;
+        // An entry that is a message's arrival shows that message, from the sender's activation,
+        // and lists what its own activation sent; never one in the other's place. A send this
+        // history does not hold is said to be so (`send` `None`).
+        let arrival = self.timeline.is_arrival(e);
+        let which = pick.or((!arrival).then_some(0));
+        let (send, origin, at) = match which {
+            Some(i) => match e.sends.get(i) {
+                Some(s) => (Some(s.clone()), e.target, e.at),
+                None => return Inspector::None,
+            },
+            None => match &e.delivered {
+                Some(d) => (Some(d.send.clone()), e.origin, d.at),
+                None => (None, e.origin, e.at),
+            },
         };
-        let origin = if arrival { e.origin } else { e.target };
+        let sends = e.sends.clone();
         let protocol = self
             .module_of(origin)
             .and_then(|m| {
@@ -1116,18 +1119,21 @@ impl ViewModel {
             });
         let m = inspector::MessageInspector {
             entry,
-            send: s.clone(),
+            which,
+            send: send.clone(),
+            arrival,
+            sends,
             origin,
-            at: e.at,
+            at,
             protocol,
             payload: None,
             decoded: None,
-            pending: true,
+            pending: send.is_some(),
         };
-        self.message_pending = Some((entry, send));
-        self.query(Query::Payload {
-            digest: s.digest.clone(),
-        });
+        if let Some(s) = send {
+            self.message_pending = Some(entry);
+            self.query(Query::Payload { digest: s.digest });
+        }
         Inspector::Message(m)
     }
 
@@ -1269,17 +1275,20 @@ impl ViewModel {
                 self.timeline.push_trace(self.trace_seen, entries);
                 self.trace_seen += entries.len() as u64;
                 self.window_pending = false;
-                self.fetch_trace();
+                // A window the Host has nothing for is not asked again at once: the next
+                // progress asks.
+                if !entries.is_empty() {
+                    self.fetch_trace();
+                }
                 self.step_fill();
             }
             Answer::Capacity(c) => self.capacity = Some(c.clone()),
             Answer::Support(s) => self.support = Some(s.clone()),
             Answer::Payload(bytes) => {
-                if let (Some((entry, send)), Inspector::Message(m)) =
+                if let (Some(entry), Inspector::Message(m)) =
                     (self.message_pending, &mut self.inspector)
-                    && (m.entry, m.send.seq) == (entry, m.send.seq)
+                    && m.entry == entry
                 {
-                    let _ = send;
                     m.payload = bytes.clone();
                     match (&m.protocol, bytes) {
                         (Some(p), Some(b)) => {
@@ -1379,6 +1388,10 @@ impl ViewModel {
             && (!same_id || r.records < self.run.records || r.handled < self.run.handled)
         {
             self.forget_run();
+            // What went before a checkpoint is not the Host's to give.
+            if std::mem::take(&mut self.from_checkpoint) {
+                self.trace_seen = r.records;
+            }
         }
         let ends = r.state == RunState::Ended
             && (self.run.state != RunState::Ended || self.run.answer_pending);

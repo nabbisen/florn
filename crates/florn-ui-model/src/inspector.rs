@@ -42,10 +42,19 @@ pub struct ConnectionInspector {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MessageInspector {
-    /// The timeline entry and the send within it.
+    /// The timeline entry, and which of its messages is shown: `None` the one the entry is the
+    /// arrival of, `Some(i)` its activation's send `i`.
     pub entry: usize,
-    pub send: SendSummary,
+    pub which: Option<usize>,
+    /// The message shown; `None` when the entry is an arrival whose send this view's history does
+    /// not hold.
+    pub send: Option<SendSummary>,
+    /// Whether the entry is a message's arrival.
+    pub arrival: bool,
+    /// What the entry's activation sent, each of which can be shown.
+    pub sends: Vec<SendSummary>,
     pub origin: u32,
+    /// The instant the message was sent; of a send not known, the entry's.
     pub at: At,
     /// The protocol the origin's module declares, when its domain decodes one.
     pub protocol: Option<String>,

@@ -275,17 +275,25 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
                         .as_ref()
                         .map(|d| florn_ui_model::timeline::pairs(d))
                         .unwrap_or_default();
-                    vec![
-                        ("origin", origin),
-                        ("sequence", m.send.seq.to_string()),
-                        ("at", catalogue::group(m.at.tick)),
-                        ("port", m.send.port.to_string()),
-                        ("length", m.send.len.to_string()),
-                        ("digest", m.send.digest.clone()),
-                        ("protocol", m.protocol.clone().unwrap_or_default()),
-                        ("bytes", bytes),
-                        ("decoded", decoded),
-                    ]
+                    let mut facts = vec![("origin", origin)];
+                    match &m.send {
+                        Some(send) => facts.extend([
+                            ("sequence", send.seq.to_string()),
+                            ("at", catalogue::group(m.at.tick)),
+                            ("port", send.port.to_string()),
+                            ("length", send.len.to_string()),
+                            ("digest", send.digest.clone()),
+                            ("protocol", m.protocol.clone().unwrap_or_default()),
+                            ("bytes", bytes),
+                            ("decoded", decoded),
+                        ]),
+                        // Nothing else is known of it, and nothing else is shown in its place.
+                        None => facts.push((
+                            "message",
+                            t_string!(i18n, inspector.before_history).to_string(),
+                        )),
+                    }
+                    facts
                 }
                 Inspector::World(w) => vec![
                     (
@@ -484,8 +492,56 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
             "domains" => t_string!(i18n, inspector.domains).to_string(),
             "classes" => t_string!(i18n, inspector.classes).to_string(),
             "events" => t_string!(i18n, inspector.events).to_string(),
+            "message" => t_string!(i18n, inspector.message).to_string(),
             _ => key.to_string(),
         }
+    };
+    // The messages a message's row has to show: its activation's own, after the one it is the
+    // arrival of. A memo, so that picking one keeps the buttons and the focus on them.
+    let message_sends = Memo::new(move |_| {
+        rev.track();
+        sv.with_value(|s| {
+            s.read(|vm| match &vm.inspector {
+                Inspector::Message(m)
+                    if m.sends.len() > 1 || (m.arrival && !m.sends.is_empty()) =>
+                {
+                    Some((m.entry, m.arrival, m.sends.clone()))
+                }
+                _ => None,
+            })
+            .flatten()
+        })
+    });
+    let is_shown = move |pick: Option<usize>| {
+        rev.track();
+        sv.with_value(|s| {
+            s.read(|vm| matches!(&vm.inspector, Inspector::Message(m) if m.which == pick))
+                .unwrap_or(false)
+        })
+    };
+    let send_picker = move || {
+        message_sends.get().map(|(entry, arrival, sends)| {
+            let focus = RwSignal::new(0usize);
+            let picks = arrival
+                .then_some(None)
+                .into_iter()
+                .chain(sends.into_iter().enumerate().map(Some));
+            view! {
+                <h3 id="message-sends-title">{t!(i18n, inspector.sends)}</h3>
+                <ul class="buttons" id="message-sends" aria-labelledby="message-sends-title" on:keydown=roving>
+                    {picks.enumerate().map(|(n, sent)| {
+                        let pick = sent.as_ref().map(|(i, _)| *i);
+                        let text = move || match &sent {
+                            None => t_string!(i18n, inspector.row_message).to_string(),
+                            Some((_, s)) => catalogue::label(lang(), "inspector.send", &[("seq", s.seq.to_string()), ("port", s.port.to_string()), ("length", s.len.to_string())]),
+                        };
+                        view! {
+                            <li><button type="button" class="message-send" tabindex=tabindex(focus, n) on:focus=move |_| focus.set(n) aria-pressed=move || is_shown(pick).to_string() on:click=move |_| sv.with_value(|s| s.select(Selection::Message { entry, send: pick }))>{text}</button></li>
+                        }
+                    }).collect_view()}
+                </ul>
+            }
+        })
     };
     let checkpoint_focus = RwSignal::new(0usize);
     let checkpoints = move || -> Vec<(u32, u64, u64, u64)> {
@@ -625,6 +681,7 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
             <p id="inspector-kind" class="kind">{title}</p>
             <p id="inspector-statement" class="help" hidden=move || !statement()>{move || catalogue::label(lang(), "market.statement", &[])}</p>
             <dl id="inspector-facts">{move || facts().into_iter().map(|(k, v)| view! { <dt>{label(k)}</dt><dd data-fact=k>{v}</dd> }).collect_view()}</dl>
+            {send_picker}
             {move || non_convergence().map(|(n, devices)| view! {
                 <div id="inspector-nonconvergence" class="problems">
                     <p>{catalogue::label(lang(), "inspect.nonconv", &[("tick", catalogue::group(n.tick)), ("iterations", n.iterations.to_string()), ("actor", n.actor.clone())])}</p>

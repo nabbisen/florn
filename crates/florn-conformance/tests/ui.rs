@@ -260,7 +260,10 @@ fn j3_a_link_intervention_is_listed_applied_reconverges_and_replays() {
         .find(|(_, e)| e.kind == Kind::Activation && !e.sends.is_empty() && e.target == 1)
         .map(|(i, e)| (i, e.clone()))
         .expect("an activation with a send");
-    vm.select(Selection::Message { entry, send: 0 });
+    vm.select(Selection::Message {
+        entry,
+        send: Some(0),
+    });
     pump(&mut c, &mut vm);
     let Inspector::Message(m) = &vm.inspector else {
         panic!("a message inspector");
@@ -268,7 +271,7 @@ fn j3_a_link_intervention_is_listed_applied_reconverges_and_replays() {
     assert!(!m.pending);
     assert_eq!(m.protocol.as_deref(), Some("distance-vector"));
     let payload = m.payload.as_ref().expect("the run keeps payloads");
-    assert_eq!(payload.len() as u32, m.send.len);
+    assert_eq!(payload.len() as u32, m.send.as_ref().expect("the send").len);
     let decoded = m
         .decoded
         .as_ref()

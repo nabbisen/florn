@@ -41,11 +41,23 @@ pub struct Entry {
     pub sends: Vec<SendSummary>,
     /// The trace record's index, for entries of the trace.
     pub record: Option<u64>,
-    /// The message this activation was the arrival of, for one that a message caused: the send
-    /// its sender made under the sequence number the event carries (RFC 001 rule 17: every
-    /// effect of an actor takes a number of its own, so no timer's is a send's).
-    pub delivered: Option<SendSummary>,
+    /// The message this activation was the arrival of, for one that a message caused and whose
+    /// send this history holds: the send its sender made under the sequence number the event
+    /// carries (RFC 001 rule 17: every effect of an actor takes a number of its own, so no
+    /// timer's is a send's).
+    pub delivered: Option<Sent>,
 }
+
+/// A send, and the instant it was made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sent {
+    pub send: SendSummary,
+    pub at: At,
+}
+
+/// The classes of an activation that an actor's send caused: the core's messages, the network's
+/// frames and the market's arrivals and reports. By the names the Host says them under.
+const DELIVERIES: [&str; 4] = ["message", "frame", "arrival", "report"];
 
 /// What a filter leaves out by code: the entries of one code whose detail holds every one of the
 /// pairs (`key=value`, whole words). A domain's default view uses it for a row that is a code and
@@ -104,7 +116,7 @@ pub struct Timeline {
     /// The classes' names, from the scenario.
     pub class_names: Vec<(u8, String)>,
     /// The sends heard of, by sender and number: what an arrival is matched with.
-    pub(crate) sent: std::collections::BTreeMap<(u32, u64), SendSummary>,
+    pub(crate) sent: std::collections::BTreeMap<(u32, u64), Sent>,
 }
 
 impl Timeline {
@@ -113,6 +125,15 @@ impl Timeline {
             .iter()
             .find(|(c, _)| *c == class)
             .map(|(_, n)| n.as_str())
+    }
+
+    /// Whether the entry is a message's arrival, its send known to this history or not.
+    pub fn is_arrival(&self, e: &Entry) -> bool {
+        e.delivered.is_some()
+            || (e.kind == Kind::Activation
+                && self
+                    .class_name(e.class)
+                    .is_some_and(|n| DELIVERIES.contains(&n)))
     }
 
     /// The entries the filter admits, by instant then by arrival.
@@ -304,7 +325,11 @@ impl Timeline {
     fn remember(&mut self, e: &Entry) {
         if e.kind == Kind::Activation {
             for s in &e.sends {
-                self.sent.insert((e.target, s.seq), s.clone());
+                let sent = Sent {
+                    send: s.clone(),
+                    at: e.at,
+                };
+                self.sent.insert((e.target, s.seq), sent);
             }
         }
     }

@@ -6,10 +6,11 @@ use florn_admission::Admission;
 use florn_conformance::host;
 use florn_conformance::scenario::Scenario;
 use florn_control::display::Record;
-use florn_control::message::TraceEntry;
-use florn_control::{Answer, Envelope, Message, Severity, Unit};
+use florn_control::message::{RunState, TraceEntry};
+use florn_control::{Answer, Envelope, ExportKind, Message, Query, Severity, Unit};
 use florn_host::Controller;
 use florn_platform::FixedPlatform;
+use florn_ui_model::inspector::MessageInspector;
 use florn_ui_model::topology::Point;
 use florn_ui_model::{Inspector, Selection, ViewModel};
 use florn_ui_scene::{Item, Scene};
@@ -287,14 +288,25 @@ fn words(scene: &Scene) -> Vec<(Point, &'static str)> {
         .collect()
 }
 
+/// Selects a message of a timeline row and gives the inspector.
+fn message(vm: &mut ViewModel, entry: usize, send: Option<usize>) -> MessageInspector {
+    vm.select(Selection::Message { entry, send });
+    let Inspector::Message(m) = &vm.inspector else {
+        panic!("row {entry} opens no message at {send:?}")
+    };
+    m.clone()
+}
+
 /// Every row that an actor's message caused shows that message: the send its sender made under the
-/// number the trace gives the arrival. `trace` is every record of the run, as the Host answered.
+/// number the trace gives the arrival, at the instant it was made. Every row lists what its own
+/// activation sent, each openable. `trace` is every record of the run, as the Host answered.
 fn rows_show_their_messages(vm: &mut ViewModel, trace: &[TraceEntry], what: &str) {
     let mut sent = std::collections::BTreeMap::new();
-    let mut arrivals = 0;
+    let (mut arrivals, mut own) = (0, 0);
     for (i, row) in vm.timeline.entries.clone().into_iter().enumerate() {
         let Some(record) = row.record else { continue };
         let TraceEntry::Handled {
+            at,
             origin,
             seq,
             target,
@@ -304,23 +316,41 @@ fn rows_show_their_messages(vm: &mut ViewModel, trace: &[TraceEntry], what: &str
         else {
             continue;
         };
-        if let Some(digest) = sent.get(&(*origin, *seq)) {
+        let from = sent.get(&(*origin, *seq)).cloned();
+        assert_eq!(
+            vm.timeline.is_arrival(&row),
+            from.is_some(),
+            "{what}: whether row {i} from {origin} to {target} is an arrival"
+        );
+        // By its class alone, for the row whose send a history does not hold.
+        let mut bare = row.clone();
+        bare.delivered = None;
+        assert_eq!(
+            vm.timeline.is_arrival(&bare),
+            from.is_some(),
+            "{what}: the class of row {i} from {origin} to {target}"
+        );
+        if let Some((digest, when)) = from {
             arrivals += 1;
-            vm.select(Selection::Message { entry: i, send: 0 });
-            let Inspector::Message(m) = &vm.inspector else {
-                panic!("{what}: row {i} opens no message")
-            };
+            let m = message(vm, i, None);
             assert_eq!(
-                (m.origin, &m.send.digest),
-                (*origin, digest),
+                (m.origin, m.send.map(|s| s.digest), m.at, m.sends.len()),
+                (*origin, Some(digest), when, sends.len()),
                 "{what}: row {i} from {origin} to {target}"
             );
         }
-        for s in sends {
-            sent.insert((*target, s.seq), s.digest.clone());
+        for (n, s) in sends.iter().enumerate() {
+            own += 1;
+            let m = message(vm, i, Some(n));
+            assert_eq!(
+                (m.origin, m.send.map(|s| s.digest), m.at),
+                (*target, Some(s.digest.clone()), *at),
+                "{what}: send {n} of row {i}"
+            );
+            sent.insert((*target, s.seq), (s.digest.clone(), *at));
         }
     }
-    assert!(arrivals > 20, "{what}: {arrivals}");
+    assert!(arrivals > 20 && own > 20, "{what}: {arrivals} {own}");
 }
 
 /// The run's records, from the windows the Host answered.
@@ -349,6 +379,114 @@ fn a_message_row_shows_the_message_it_delivered() {
     // Three seconds of its time (the tick is a nanosecond): hellos, adjacencies and floods.
     replies.extend(run_to(&mut c, &mut vm, 3_000_000_000));
     rows_show_their_messages(&mut vm, &records(&replies), "ospf-lab");
+    // The core's own messages.
+    let (mut c, mut vm) = opened_file("echo-pair.toml");
+    vm.new_run(Some(1));
+    let mut replies = pump(&mut c, &mut vm);
+    replies.extend(run_to(&mut c, &mut vm, 100));
+    rows_show_their_messages(&mut vm, &records(&replies), "echo-pair");
+}
+
+/// `net-loss` whose receiver answers every frame, so that arrivals send and some of what they
+/// send is lost.
+fn lossy_echo() -> (C, ViewModel) {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scenarios");
+    let text = std::fs::read_to_string(format!("{root}/net-loss.toml")).expect("the scenario");
+    let echoing = text.replace(
+        "[actors.config]\necho = false\n",
+        "[actors.config]\necho = true\n",
+    );
+    assert_ne!(echoing, text);
+    // Frames take a while, so that some are on their way at any instant.
+    let echoing = echoing.replace("loss = 0.1\n", "loss = 0.1\ndelay = \"20ns\"\n");
+    let module = std::fs::read(format!("{root}/modules/net_echo.wasm")).expect("the module");
+    opened(echoing.into_bytes(), vec![module])
+}
+
+#[test]
+fn a_lost_message_is_opened_from_the_arrival_row_that_sent_it() {
+    let (mut c, mut vm) = lossy_echo();
+    vm.new_run(Some(1));
+    let mut replies = pump(&mut c, &mut vm);
+    replies.extend(run_to(&mut c, &mut vm, 2_000));
+    let trace = records(&replies);
+    // The frames of `a2`'s that `a1` handled: what is not among them was lost.
+    let arrived: std::collections::BTreeSet<u64> = trace
+        .iter()
+        .filter_map(|t| match t {
+            TraceEntry::Handled {
+                origin: 2,
+                seq,
+                target: 1,
+                ..
+            } => Some(*seq),
+            _ => None,
+        })
+        .collect();
+    let mut opened = 0;
+    for (i, row) in vm.timeline.entries.clone().into_iter().enumerate() {
+        if row.target != 2 || !vm.timeline.is_arrival(&row) {
+            continue;
+        }
+        // Long enough before the run stopped that it would have arrived.
+        if row.at.tick > 1_500 {
+            continue;
+        }
+        for (n, s) in row.sends.iter().enumerate() {
+            if arrived.contains(&s.seq) {
+                continue;
+            }
+            let own = message(&mut vm, i, None);
+            assert_eq!(
+                own.origin, 1,
+                "the row's own message is the one that arrived"
+            );
+            assert!(own.sends.contains(s), "the lost message is listed");
+            let m = message(&mut vm, i, Some(n));
+            assert_eq!((m.origin, m.send.as_ref()), (2, Some(s)));
+            opened += 1;
+        }
+    }
+    assert!(opened > 5, "{opened}");
+}
+
+#[test]
+fn an_arrival_of_a_message_sent_before_the_checkpoint_says_so() {
+    let (mut c, mut vm) = lossy_echo();
+    vm.new_run(Some(1));
+    pump(&mut c, &mut vm);
+    run_to(&mut c, &mut vm, 2_000);
+    vm.take_checkpoint();
+    pump(&mut c, &mut vm);
+    vm.preview_export(ExportKind::Checkpoint {
+        index: vm.checkpoints.len() as u32 - 1,
+    });
+    pump(&mut c, &mut vm);
+    vm.confirm_pending_export();
+    pump(&mut c, &mut vm);
+    let file = vm.take_exported().expect("the checkpoint file");
+    let (mut c, mut vm) = lossy_echo();
+    vm.load_checkpoint(file.bytes);
+    pump(&mut c, &mut vm);
+    run_to(&mut c, &mut vm, 2_400);
+    let (mut unknown, mut sending) = (0, 0);
+    for (i, row) in vm.timeline.entries.clone().into_iter().enumerate() {
+        if !vm.timeline.is_arrival(&row) || row.delivered.is_some() {
+            continue;
+        }
+        let m = message(&mut vm, i, None);
+        assert_eq!(
+            (m.arrival, m.send, m.pending),
+            (true, None, false),
+            "row {i}"
+        );
+        assert_eq!(m.sends, row.sends, "row {i}");
+        unknown += 1;
+        if !row.sends.is_empty() {
+            sending += 1;
+        }
+    }
+    assert!(unknown > 0 && sending > 0, "{unknown} {sending}");
 }
 
 /// Whether the Host refused what the model just asked.
@@ -359,22 +497,51 @@ fn refused(c: &mut C, vm: &mut ViewModel) -> bool {
 }
 
 #[test]
+fn a_trace_window_the_host_has_nothing_for_is_not_asked_again_at_once() {
+    let (mut c, mut vm) = lossy_echo();
+    vm.new_run(Some(1));
+    pump(&mut c, &mut vm);
+    vm.step(Unit::ToTick(500));
+    let mut asked = 0;
+    for _ in 0..20 {
+        for m in vm.take_outbox() {
+            if matches!(m, Message::Query(Query::TraceWindow { .. })) {
+                asked += 1;
+                vm.apply(&Message::Answer(Answer::TraceWindow(Vec::new())));
+                continue;
+            }
+            for reply in c.handle(Envelope::new(m)) {
+                vm.apply(&reply);
+            }
+        }
+    }
+    assert!((1..=3).contains(&asked), "{asked}");
+    assert!(vm.take_outbox().is_empty());
+}
+
+/// Over every scenario that is shipped, so that a built-in the view model's rule misses fails here.
+#[test]
 fn take_down_is_offered_where_the_host_takes_it_and_nowhere_else() {
-    let market_run = {
-        let s = scenario("0.01CR", 150);
-        let (c, mut vm) = opened_market(&s);
-        vm.new_run(Some(s.seed));
-        ("market", c, vm)
-    };
-    let file = |name: &'static str| {
-        let (c, mut vm) = opened_file(name);
-        vm.new_run(Some(1));
-        (name, c, vm)
-    };
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scenarios");
+    let mut names: Vec<String> = std::fs::read_dir(root)
+        .expect("the scenarios")
+        .map(|e| {
+            e.expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .filter(|n| n.ends_with(".toml") && n != "digests.toml")
+        .collect();
+    names.sort();
+    assert!(names.len() > 40, "{}", names.len());
     let mut offered = 0;
     let mut withheld = 0;
-    for (what, mut c, mut vm) in [market_run, file("ospf-lab.toml"), file("cps-link.toml")] {
+    for what in &names {
+        let (mut c, mut vm) = opened_file(what);
+        vm.new_run(Some(1));
         pump(&mut c, &mut vm);
+        assert_eq!(vm.run.state, RunState::Paused, "{what}");
         let s = vm.scenario.clone().expect("a scenario");
         let elements = s
             .actors

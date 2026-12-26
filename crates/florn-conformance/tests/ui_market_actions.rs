@@ -219,7 +219,10 @@ fn a_message_to_or_from_the_venue_decodes_with_its_prices_as_amounts_with_the_pr
     let mut said = Vec::new();
     for entry in 0..vm.timeline.entries.len() {
         for send in 0..vm.timeline.entries[entry].sends.len() {
-            vm.select(Selection::Message { entry, send });
+            vm.select(Selection::Message {
+                entry,
+                send: Some(send),
+            });
             pump(&mut c, &mut vm);
             let Inspector::Message(m) = &vm.inspector else {
                 panic!("a message inspector");
