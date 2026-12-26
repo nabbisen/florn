@@ -67,18 +67,28 @@ impl ViewModel {
             .map(|a| a.id)
     }
 
+    /// A bar's span in ticks, for a scenario with a venue.
+    pub fn bar_span(&self) -> Option<u64> {
+        let scenario = self.scenario.as_ref()?;
+        self.venue()?;
+        Some(
+            scenario
+                .tables
+                .iter()
+                .find(|(name, _)| name == "market")
+                .and_then(|(_, body)| span_of(body, &scenario.tick))
+                .or_else(|| florn_control::target_ticks(DEFAULT_SPAN, &scenario.tick).ok())
+                .unwrap_or(1)
+                .max(1),
+        )
+    }
+
     /// What the market views show now, or none for a scenario without a venue.
     pub fn market(&self) -> Option<MarketView> {
         let scenario = self.scenario.as_ref()?;
         let venue = self.venue()?;
         let inspection = self.inspections.get(&venue);
-        let span = scenario
-            .tables
-            .iter()
-            .find(|(name, _)| name == "market")
-            .and_then(|(_, body)| span_of(body, &scenario.tick))
-            .or_else(|| florn_control::target_ticks(DEFAULT_SPAN, &scenario.tick).ok())
-            .unwrap_or(1);
+        let span = self.bar_span()?;
         let last_price = inspection.and_then(|i| match crate::market::field(i, "last-price") {
             Some(florn_control::message::InspectValue::Amount(a)) => Some(a.value),
             _ => None,

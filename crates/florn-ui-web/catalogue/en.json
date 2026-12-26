@@ -361,7 +361,7 @@
  "label.market.twin.from": "From",
  "label.market.twin.to": "To",
  "label.market.twin.way": "Way",
- "label.market.twin.hint": "Left and right arrows move the cursor by one bar; Home and End go to the first and the last; Page up and Page down move by the window; plus and minus zoom; Escape follows the run; T shows the sessions.",
+ "label.market.twin.hint": "Left and right arrows move the cursor by one bar; Home and End go to the first and the last; Page up and Page down move by the window; plus and minus zoom; Escape follows the run; F shows the whole run; T shows the sessions.",
  "label.market.cursor": "{from} to {to}: open {open}, high {high}, low {low}, close {close}, volume {volume}, {way}",
  "label.market.cursor.pending": "{from} to {to}: in progress, no trade yet",
  "label.market.cursor.none": "{from} to {to}: no trade",

@@ -30,6 +30,9 @@ pub struct PlotViewport {
     pub span: u64,
     /// The window follows the run (rule 7): its end is the run's instant.
     pub follow: bool,
+    /// While following, the person asked for the whole run ("Fit"), not only its newest part.
+    /// The market's chart reads it: its window would else hold the latest bars (RFC 017 rule 1).
+    pub whole: bool,
     /// The panel's size in pixels.
     pub size: Point,
 }
@@ -40,6 +43,7 @@ impl Default for PlotViewport {
             from: 0,
             span: DEFAULT_SPAN,
             follow: true,
+            whole: false,
             size: Point { x: 640.0, y: 360.0 },
         }
     }
@@ -319,6 +323,7 @@ impl Plots {
     pub fn new_run(&mut self) {
         self.viewport.from = 0;
         self.viewport.follow = true;
+        self.viewport.whole = false;
         self.cursor = None;
     }
 

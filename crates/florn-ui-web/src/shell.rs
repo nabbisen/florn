@@ -577,10 +577,11 @@ pub fn shell_state() -> String {
                 )
             };
             // What the market shows, for the journeys: the bars (the last may be in progress), the
-            // ladder's levels and the trading state, the cursor, the rows of the profit table.
+            // ladder's levels and the trading state, the cursor, the rows of the profit table, the
+            // bars drawn.
             let market = vm.market().map_or("null".into(), |m| {
                 format!(
-                    "{{\"bars\":{},\"in_progress\":{},\"sells\":{},\"buys\":{},\"halted\":{},\"agents\":{},\"flows\":{},\"cursor\":{},\"last_price\":{},\"incomplete\":{},\"closed\":{},\"trades\":{}}}",
+                    "{{\"bars\":{},\"in_progress\":{},\"sells\":{},\"buys\":{},\"halted\":{},\"agents\":{},\"flows\":{},\"cursor\":{},\"last_price\":{},\"incomplete\":{},\"closed\":{},\"trades\":{},\"shown\":{}}}",
                     m.bars.len(),
                     m.bars.last().is_some_and(|b| b.in_progress),
                     m.ladder.sells.len(),
@@ -593,6 +594,8 @@ pub fn shell_state() -> String {
                     m.incomplete_from.is_some(),
                     m.bars.iter().filter(|b| !b.in_progress).count(),
                     m.bars.iter().filter_map(|b| b.trades).sum::<u64>(),
+                    // The bars the chart draws in its window.
+                    if scene_kind == "market" { d.series } else { 0 },
                 )
             });
             let routes = vm

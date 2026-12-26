@@ -361,7 +361,7 @@
  "label.market.twin.from": "開始",
  "label.market.twin.to": "終了",
  "label.market.twin.way": "動き",
- "label.market.twin.hint": "左右の矢印でカーソルを1本ずつ動かします。Home と End で最初と最後、Page up と Page down で表示範囲ごと、プラスとマイナスで拡大縮小、Escape で実行に追従、T でセッションを表示します。",
+ "label.market.twin.hint": "左右の矢印でカーソルを1本ずつ動かします。Home と End で最初と最後、Page up と Page down で表示範囲ごと、プラスとマイナスで拡大縮小、Escape で実行に追従、F で全体表示、T でセッションを表示します。",
  "label.market.cursor": "{from} から {to}: 始値 {open}、高値 {high}、安値 {low}、終値 {close}、出来高 {volume}、{way}",
  "label.market.cursor.pending": "{from} から {to}: 進行中（約定はまだありません）",
  "label.market.cursor.none": "{from} から {to}: 約定なし",

@@ -4,12 +4,15 @@
 use florn_admission::Admission;
 use florn_conformance::host;
 use florn_conformance::scenario::Scenario;
-use florn_control::display::Record;
-use florn_control::{Envelope, Unit};
+use florn_control::display::{DisplayPath, Record};
+use florn_control::message::Query;
+use florn_control::{Envelope, Message, Unit};
 use florn_host::Controller;
 use florn_platform::FixedPlatform;
 use florn_ui_model::ViewModel;
 use florn_ui_model::series::RING;
+use florn_ui_model::topology::Point;
+use florn_ui_scene::Item;
 
 mod market_kit;
 use market_kit::*;
@@ -109,34 +112,249 @@ fn a_span_before_the_oldest_bar_the_ring_holds_is_not_held_and_not_a_span_with_n
     );
 }
 
+/// The same, with each batch of the display read before the notices that came with it, as a
+/// browser's ring may be.
+fn pump_display_first(c: &mut C, vm: &mut ViewModel) {
+    for _ in 0..100_000 {
+        let out = vm.take_outbox();
+        if out.is_empty() {
+            return;
+        }
+        for m in out {
+            let replies = c.handle(Envelope::new(m));
+            let batch: Vec<Record> = c.take_display();
+            if !batch.is_empty() {
+                vm.display(&batch);
+            }
+            for reply in replies {
+                vm.apply(&reply);
+            }
+        }
+    }
+    panic!("the model's messages do not end");
+}
+
+/// The closed bars the chart holds, as the venue reports them: the span's start, open, high,
+/// low, close, volume and trades.
+fn closed_bars(vm: &ViewModel) -> Vec<[u64; 7]> {
+    vm.market()
+        .expect("a market")
+        .bars
+        .iter()
+        .filter(|b| !b.in_progress)
+        .map(|b| {
+            let price = |p: i64| u64::try_from(p).expect("a price");
+            [
+                b.start,
+                price(b.open),
+                price(b.high),
+                price(b.low),
+                price(b.close),
+                b.volume,
+                b.trades.expect("its trades"),
+            ]
+        })
+        .collect()
+}
+
+/// Whether the chart draws the wick of the span that starts at `start`.
+fn drawn(vm: &ViewModel, items: &[Item], start: u64) -> bool {
+    let vp = vm.plots.viewport;
+    let middle = (vp.x_of(start) + vp.x_of(start + SPAN)) / 2.0;
+    items.iter().any(|i| match i {
+        Item::Clip { items, .. } => drawn(vm, items, start),
+        Item::Lines { segments, .. } => segments
+            .iter()
+            .any(|s| s[0] == s[2] && (s[0] - middle).abs() < 0.5),
+        _ => false,
+    })
+}
+
 #[test]
-fn after_a_go_back_past_the_ring_the_series_are_rebuilt_by_the_replays_display() {
-    // The ring held only the last bars; the person goes back to bar 500, long before them. The
-    // Host replays to the instant and its display writes the samples again, so the chart holds
-    // the bars before the instant (RFC 009 rule 7; the model cuts the series at the instant and
-    // the replay fills them). This is not the scroll-back of RFC 014 rule 4, which is not built.
+fn after_a_go_back_past_the_ring_the_chart_holds_and_draws_the_trace_up_to_the_instant() {
+    // The ring held only the last bars; the person goes back, long before them or among them.
+    // The view model cuts the series at the instant and fills them again from the trace (RFC 017
+    // rule 3): the chart holds the newest bars before the instant, the ring's worth at the most,
+    // and draws them. This is not the scroll-back of RFC 014 rule 4, which is not built.
     let s = scenario();
+    let reported = bars(&host::run(&s));
+    assert!(reported.len() > RING + 500, "{}", reported.len());
+    for pump_back in [pump, pump_display_first] {
+        for target in [500 * SPAN, (RING as u64 + 500) * SPAN] {
+            let (mut c, mut vm) = started(&s);
+            vm.plots.viewport.size = Point {
+                x: 1_200.0,
+                y: 500.0,
+            };
+            run_to(&mut c, &mut vm, s.end);
+            assert!(vm.goto(target));
+            // The move answered, and the fill's window not yet: no span before the instant
+            // that traded is said to have had no trade.
+            for m in vm.take_outbox() {
+                let replies = c.handle(Envelope::new(m));
+                let batch: Vec<Record> = c.take_display();
+                if !batch.is_empty() {
+                    vm.display(&batch);
+                }
+                for reply in replies {
+                    vm.apply(&reply);
+                }
+            }
+            let m = vm.market().expect("a market");
+            assert_eq!(m.incomplete_from, None, "nothing was dropped");
+            for (tick, b) in reported.iter().filter(|(tick, _)| *tick < target) {
+                let r = m.reading(b[0]).expect("a reading");
+                assert!(
+                    r.bar.is_some() || r.not_held,
+                    "before the fill, the span reported at {tick}: {r:?}"
+                );
+            }
+            pump_back(&mut c, &mut vm);
+            pump_back(&mut c, &mut vm);
+            let before: Vec<[u64; 7]> = reported
+                .iter()
+                .filter(|(tick, _)| *tick < target)
+                .map(|(_, b)| *b)
+                .collect();
+            let want = &before[before.len().saturating_sub(RING)..];
+            assert_eq!(closed_bars(&vm), want, "at {target}");
+            assert_eq!(vm.incomplete_from(), None);
+            let m = vm.market().expect("a market");
+            let oldest = want[0][0];
+            assert_eq!(
+                m.held_from,
+                (before.len() >= RING).then(|| oldest + SPAN - 1),
+                "at {target}"
+            );
+            // The window follows: the latest bars up to the instant are on the canvas.
+            let scene = florn_ui_scene::candles::market(&vm);
+            let shown: Vec<&[u64; 7]> = want
+                .iter()
+                .filter(|b| b[0] >= vm.plots.viewport.from)
+                .collect();
+            assert!(shown.len() > 50, "at {target}: {}", shown.len());
+            for b in shown {
+                assert!(
+                    drawn(&vm, &scene.items, b[0]),
+                    "at {target}: the bar at {}",
+                    b[0]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_go_back_after_dropped_samples_is_filled_and_holds_what_a_run_without_them_would() {
+    // A drop told and not yet filled when the person goes back: the fill of the way back covers
+    // it, the drop stays said until it is read, and nothing is left "not held" after.
+    let s = scenario();
+    let reported = bars(&host::run(&s));
+    let target = (RING as u64 + 500) * SPAN;
     let (mut c, mut vm) = started(&s);
-    run_to(&mut c, &mut vm, s.end);
-    let target = 500 * SPAN;
+    for tick in [100 * SPAN, 200 * SPAN, s.end] {
+        run_to(&mut c, &mut vm, tick);
+    }
+    c.display_dropped(1, DisplayPath::Ring);
+    for n in c.drain() {
+        vm.apply(&n);
+    }
+    let from = vm.incomplete_from().expect("the drop is said");
+    assert!(from < target, "{from}: before the instant gone back to");
+    // The fill's first window is on its way when the person goes back.
     assert!(vm.goto(target));
     pump(&mut c, &mut vm);
     pump(&mut c, &mut vm);
-    let m = vm.market().expect("a market");
-    let closed = m.bars.iter().filter(|b| !b.in_progress).count();
-    assert!(
-        closed >= 499,
-        "the bars before the instant are there: {closed}"
-    );
-    let early = m.reading(10).expect("a reading");
-    assert!(early.bar.is_some(), "the first span is a bar: {early:?}");
-    // What the ring had let go is rewritten from the checkpoint the replay started at: nothing
-    // is missing when that is the start, and what lies before it is when it is not.
-    let from = vm
-        .checkpoints
+    assert_eq!(vm.incomplete_from(), None, "filled");
+    let before: Vec<[u64; 7]> = reported
         .iter()
-        .map(|c| c.instant.tick)
-        .filter(|t| *t <= target)
-        .max();
-    assert_eq!(m.held_from, from.and_then(|c| c.checked_sub(1)), "{from:?}");
+        .filter(|(tick, _)| *tick < target)
+        .map(|(_, b)| *b)
+        .collect();
+    let want = &before[before.len() - RING..];
+    assert_eq!(closed_bars(&vm), want);
+    assert_eq!(
+        vm.market().expect("a market").held_from,
+        Some(want[0][0] + SPAN - 1)
+    );
+}
+
+/// Each of `messages` through the Host, its replies and display to the model.
+fn deliver(c: &mut C, vm: &mut ViewModel, messages: Vec<Message>) {
+    for m in messages {
+        let replies = c.handle(Envelope::new(m));
+        let batch: Vec<Record> = c.take_display();
+        if !batch.is_empty() {
+            vm.display(&batch);
+        }
+        for reply in replies {
+            vm.apply(&reply);
+        }
+    }
+}
+
+#[test]
+fn a_go_back_while_the_timeline_is_still_reading_takes_no_window_of_its_own_for_the_fills() {
+    // The run has ended and the timeline reads its trace window by window. The person goes back
+    // meanwhile: the window the timeline asked for after that is answered from the run gone
+    // back, and is not the fill's.
+    let s = scenario();
+    let reported = bars(&host::run(&s));
+    let target = 500 * SPAN;
+    let (mut c, mut vm) = started(&s);
+    vm.step(Unit::ToTick(s.end));
+    let command = vm.take_outbox();
+    deliver(&mut c, &mut vm, command);
+    // Some windows are read and not all: what the timeline has read before the move, the fill
+    // has to read again, and what it has not, the timeline still has to.
+    let mut asked = vm.take_outbox();
+    for _ in 0..4 {
+        deliver(&mut c, &mut vm, asked);
+        asked = vm.take_outbox();
+    }
+    assert!(
+        asked
+            .iter()
+            .any(|m| matches!(m, Message::Query(Query::TraceWindow { from, .. }) if *from > 0)),
+        "a later window of the timeline: {asked:?}"
+    );
+    assert!(vm.goto(target));
+    let back = vm.take_outbox();
+    // What was asked before the move is answered first, and the timeline asks for its next
+    // window; the Host takes the move, and only then that question.
+    deliver(&mut c, &mut vm, asked);
+    let next = vm.take_outbox();
+    assert!(
+        next.iter()
+            .any(|m| matches!(m, Message::Query(Query::TraceWindow { .. }))),
+        "the timeline's next window: {next:?}"
+    );
+    deliver(&mut c, &mut vm, back);
+    deliver(&mut c, &mut vm, next);
+    pump(&mut c, &mut vm);
+    pump(&mut c, &mut vm);
+    let want: Vec<[u64; 7]> = reported
+        .iter()
+        .filter(|(tick, _)| *tick < target)
+        .map(|(_, b)| *b)
+        .collect();
+    assert_eq!(closed_bars(&vm), want);
+    // Nor is it the timeline's: its rows are those of a move made after the reading ended.
+    let (mut whole_c, mut whole) = started(&s);
+    run_to(&mut whole_c, &mut whole, s.end);
+    assert!(whole.goto(target));
+    pump(&mut whole_c, &mut whole);
+    pump(&mut whole_c, &mut whole);
+    let rows = |vm: &ViewModel| -> Vec<u64> {
+        vm.timeline
+            .entries
+            .iter()
+            .filter_map(|e| e.record)
+            .collect()
+    };
+    assert_eq!(rows(&vm).len(), rows(&whole).len());
+    assert!(
+        rows(&vm) == rows(&whole),
+        "the same records, in the same order"
+    );
 }

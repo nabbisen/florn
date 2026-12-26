@@ -14,6 +14,7 @@ pub mod bars;
 pub mod chart;
 pub mod decode;
 pub mod filter;
+pub mod follow;
 pub mod ladder;
 pub mod profit;
 pub mod text;

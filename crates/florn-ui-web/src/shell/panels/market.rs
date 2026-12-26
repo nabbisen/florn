@@ -183,9 +183,17 @@ pub(super) fn ChartTwin(shared: Shared) -> impl IntoView {
             .flatten()
         })
     };
+    let fit = move |_| {
+        sv.with_value(|s| s.update(|vm| vm.fit_whole()));
+    };
+    let follow = move |_| {
+        sv.with_value(|s| s.update(|vm| vm.follow_latest()));
+    };
     view! {
         <div class="market-tools" hidden=move || !present()>
             <button type="button" id="market-view" on:click=switch>{switch_label}</button>
+            <button type="button" id="market-fit" hidden=move || !on_chart() on:click=fit>{t!(i18n, plots.fit)}</button>
+            <button type="button" id="market-follow" hidden=move || !on_chart() on:click=follow>{t!(i18n, plots.follow)}</button>
             <p class="help" id="market-hint" hidden=move || !on_chart()>{move || head("market.twin.hint")}</p>
             <p id="market-incomplete" class="help" role="status" hidden=move || !on_chart() || incomplete().is_none()>{move || incomplete().unwrap_or_default()}</p>
             <p id="market-live" class="visually-hidden" role="status" aria-live="polite">{live}</p>

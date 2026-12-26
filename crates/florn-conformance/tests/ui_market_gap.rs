@@ -334,3 +334,50 @@ fn a_move_back_keeps_a_drop_before_it_to_be_filled() {
     assert!(vm.incomplete_from().is_none());
     assert_eq!(samples(&vm), samples(&whole));
 }
+
+#[test]
+fn a_run_that_goes_on_while_the_fill_is_on_its_way_is_read_to_its_end_and_the_note_goes() {
+    // The run stops and the fill asks for its window; before the answer arrives the run goes on
+    // and ends, so that the timeline cannot ask for its own window meanwhile.
+    let s = scenario("market-latency");
+    let (mut whole_c, mut whole) = started(&s, false);
+    run_to(&mut whole_c, &mut whole, s.end, false);
+    let (mut c, mut vm) = started(&s, true);
+    // The timeline has read all there is, so that the window asked for next is the fill's.
+    let lost = run_silently_lossy(&mut c, &mut vm, s.end / 2);
+    told(&mut vm, RunState::Running);
+    tell_drops(&mut c, &mut vm, lost);
+    let _ = vm.take_outbox();
+    let read = |vm: &ViewModel| {
+        vm.timeline
+            .entries
+            .iter()
+            .filter(|e| e.record.is_some())
+            .count()
+    };
+    let half = read(&vm);
+    told(&mut vm, RunState::Paused);
+    let asked = vm.take_outbox();
+    assert!(
+        matches!(
+            asked.as_slice(),
+            [Message::Query(Query::TraceWindow { from: 0, .. }), ..]
+        ),
+        "the fill's window, from a record the timeline has read: {asked:?}"
+    );
+    // Everything else is answered first, the run's state among it, so that nothing is left
+    // that would ask for the trace again.
+    vm.step(Unit::ToTick(s.end));
+    pump(&mut c, &mut vm, false);
+    assert_eq!(vm.run.state, RunState::Ended);
+    assert_eq!(read(&vm), half, "the timeline has not asked for more yet");
+    for m in asked {
+        for reply in c.handle(Envelope::new(m)) {
+            vm.apply(&reply);
+        }
+    }
+    pump(&mut c, &mut vm, false);
+    assert!(vm.incomplete_from().is_none(), "nothing is incomplete now");
+    assert_eq!(read(&vm), read(&whole), "the timeline holds the whole run");
+    assert_eq!(samples(&vm), samples(&whole));
+}

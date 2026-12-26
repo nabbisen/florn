@@ -436,6 +436,13 @@ pub struct ViewModel {
     /// A checkpoint file was given to the Host: the run it starts has its records from the
     /// checkpoint's count on, not from the first, until its state says how many that is.
     from_checkpoint: bool,
+    /// The first record of the trace the Host has: not 0 in a run from a checkpoint file.
+    trace_start: u64,
+    /// The series never had what lies before this instant: 0, but for a run from a checkpoint
+    /// file, where a span before it is one the chart does not hold.
+    unread_before: u64,
+    /// The series had let samples go when the run moved back: they are filled from the trace.
+    rewound_lost: bool,
     /// The instant a move backward reached, said by `run.rewound`, until the state follows.
     rewound_to: Option<u64>,
     /// What the views had from notifications when the run moved back, until the state follows.
@@ -1196,7 +1203,7 @@ impl ViewModel {
                 } => {
                     self.series.display(actor, index, value, tick);
                 }
-                Record::Instant { tick } => self.plots.viewport.follow_run(tick),
+                Record::Instant { tick } => self.follow_window(tick),
                 _ => {}
             }
         }
@@ -1234,7 +1241,10 @@ impl ViewModel {
                             self.opened_pace = Some(self.workspace.pace);
                         }
                         self.series = SeriesSet::of(s, &self.workspace.drawn);
+                        // The panel keeps its size; what it showed goes.
+                        let size = self.plots.viewport.size;
                         self.plots.reset(&s.tick);
+                        self.plots.viewport.size = size;
                         if !self.loading_draft {
                             self.draft = Draft::from_scenario(s);
                         }
@@ -1249,6 +1259,7 @@ impl ViewModel {
                 }
                 self.loading_draft = false;
                 self.forget_run();
+                self.refollow();
                 self.select(self.selection);
             }
             Answer::RunState(r) => self.run_state(r),
@@ -1270,6 +1281,10 @@ impl ViewModel {
             }
             Answer::TraceWindow(entries) => {
                 if self.fill_from_window(entries) {
+                    // The run may have gone on while the fill's window was on its way, when the
+                    // timeline could not ask for its own: it asks now, or nobody would, once
+                    // the run has stopped.
+                    self.fetch_trace();
                     return;
                 }
                 self.timeline.push_trace(self.trace_seen, entries);
@@ -1391,6 +1406,11 @@ impl ViewModel {
             // What went before a checkpoint is not the Host's to give.
             if std::mem::take(&mut self.from_checkpoint) {
                 self.trace_seen = r.records;
+                self.trace_start = r.records;
+                self.unread_before = r.now.map_or(0, |a| a.tick).saturating_add(1);
+                for s in self.series.list_mut() {
+                    s.unread_before(self.unread_before);
+                }
             }
         }
         let ends = r.state == RunState::Ended
@@ -1417,6 +1437,7 @@ impl ViewModel {
         if ends {
             self.fit_plots_at_end();
         }
+        self.refollow();
         self.fetch_trace();
         self.step_fill();
         self.refresh_inspections();
@@ -1475,8 +1496,8 @@ impl ViewModel {
             self.topology.faulted(a);
         }
         self.reports.clear();
-        self.trace_seen = records;
-        self.window_pending = false;
+        // What the timeline had not read yet of what stands, it still has to read.
+        self.trace_seen = self.trace_seen.min(records);
         self.records_available = records;
         self.reset_gap(Some(now.tick));
         self.refresh_selected();
@@ -1510,7 +1531,8 @@ impl ViewModel {
         self.events.clear();
         self.aside = None;
         self.trace_seen = 0;
-        self.window_pending = false;
+        self.trace_start = 0;
+        self.unread_before = 0;
         self.records_available = 0;
         self.reset_gap(None);
         self.status.dropped = 0;
@@ -1538,6 +1560,11 @@ impl ViewModel {
 
     /// "Fit": the plots' window is the whole of what the run has produced, following it again.
     pub fn fit_plots(&mut self) {
+        self.fit_to(self.run.now.map_or(0, |a| a.tick));
+    }
+
+    /// The window from the first thing the run produced to `last`.
+    pub(crate) fn fit_to(&mut self, last: u64) {
         let first = self
             .series
             .list()
@@ -1552,8 +1579,7 @@ impl ViewModel {
             .market()
             .and_then(|m| m.bars.first().map(|b| b.start))
             .map_or(first, |start| first.min(start));
-        let now = self.run.now.map_or(0, |a| a.tick);
-        self.plots.viewport.fit(first, now);
+        self.plots.viewport.fit(first, last);
     }
 
     /// A run that ends while the plots follow it shows the whole run, not the last window of it
@@ -1591,6 +1617,7 @@ impl ViewModel {
         if ends {
             self.fit_plots_at_end();
         }
+        self.refollow();
         self.fetch_trace();
         self.step_fill();
         self.refresh_inspections();
@@ -1715,7 +1742,7 @@ impl ViewModel {
                         .filter(|t| *t <= to)
                         .max()
                         .unwrap_or(to);
-                    self.series.truncate_from(to, replay_from);
+                    self.rewound_lost = self.series.truncate_from(to, replay_from);
                 }
             }
             "run.branched" => {

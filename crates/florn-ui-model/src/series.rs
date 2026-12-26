@@ -295,6 +295,23 @@ impl Series {
         added
     }
 
+    /// The series may lack any sample before `tick`: it is about to be read again from the
+    /// trace, or the run came from a checkpoint and never had it.
+    pub fn unread_before(&mut self, tick: u64) {
+        self.lost_to = self.lost_to.max(tick.checked_sub(1));
+    }
+
+    /// Every record the trace has, from the instant `tick` on, has been filled in: what the
+    /// series lacks now is what lies before `tick`, and what its ring cannot keep, everything
+    /// before the oldest sample of a full one.
+    pub fn refilled(&mut self, tick: u64) {
+        self.lost_to = if self.ring.len() < RING {
+            tick.checked_sub(1)
+        } else {
+            self.ring.front().and_then(|s| s.tick.checked_sub(1))
+        };
+    }
+
     /// Let go of what `backfill` loaded: the window is on the run again.
     pub fn forget_older(&mut self) {
         if !self.older.is_empty() {
@@ -516,11 +533,14 @@ impl SeriesSet {
     }
 
     /// A move backward: the samples from the instant it reached on go. The replay writes the
-    /// display again from the checkpoint at `replay_from`.
-    pub fn truncate_from(&mut self, tick: u64, replay_from: u64) {
+    /// display again from the checkpoint at `replay_from`. True when a series had let samples
+    /// go: the way back cannot be counted on to have them.
+    pub fn truncate_from(&mut self, tick: u64, replay_from: u64) -> bool {
+        let lost = self.series.iter().any(|s| s.lost_to().is_some());
         for s in &mut self.series {
             s.truncate_from(tick, replay_from);
         }
+        lost
     }
 
     /// A new run: the samples go, the series stay.

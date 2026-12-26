@@ -188,14 +188,7 @@ pub(super) fn Plots(shared: Shared) -> impl IntoView {
         sv.with_value(|s| s.update(|vm| vm.fit_plots()));
     };
     let follow = move |_| {
-        sv.with_value(|s| {
-            s.update(|vm| {
-                vm.plots.follow_instant();
-                vm.plots.viewport.follow = true;
-                let now = vm.run.now.map_or(0, |a| a.tick);
-                vm.plots.viewport.follow_run(now);
-            })
-        });
+        sv.with_value(|s| s.update(|vm| vm.follow_latest()));
     };
     // The keyboard: the cursor moves by sample along the focused series.
     let on_key = move |ev: web_sys::KeyboardEvent| {

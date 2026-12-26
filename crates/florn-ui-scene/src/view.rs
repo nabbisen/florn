@@ -36,8 +36,8 @@ impl View {
                 }
             }
             SceneKind::Topology => crate::fit_all(vm),
-            // The chart's window is the plots' (follow, zoom, fit are the waveforms' own).
-            SceneKind::Market => {}
+            // The chart's window is the plots': where it follows, it is set for the size it has.
+            SceneKind::Market => vm.refollow(),
         }
     }
 

@@ -7,7 +7,15 @@ All notable changes to florn are recorded here. The format follows [Keep a Chang
 ### Changed
 - **`florn run` without `--seed` runs at the scenario file's `[seed] root`** (RFC 004 section 3.3), as the application does; 0.5.0 drew a seed. `--seed` overrides it; `resume` and `replay` keep the checkpoint's or the record's. No digest changes; see the compatibility page.
 
+### Added
+- **"Fit" and "Follow the run" on the market's chart** (RFC 017 rule 1, amended): "Fit" (`F`) shows the whole run and keeps showing the whole of it as it goes on; "Follow the run" (`Escape`) returns to the latest bars.
+
 ### Fixed
+- **The chart follows the run**: while the run advances it holds its latest bars, as many as can be told apart at its width. 0.5.0 showed a window of 1,000,000 ticks until the run ended, which at a tick of 1ns is 1 ms.
+- **The chart is filled again after a move back** (rule 3, amended), from the run's record up to the instant reached. 0.5.0 could show no bar at all after going back in a run longer than the chart holds.
+- **The fill of dropped samples ends, and the timeline with it**: when the run went on while a window of the fill was on its way and then stopped, the application read no further, so that "incomplete" stayed and the timeline ended early.
+- **Going back while the timeline was still reading the trace no longer leaves a hole in it**: what it had not read was skipped.
+- **A span before the checkpoint a run was resumed from reads "older than the chart holds"**, not "no trade": the chart never had it.
 - **The price axis says amounts for any price step** (RFC 017 rules 1 and 3): each tick is its number of steps times the step, by integer arithmetic. With a step of 5CR, 0.05CR or 0.25CR, 0.5.0 wrote the number of steps divided by a power of ten.
 - **"No trade" is said only of a span that has ended** (rule 3, amended): the span holding the run's instant is "in progress", or "in progress, no trade yet", and nothing is said of a span before a run or after the instant. The chart writes "in progress" over that span.
 - **The chart's window includes its first bar**, and its description counts bars, not the columns they are drawn in.

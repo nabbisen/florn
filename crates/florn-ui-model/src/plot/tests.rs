@@ -6,6 +6,7 @@ fn viewport() -> PlotViewport {
         from: 0,
         span: 1_000,
         follow: true,
+        whole: false,
         size: Point { x: 664.0, y: 300.0 },
     }
 }

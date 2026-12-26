@@ -195,7 +195,7 @@ pub(super) fn Canvas(shared: Shared) -> impl IntoView {
             };
             // The price chart's keys (RFC 017 rule 7): the arrows move the cursor by one bar, Home
             // and End to the ends, the page keys by the window, plus and minus zoom, Escape
-            // follows the run and T shows the sessions.
+            // follows the run, F fits the whole run and T shows the sessions.
             if vm.workspace.scene() == SceneKind::Market {
                 let key = ev.key();
                 match key.as_str() {
@@ -205,10 +205,8 @@ pub(super) fn Canvas(shared: Shared) -> impl IntoView {
                     "End" => vm.bar_cursor_to_end(true),
                     "PageUp" => vm.page_bar_cursor(false),
                     "PageDown" => vm.page_bar_cursor(true),
-                    "Escape" => {
-                        vm.plots.follow_instant();
-                        vm.plots.viewport.follow = true;
-                    }
+                    "Escape" => vm.follow_latest(),
+                    "f" | "F" => vm.fit_whole(),
                     "+" | "=" | "-" => {
                         let [x, _, w, _] = vm.plots.viewport.area();
                         let factor = if key == "-" { 1.0 / 1.25 } else { 1.25 };

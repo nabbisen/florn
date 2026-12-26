@@ -1662,7 +1662,21 @@ for (const name of browsers) {
     check(before > 9800 && before < 10200 && s.market.last_price >= 11000 && s.market.last_price < 11200, `${name}: J8 the price forms near 100 CR and follows the shock at 60 s to about 110`, { before, after: s.market.last_price });
     check(s.market.bars >= 60 && s.market.sells > 0 && s.market.buys > 0 && s.market.agents === 3, `${name}: J8 the chart holds its bars, the ladder both sides, the profit table the three agents`, { bars: s.market.bars, sells: s.market.sells, buys: s.market.buys, agents: s.market.agents });
     // The run to its end, nothing done by hand: the recorded digest and the profit rows the story states.
+    // While it advances the chart holds its latest bars (RFC 017 rule 1): the bars drawn are read
+    // as it runs.
+    await page.evaluate(() => {
+      window.__bars = [];
+      window.__sampler = setInterval(() => {
+        const s = window.florn.state();
+        if (s.state === "running" && s.market) window.__bars.push(s.market.shown);
+      }, 20);
+    });
     await runToEnd(page);
+    const during = await page.evaluate(() => {
+      clearInterval(window.__sampler);
+      return window.__bars;
+    });
+    check(during.length > 0 && Math.min(...during) >= 30, `${name}: J8 while the run advances the chart draws its latest bars`, { samples: during.length, least: during.length ? Math.min(...during) : null });
     s = await settledState(page);
     const profitRows = async () => (await page.locator("#market-profit-table tr").allTextContents()).map((t) => t.replace(/\s+/g, " "));
     // The panels follow the model a moment after it is final (a frame of 250 ms).
@@ -1699,6 +1713,24 @@ for (const name of browsers) {
       return until(page, (x) => x.state === "paused" && x.now !== null && x.now <= tick, 60000, `back at ${text}`);
     };
     await goBack("140s", 140000000000);
+    // Back at 140 s the window holds the latest bars; F fits the whole run and Escape follows
+    // the run again, by the keys and by the two buttons. The panel's width may change by a few
+    // pixels as the page's lists do, and the window holds a bar more or less with it.
+    const windowNow = async () => {
+      const x = await state(page);
+      return { from: x.plots.from, follow: x.plots.follow, shown: x.market.shown };
+    };
+    const latest = await windowNow();
+    await page.focus("#topology");
+    await page.keyboard.press("f");
+    const fitted = await windowNow();
+    await page.keyboard.press("Escape");
+    const followed = await windowNow();
+    await page.click("#market-fit");
+    const byButton = await windowNow();
+    await page.click("#market-follow");
+    const back = await windowNow();
+    check(latest.follow && latest.from > 20e9 && latest.shown >= 30 && fitted.from < 2e9 && fitted.shown > latest.shown && Math.abs(followed.from - latest.from) <= 2e9 && byButton.from === fitted.from && back.from === followed.from, `${name}: J8 after the go-back the chart draws the latest bars; Fit (F) shows the whole run and Follow (Escape) returns`, { latest, fitted, followed, byButton, back });
     await goTo("151s", 151000000000);
     await page.click("#market-halt");
     await goTo("161s", 161000000000);

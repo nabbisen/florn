@@ -581,3 +581,173 @@ fn before_the_first_run_no_actor_is_said_to_have_faulted() {
         }
     }
 }
+
+/// A second in the ticks of a market whose tick is 1 ns.
+const SEC: u64 = 1_000_000_000;
+
+/// A market of one flow with bars of one second, for 400 s: a run that is long against the
+/// window the plots start with.
+fn seconds() -> Scenario {
+    let mut m = market(Vec::new());
+    m.flow = true;
+    m.flow_config = "mean-gap = \"200000000ns\"\nmarket-orders-per-thousand = 300\n".to_string();
+    m.bar_span = SEC;
+    m.end = 400 * SEC;
+    m.scenario()
+}
+
+/// Whether the chart draws the wick of the bar of one second that starts at `start`.
+fn second_drawn(scene: &Scene, vm: &ViewModel, start: u64) -> bool {
+    let vp = vm.plots.viewport;
+    let middle = (vp.x_of(start) + vp.x_of(start + SEC)) / 2.0;
+    flat(&scene.items).into_iter().any(|i| match i {
+        Item::Lines { segments, stroke } if !stroke.dashed => segments
+            .iter()
+            .any(|s| s[0] == s[2] && (s[0] - middle).abs() < 0.5),
+        _ => false,
+    })
+}
+
+/// The starts of the bars reported by the instant `at` that begin in the window, and whether
+/// the chart draws each.
+fn drawn_in_window(vm: &ViewModel, reported: &[(u64, [u64; 7])], at: u64) -> Vec<u64> {
+    let scene = florn_ui_scene::candles::market(vm);
+    let from = vm.plots.viewport.from;
+    let held: Vec<u64> = reported
+        .iter()
+        .filter(|(tick, b)| *tick < at && b[0] >= from)
+        .map(|(_, b)| b[0])
+        .collect();
+    for start in &held {
+        assert!(
+            second_drawn(&scene, vm, *start),
+            "at {at}: the bar at {start} is not drawn"
+        );
+    }
+    held
+}
+
+#[test]
+fn while_the_run_advances_the_chart_holds_its_latest_bars_and_fit_shows_the_whole_run() {
+    let s = seconds();
+    let reported = bars(&host::run(&s));
+    assert!(reported.len() > 300, "{}", reported.len());
+    let first = reported[0].1[0];
+    let by = |at: u64| reported.iter().filter(|(tick, _)| *tick < at).count();
+    let (mut c, mut vm) = opened_market(&s);
+    // The size the shell gives the canvas, before any run: the axis is in bars already.
+    vm.plots.viewport.size = Point {
+        x: 1_200.0,
+        y: 500.0,
+    };
+    vm.refollow();
+    assert!(
+        vm.plots.viewport.span >= 100 * SEC,
+        "{:?}",
+        vm.plots.viewport
+    );
+    vm.new_run(Some(s.seed));
+    pump(&mut c, &mut vm);
+
+    // Nothing is asked for: the window follows. It ends with the span in progress, once the run
+    // is long enough to fill it.
+    for at in [3 * SEC + SEC / 2, 151 * SEC + SEC / 3, 300 * SEC + SEC / 5] {
+        run_to(&mut c, &mut vm, at);
+        let end = ((at / SEC + 1) * SEC).max(vm.plots.viewport.span);
+        assert_eq!(vm.plots.viewport.to(), end - 1, "at {at}");
+        let held = drawn_in_window(&vm, &reported, at);
+        assert!(held.len() >= by(at).min(100), "at {at}: {}", held.len());
+        assert_eq!(held.last(), reported[..by(at)].last().map(|(_, b)| &b[0]));
+    }
+    assert!(vm.plots.viewport.from > 100 * SEC, "not the whole run");
+
+    // Fit: the whole run, and the whole of it as it goes on.
+    vm.fit_whole();
+    assert_eq!(
+        drawn_in_window(&vm, &reported, 300 * SEC + SEC / 5).first(),
+        Some(&first)
+    );
+    run_to(&mut c, &mut vm, 350 * SEC);
+    let held = drawn_in_window(&vm, &reported, 350 * SEC);
+    assert_eq!(held.len(), by(350 * SEC), "every bar so far");
+
+    // "Follow the run": the latest again.
+    vm.follow_latest();
+    assert!(vm.plots.viewport.from > 100 * SEC);
+    drawn_in_window(&vm, &reported, 350 * SEC);
+
+    // A zoom releases the window, which then stays as the run goes on.
+    let [x, _, w, _] = vm.plots.viewport.area();
+    vm.plots.viewport.zoom_at(x + w / 2.0, 2.0);
+    let kept = (vm.plots.viewport.from, vm.plots.viewport.span);
+    run_to(&mut c, &mut vm, 370 * SEC);
+    assert_eq!((vm.plots.viewport.from, vm.plots.viewport.span), kept);
+
+    // Followed again, a run that ends is shown whole.
+    vm.follow_latest();
+    run_to(&mut c, &mut vm, s.end);
+    let held = drawn_in_window(&vm, &reported, s.end + 1);
+    assert_eq!(held.len(), reported.len(), "the whole run");
+    // A display batch of an earlier instant read late does not move the window back.
+    vm.follow_latest();
+    let whole = (vm.plots.viewport.from, vm.plots.viewport.span);
+    vm.display(&[Record::Instant { tick: s.end / 2 }]);
+    assert_eq!((vm.plots.viewport.from, vm.plots.viewport.span), whole);
+}
+
+#[test]
+fn a_span_before_the_checkpoint_a_run_came_from_is_not_held_and_not_a_span_with_no_trade() {
+    let s = seconds();
+    let reported = bars(&host::run(&s));
+    let (mut c, mut vm) = opened_market(&s);
+    vm.new_run(Some(s.seed));
+    pump(&mut c, &mut vm);
+    let taken = 100 * SEC + SEC / 2;
+    run_to(&mut c, &mut vm, taken);
+    vm.take_checkpoint();
+    pump(&mut c, &mut vm);
+    vm.preview_export(ExportKind::Checkpoint {
+        index: vm.checkpoints.len() as u32 - 1,
+    });
+    pump(&mut c, &mut vm);
+    vm.confirm_pending_export();
+    pump(&mut c, &mut vm);
+    let file = vm.take_exported().expect("the checkpoint file");
+    let (mut c, mut vm) = opened_market(&s);
+    vm.plots.viewport.size = Point {
+        x: 1_200.0,
+        y: 500.0,
+    };
+    vm.load_checkpoint(file.bytes);
+    pump(&mut c, &mut vm);
+    run_to(&mut c, &mut vm, 150 * SEC);
+    let m = vm.market().expect("a market");
+    for k in 0..100 {
+        let r = m.reading(k * SEC).expect("a reading");
+        assert!(r.bar.is_none() && r.not_held, "the span at {k} s: {r:?}");
+    }
+    // From there on the chart holds the run: its bars are drawn, and a span without one had
+    // no trade.
+    for k in 101..149 {
+        let r = m.reading(k * SEC).expect("a reading");
+        let traded = reported.iter().any(|(_, b)| b[0] == k * SEC);
+        assert_eq!(
+            (r.bar.is_some(), r.not_held),
+            (traded, false),
+            "{k} s: {r:?}"
+        );
+    }
+    assert!(
+        drawn_in_window(
+            &vm,
+            &reported
+                .iter()
+                .filter(|(t, _)| *t > taken)
+                .cloned()
+                .collect::<Vec<_>>(),
+            150 * SEC
+        )
+        .len()
+            > 20
+    );
+}

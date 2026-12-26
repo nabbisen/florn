@@ -88,6 +88,7 @@ fn model() -> ViewModel {
         from: 0,
         span: 1_000,
         follow: false,
+        whole: false,
         size: Point { x: 664.0, y: 300.0 },
     };
     vm
