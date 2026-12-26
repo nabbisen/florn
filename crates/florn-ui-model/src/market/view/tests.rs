@@ -167,7 +167,17 @@ fn run_of(n: u64) -> ViewModel {
     }
     records.push(Record::Instant { tick: n * 10 });
     vm.display(&records);
+    ran_to(&mut vm, 2_000_000);
     vm
+}
+
+/// The run stands at `tick`, far from the scenario's end.
+fn ran_to(vm: &mut ViewModel, tick: u64) {
+    if let Some(s) = &mut vm.scenario {
+        s.end = u64::MAX;
+    }
+    vm.run.state = florn_control::message::RunState::Paused;
+    vm.run.now = Some(florn_control::At { tick, microstep: 0 });
 }
 
 #[test]
@@ -184,12 +194,12 @@ fn a_span_older_than_the_ring_is_not_a_span_with_no_trade() {
     let oldest = m.bars[0].end;
     // The bars were reported at 10, 20, ...: the ring let go the first 50, the newest at 500.
     assert_eq!(m.held_from, Some(oldest - 10));
-    let gone = m.reading(5);
+    let gone = m.reading(5).expect("a reading");
     assert!(
         gone.bar.is_none() && gone.not_held,
         "before what is held: {gone:?}"
     );
-    let held = m.reading(oldest - 5);
+    let held = m.reading(oldest - 5).expect("a reading");
     assert!(
         held.bar.is_some() && !held.not_held,
         "the oldest held is a bar"
@@ -198,7 +208,7 @@ fn a_span_older_than_the_ring_is_not_a_span_with_no_trade() {
     // run whose bars all fit the ring never says it does not hold one.
     let small = run_of(20).market().unwrap();
     assert_eq!(small.held_from, None);
-    let early = small.reading(1_000_000);
+    let early = small.reading(1_000_000).expect("a reading");
     assert!(early.bar.is_none() && !early.not_held);
 }
 
@@ -207,7 +217,7 @@ fn not_held_comes_before_incomplete() {
     let vm = run_of(crate::series::RING as u64 + 10);
     let mut m = vm.market().unwrap();
     m.incomplete_from = Some(0);
-    let r = m.reading(5);
+    let r = m.reading(5).expect("a reading");
     assert!(r.not_held && !r.incomplete);
 }
 
@@ -270,14 +280,15 @@ fn a_go_back_replayed_from_the_start_leaves_the_empty_first_spans_as_no_trade() 
     went_back(&mut vm, &[0, 40_000], 1_200);
     // The display after the move is the replay from the start to the instant.
     vm.display(&bars_between(100, 119));
+    ran_to(&mut vm, 1_200);
     let m = vm.market().unwrap();
     assert_eq!(m.held_from, None, "everything the ring let go is rewritten");
-    let early = m.reading(5);
+    let early = m.reading(5).expect("a reading");
     assert!(
         early.bar.is_none() && !early.not_held,
         "no trade: {early:?}"
     );
-    assert!(m.reading(1_000).bar.is_some());
+    assert!(m.reading(1_000).expect("a reading").bar.is_some());
 }
 
 #[test]
@@ -289,11 +300,12 @@ fn a_go_back_replayed_from_a_later_checkpoint_does_not_claim_what_it_did_not_wri
     vm.display(&bars_between(100, n));
     went_back(&mut vm, &[0, 1_100, 40_000], 1_200);
     vm.display(&bars_between(110, 119));
+    ran_to(&mut vm, 1_200);
     let m = vm.market().unwrap();
     assert_eq!(m.held_from, Some(1_099));
-    let before = m.reading(500);
+    let before = m.reading(500).expect("a reading");
     assert!(before.bar.is_none() && before.not_held, "{before:?}");
-    assert!(m.reading(1_105).bar.is_some());
+    assert!(m.reading(1_105).expect("a reading").bar.is_some());
 }
 
 #[test]
@@ -319,9 +331,10 @@ fn a_go_back_with_no_checkpoint_listed_claims_nothing_before_the_instant() {
     vm.display(&bars_between(100, n));
     went_back(&mut vm, &[], 1_200);
     vm.display(&bars_between(100, 119));
+    ran_to(&mut vm, 1_200);
     let m = vm.market().unwrap();
     assert_eq!(m.held_from, Some(1_199));
-    assert!(m.reading(5).not_held);
+    assert!(m.reading(5).expect("a reading").not_held);
 }
 
 #[test]
@@ -342,4 +355,20 @@ fn held_from_is_the_newest_tick_any_bar_series_let_go() {
     let m = vm.market().unwrap();
     // The others let go 100 bars (the newest at 1,000); the high series 2,148 (at 21,480).
     assert_eq!(m.held_from, Some(21_480));
+}
+
+#[test]
+fn an_inspection_that_lags_the_instant_does_not_name_the_current_span() {
+    // The venue's answer gave the span 40 to 50 in progress; the run has since passed it.
+    let mut m = run_of(4).market().unwrap();
+    m.bars.push(crate::market::bars::Bar {
+        start: 40,
+        end: 50,
+        in_progress: true,
+        ..m.bars[0]
+    });
+    m.clock.instant = Some(73);
+    assert_eq!(m.current_span(), Some((70, 80)));
+    m.clock.instant = Some(45);
+    assert_eq!(m.current_span(), Some((40, 50)));
 }

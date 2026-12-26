@@ -978,6 +978,35 @@ impl ViewModel {
         })
     }
 
+    /// Whether "take down" and "bring up" mean anything for the element: they are the network's
+    /// (`node` and `link`), so never for a built-in of the market, a session, or a part of a
+    /// circuit, where the Host refuses them.
+    pub fn offers_down(&self, selection: Selection) -> bool {
+        let Some(s) = &self.scenario else {
+            return false;
+        };
+        if !s.domains.iter().any(|d| d == "network") {
+            return false;
+        }
+        match selection {
+            Selection::Actor(id) => s.actors.iter().any(|a| {
+                a.id == id
+                    && !a
+                        .builtin
+                        .as_deref()
+                        .is_some_and(|b| b.starts_with("market/") || b.starts_with("circuit/"))
+            }),
+            Selection::Connection(id) => s.connections.iter().any(|c| {
+                c.id == id
+                    && !c
+                        .ty
+                        .as_deref()
+                        .is_some_and(|t| t.starts_with("market/") || t.starts_with("circuit/"))
+            }),
+            _ => false,
+        }
+    }
+
     /// Keyboard: the next or previous actor in list order (the list is one Tab stop).
     pub fn select_step(&mut self, step: i32) {
         let n = self.topology.nodes.len() as i32;
@@ -1060,11 +1089,17 @@ impl ViewModel {
         let Some(e) = self.timeline.entries.get(entry) else {
             return Inspector::None;
         };
-        let Some(s) = e.sends.get(send) else {
+        // A message's row is its arrival: the message is the one it delivered, from the
+        // sender's activation, not one this activation sent. A row that is not an arrival says
+        // what it sent.
+        let arrival = e.delivered.is_some();
+        let s = e.delivered.as_ref().or_else(|| e.sends.get(send));
+        let Some(s) = s else {
             return Inspector::None;
         };
+        let origin = if arrival { e.origin } else { e.target };
         let protocol = self
-            .module_of(e.target)
+            .module_of(origin)
             .and_then(|m| {
                 m.tables.iter().find_map(|(_, fields)| {
                     fields
@@ -1082,7 +1117,7 @@ impl ViewModel {
         let m = inspector::MessageInspector {
             entry,
             send: s.clone(),
-            origin: e.target,
+            origin,
             at: e.at,
             protocol,
             payload: None,
@@ -1392,9 +1427,7 @@ impl ViewModel {
     fn rewind(&mut self, records: u64, now: At) {
         self.rewound_to = None;
         let reached = |at: At| (at.tick, at.microstep) <= (now.tick, now.microstep);
-        self.timeline
-            .entries
-            .retain(|e| e.record.is_none_or(|r| r < records));
+        self.timeline.retain_records(records);
         if let Some(aside) = self.aside.take() {
             self.events = merged(aside.events, std::mem::take(&mut self.events), |e| {
                 reached(e.0)
@@ -1500,6 +1533,12 @@ impl ViewModel {
             .filter_map(|x| x.oldest())
             .min()
             .unwrap_or(0);
+        // A bar is reported at its end: the whole of the first bar is from its start (RFC 017
+        // rule 1).
+        let first = self
+            .market()
+            .and_then(|m| m.bars.first().map(|b| b.start))
+            .map_or(first, |start| first.min(start));
         let now = self.run.now.map_or(0, |a| a.tick);
         self.plots.viewport.fit(first, now);
     }

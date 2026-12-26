@@ -30,7 +30,7 @@ florn help
 
 | Command | What it does | Prints |
 |---|---|---|
-| `run` | Admits the modules, starts a run with the seed given (or one the machine chooses, which is then printed), runs to the scenario's end, writes the run record | `state`, `seed`, `handled`, `records`, `chain`, `ended`, `run-record` |
+| `run` | Admits the modules, starts a run with the seed given with `--seed`, else the scenario file's `[seed] root` (it is printed), runs to the scenario's end, writes the run record | `state`, `seed`, `handled`, `records`, `chain`, `ended`, `run-record` |
 | `resume` | Starts a run from a checkpoint file (RFC 009 rule 6) with the scenario and its modules, to the scenario's end or to `--to`, and writes the run record; `--residency swap` as for `run` | the same as `run`, with `handled` and `records` counted from the start of the run the checkpoint came from |
 | `replay` | Starts a run from the record's inputs, applies the recorded interventions, compares the chain at every stored point | the same, plus `replay = matched`, `within-tolerance`, `needs-payloads` or `diverged` |
 | `admit` | The admission step alone | `module`, `source`, `admitted`, `contract`, `kind`, `description`, `port-kind`, `param`, `channel`, `needs` lines |

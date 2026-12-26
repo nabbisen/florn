@@ -471,6 +471,12 @@ fn draw_now(s: &Shared) {
             dpr,
             f64::from(vm.topology.viewport.size.x),
             f64::from(vm.topology.viewport.size.y),
+            // The canvas holds the catalogue's words in the language shown (canvas.rs).
+            &|key| {
+                canvas
+                    .get_attribute(&format!("data-word-{}", key.replace('.', "-")))
+                    .unwrap_or_default()
+            },
         );
     }
     s.draws
@@ -517,7 +523,7 @@ fn draw_plots(s: &Shared) {
         .flatten()
         .and_then(|c| c.dyn_into().ok());
     if let Some(ctx) = ctx {
-        draw::draw(&ctx, &scene, dpr, w, h);
+        draw::draw(&ctx, &scene, dpr, w, h, &|_| String::new());
     }
     s.draws
         .borrow_mut()

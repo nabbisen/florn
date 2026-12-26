@@ -99,6 +99,8 @@ pub struct Market {
     /// The venue's identity, and the first agent's (the next ones follow, then the flow).
     pub venue: u32,
     pub first: u32,
+    /// The instrument's price step, which is also its lowest price.
+    pub step: &'static str,
 }
 
 pub fn market(agents: Vec<Agent>) -> Market {
@@ -117,6 +119,7 @@ pub fn market(agents: Vec<Agent>) -> Market {
         more_flows: Vec::new(),
         venue: VENUE,
         first: 2,
+        step: "0.01CR",
     }
 }
 
@@ -191,7 +194,7 @@ impl Market {
              [seed]\nroot = {}\n\n[limits.default]\nmemory = \"2MiB\"\n\n\
              [market]\nbar-span = \"{}ns\"\n{}\n\
              [[market.instruments]]\nid = {INSTRUMENT}\nname = \"ACME\"\ncurrency = \"CR\"\n\
-             price-step = \"0.01CR\"\nmin-price = \"0.01CR\"\nmax-price = \"1000.00CR\"\n{flow_price}\n\
+             price-step = \"{step}\"\nmin-price = \"{step}\"\nmax-price = \"1000.00CR\"\n{flow_price}\n\
              {script_module}[[actors]]\nid = {}\nname = \"venue\"\nkind = \"builtin\"\n\
              builtin = \"market/venue\"\nports = [{}]\n",
             self.end,
@@ -205,6 +208,7 @@ impl Market {
             self.table,
             self.venue,
             ports.join(", "),
+            step = self.step,
         );
         for (i, a) in self.agents.iter().enumerate() {
             let config = if a.module == "script" {

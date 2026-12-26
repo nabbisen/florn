@@ -28,3 +28,14 @@ fn a_duration_a_scenario_writes_is_said_in_the_unit_its_size_calls_for() {
     assert_eq!(duration_text("12"), None);
     assert_eq!(duration_text("12 lightyears"), None);
 }
+
+#[test]
+fn a_time_just_under_the_next_unit_is_not_rounded_up_into_it() {
+    assert_eq!(time_text(999_999_999, 1e-9), "999.999999 ms");
+    assert_eq!(
+        duration_text("999999999ns").as_deref(),
+        Some("999.999999 ms")
+    );
+    assert_eq!(time_text(999_999, 1e-9), "999.999 µs");
+    assert_eq!(time_text(1_000_000_000, 1e-9), "1 s");
+}

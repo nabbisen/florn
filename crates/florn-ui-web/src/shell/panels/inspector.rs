@@ -4,6 +4,7 @@ use crate::shell::i18n_gen::i18n::*;
 use crate::shell::{Shared, catalogue, lang_of};
 use florn_ui_model::amount::amount_in_run;
 use florn_ui_model::fields::{Field, Problem};
+use florn_ui_model::florn_control::message::RunState;
 use florn_ui_model::florn_control::message::{InspectCell, InspectValue};
 use florn_ui_model::florn_control::{ExportKind, Value};
 use florn_ui_model::time::{number, seconds_text};
@@ -165,7 +166,10 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
                         .as_ref()
                         .map(|m| m.source_sha256.clone())
                         .unwrap_or_default();
-                    let status = if !a.alive {
+                    // Before a run nothing runs: the status says so.
+                    let status = if vm.run.state == RunState::Ready {
+                        t_string!(i18n, inspector.not_started).to_string()
+                    } else if !a.alive {
                         t_string!(i18n, actors.faulted).to_string()
                     } else if a.down {
                         t_string!(i18n, actors.down).to_string()
@@ -564,7 +568,9 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
     let actions = move || {
         let sel = selection.get();
         match sel {
-            Selection::Actor(id) => view! {
+            Selection::Actor(id) => {
+                let down = sv.with_value(|s| s.read(|vm| vm.offers_down(sel)).unwrap_or(false));
+                view! {
                 {move || settable(id).map(|field| view! {
                     <form class="source" id="source-form" on:submit=|ev| ev.prevent_default()>
                         <label>{catalogue::label(lang(), "inspector.source", &[("field", field.to_string())])}
@@ -580,16 +586,24 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
                 })}
                 <div class="buttons">
                     <button type="button" id="open-in-timeline" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.timeline.filter.actor = Some(id)))>{t!(i18n, inspector.open_in_timeline)}</button>
-                    <button type="button" id="node-down" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.set_node(id, false)))>{t!(i18n, inspector.take_node_down)}</button>
-                    <button type="button" id="node-up" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.set_node(id, true)))>{t!(i18n, inspector.bring_node_up)}</button>
+                    {down.then(|| view! {
+                        <button type="button" id="node-down" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.set_node(id, false)))>{t!(i18n, inspector.take_node_down)}</button>
+                        <button type="button" id="node-up" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.set_node(id, true)))>{t!(i18n, inspector.bring_node_up)}</button>
+                    })}
                 </div>
-            }.into_any(),
-            Selection::Connection(id) => view! {
+            }.into_any()
+            },
+            Selection::Connection(id) => {
+                let down = sv.with_value(|s| s.read(|vm| vm.offers_down(sel)).unwrap_or(false));
+                view! {
                 <div class="buttons">
-                    <button type="button" id="link-down" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.set_link(id, false)))>{t!(i18n, inspector.take_link_down)}</button>
-                    <button type="button" id="link-up" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.set_link(id, true)))>{t!(i18n, inspector.bring_link_up)}</button>
+                    {down.then(|| view! {
+                        <button type="button" id="link-down" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.set_link(id, false)))>{t!(i18n, inspector.take_link_down)}</button>
+                        <button type="button" id="link-up" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.set_link(id, true)))>{t!(i18n, inspector.bring_link_up)}</button>
+                    })}
                 </div>
-            }.into_any(),
+            }.into_any()
+            },
             // The run's checkpoints and the controls of RFC 009 rule 19.
             Selection::World => view! {
                 <div class="buttons">

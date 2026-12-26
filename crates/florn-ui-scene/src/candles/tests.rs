@@ -329,3 +329,142 @@ fn the_bar_in_progress_is_dashed_besides_its_shape() {
         .any(|(_, _, s)| s.is_some_and(|s| s.color == INK && s.dashed));
     assert!(dashed_body);
 }
+
+fn priced(digits: u64, places: u8) -> Scale {
+    Scale { digits, places }
+}
+
+/// The venue's last price at `steps`, in an instrument of the scale given.
+fn with_instrument(vm: &mut ViewModel, steps: i64, scale: Scale) {
+    vm.apply(&Message::Answer(Answer::Inspection(Some(Inspection {
+        id: 4,
+        kind: "builtin".into(),
+        fields: vec![InspectField {
+            name: "last-price".into(),
+            value: InspectValue::Amount(Amount {
+                value: steps,
+                scale,
+                unit: "CR".into(),
+            }),
+        }],
+    }))));
+}
+
+#[test]
+fn the_price_axis_writes_the_amounts_at_their_height_for_any_price_step() {
+    // 5 CR, 0.05 CR and 0.25 CR a step: the axis read off the drawn candle must say the amount
+    // the table says at that height, steps times the step.
+    let (low, high) = (52i64, 62i64);
+    for scale in [priced(5, 0), priced(5, 2), priced(25, 2)] {
+        let mut vm = model(&[(20, [56, high, low, 59], 1)]);
+        with_instrument(&mut vm, 59, scale);
+        let scene = market(&vm);
+        let wick = flat(&scene.items)
+            .into_iter()
+            .find_map(|i| match i {
+                Item::Lines { segments, stroke } if stroke.color == INK && !stroke.dashed => {
+                    segments.iter().find(|s| s[0] == s[2]).copied()
+                }
+                _ => None,
+            })
+            .expect("the wick");
+        let (y_high, y_low) = (wick[1].min(wick[3]), wick[1].max(wick[3]));
+        let axis = flat(&scene.items)
+            .into_iter()
+            .find_map(|i| match i {
+                Item::Axis(a) if !a.horizontal && a.unit == "CR" => Some(a),
+                _ => None,
+            })
+            .expect("the price axis");
+        assert!(axis.ticks.len() >= 2, "{axis:?}");
+        assert_eq!(axis.texts.len(), axis.ticks.len(), "a text for each tick");
+        for ((offset, _), text) in axis.ticks.iter().zip(&axis.texts) {
+            let y = axis.origin.y - offset;
+            let steps = low as f32 + (y_low - y) / (y_low - y_high) * (high - low) as f32;
+            assert!(
+                (steps - steps.round()).abs() < 0.05,
+                "a whole step: {steps}"
+            );
+            assert_eq!(
+                text,
+                &scale.number(steps.round() as i64),
+                "at {steps} steps"
+            );
+        }
+    }
+}
+
+/// The run stands at `tick`, paused.
+fn ran_to(vm: &mut ViewModel, tick: u64) {
+    use florn_ui_model::florn_control::message::RunState;
+    vm.run.state = RunState::Paused;
+    vm.run.now = Some(florn_ui_model::florn_control::At { tick, microstep: 0 });
+}
+
+fn words(scene: &Scene) -> Vec<(Point, &'static str)> {
+    flat(&scene.items)
+        .into_iter()
+        .filter_map(|i| match i {
+            Item::Words { words, .. } => Some(words.clone()),
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
+
+#[test]
+fn the_span_in_progress_says_so_at_its_place_and_not_before_a_run() {
+    let bars = [(10, [100, 110, 90, 105], 1), (40, [105, 110, 90, 95], 1)];
+    assert!(words(&market(&model(&bars))).is_empty(), "before a run");
+    // At 65 the span 60 to 70 is in progress, with no bar in it.
+    let mut vm = model(&bars);
+    ran_to(&mut vm, 65);
+    let said = words(&market(&vm));
+    let vp = vm.plots.viewport;
+    let [(at, key)] = said[..] else {
+        panic!("one label: {said:?}")
+    };
+    assert_eq!(key, IN_PROGRESS);
+    assert!(at.x >= vp.x_of(60) && at.x <= vp.x_of(70), "{}", at.x);
+    // No price reaches the words, on a low panel too: a body under them would hide them. The
+    // second bar's body runs up to the highest price of the window.
+    let mut low = model(&[(10, [100, 110, 90, 105], 1), (40, [90, 140, 90, 140], 1)]);
+    ran_to(&mut low, 65);
+    low.plots.viewport.size = Point { x: 400.0, y: 130.0 };
+    let scene = market(&low);
+    let at = words(&scene)[0].0;
+    let top = bodies(&scene)
+        .into_iter()
+        .map(|(r, _)| r[1])
+        .fold(f32::INFINITY, f32::min);
+    assert!(
+        top > at.y + 2.0,
+        "a body at {top} under the words at {}",
+        at.y
+    );
+}
+
+#[test]
+fn the_fit_holds_the_whole_first_bar_and_the_description_counts_bars_not_columns() {
+    // 2,000 bars of 10 ticks in a panel far narrower than that: the chart merges them into
+    // columns, the description still counts the bars.
+    let bars: Vec<_> = (1..=2_000)
+        .map(|k| (k * 10, [100, 110, 90, 105], 1))
+        .collect();
+    let mut vm = model(&bars);
+    ran_to(&mut vm, 20_000);
+    vm.scenario.as_mut().expect("a scenario").end = 30_000;
+    vm.plots.viewport.follow = true;
+    vm.fit_plots();
+    assert_eq!(vm.plots.viewport.from, 0, "from the first bar's start");
+    assert_eq!(market(&vm).description.series, 2_000);
+
+    let few = [(10, [100, 110, 90, 105], 1), (20, [105, 110, 90, 95], 1)];
+    let mut vm = model(&few);
+    ran_to(&mut vm, 25);
+    vm.plots.viewport.follow = true;
+    vm.fit_plots();
+    let scene = market(&vm);
+    assert_eq!(scene.description.series, 2, "the first bar is drawn");
+    assert_eq!(bodies(&scene).len(), 2);
+}

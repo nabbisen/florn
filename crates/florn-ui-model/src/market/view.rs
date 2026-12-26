@@ -5,9 +5,11 @@
 //! moves in time; an inspection changes nothing (RFC 001 rule 39).
 use crate::ViewModel;
 use crate::market::bars::{self, Bar};
+use crate::market::chart::Clock;
 use crate::market::ladder::Ladder;
 use crate::market::profit::Table;
 use crate::market::{Instrument, VENUE, instrument};
+use florn_control::message::RunState;
 
 /// The span of a bar when the scenario's `[market]` table does not write one (RFC 016 rule 12).
 const DEFAULT_SPAN: &str = "1s";
@@ -36,6 +38,8 @@ pub struct MarketView {
     /// (RFC 017 rule 3). `None` when the series hold every sample the run produced since its
     /// start, or since the checkpoint a move back was replayed from rewrote what they had let go.
     pub held_from: Option<u64>,
+    /// The run's instant, none before a run, and the scenario's end: what the span rules need.
+    pub clock: Clock,
 }
 
 /// The bar span the `[market]` table writes (`bar-span = "1000000000ns"`), in ticks.
@@ -94,6 +98,15 @@ impl ViewModel {
                 .iter()
                 .filter_map(|i| self.series.get(venue, *i).and_then(|s| s.lost_to()))
                 .max(),
+            clock: Clock {
+                instant: match self.run.state {
+                    RunState::NoScenario | RunState::Invalid | RunState::Ready => None,
+                    RunState::Running | RunState::Paused | RunState::Ended => {
+                        self.run.now.map(|a| a.tick)
+                    }
+                },
+                end: scenario.end,
+            },
         })
     }
 }

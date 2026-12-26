@@ -95,6 +95,7 @@
   "class": "Class",
   "status": "Status",
   "running": "running",
+  "not_started": "not started",
   "ports": "Ports",
   "faults": "Faults of this run",
   "reports": "Latest telemetry",

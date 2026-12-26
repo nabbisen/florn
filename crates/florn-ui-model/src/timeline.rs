@@ -41,6 +41,10 @@ pub struct Entry {
     pub sends: Vec<SendSummary>,
     /// The trace record's index, for entries of the trace.
     pub record: Option<u64>,
+    /// The message this activation was the arrival of, for one that a message caused: the send
+    /// its sender made under the sequence number the event carries (RFC 001 rule 17: every
+    /// effect of an actor takes a number of its own, so no timer's is a send's).
+    pub delivered: Option<SendSummary>,
 }
 
 /// What a filter leaves out by code: the entries of one code whose detail holds every one of the
@@ -99,6 +103,8 @@ pub struct Timeline {
     pub selected: Option<usize>,
     /// The classes' names, from the scenario.
     pub class_names: Vec<(u8, String)>,
+    /// The sends heard of, by sender and number: what an arrival is matched with.
+    pub(crate) sent: std::collections::BTreeMap<(u32, u64), SendSummary>,
 }
 
 impl Timeline {
@@ -126,7 +132,7 @@ impl Timeline {
                     at,
                     class,
                     origin,
-                    seq: _,
+                    seq,
                     target,
                     metered,
                     draws: _,
@@ -144,6 +150,7 @@ impl Timeline {
                     detail: String::new(),
                     sends: sends.clone(),
                     record,
+                    delivered: self.sent.get(&(*origin, *seq)).cloned(),
                 },
                 TraceEntry::Fault {
                     at,
@@ -165,6 +172,7 @@ impl Timeline {
                     detail: format!("parameter={parameter}"),
                     sends: Vec::new(),
                     record,
+                    delivered: None,
                 },
                 TraceEntry::Intervention { at, seq, len } => Entry {
                     at: *at,
@@ -177,8 +185,10 @@ impl Timeline {
                     detail: format!("seq={seq} len={len}"),
                     sends: Vec::new(),
                     record,
+                    delivered: None,
                 },
             };
+            self.remember(&e);
             self.entries.push(e);
         }
     }
@@ -209,6 +219,7 @@ impl Timeline {
                 detail: pairs(&c.payload),
                 sends: Vec::new(),
                 record: None,
+                delivered: None,
             });
         }
     }
@@ -243,6 +254,7 @@ impl Timeline {
                     detail,
                     sends: Vec::new(),
                     record: None,
+                    delivered: None,
                 });
             }
             "intervention.applied" | "actor.faulted" | "actor.text" => {}
@@ -265,6 +277,7 @@ impl Timeline {
                         detail,
                         sends: Vec::new(),
                         record: None,
+                        delivered: None,
                     });
                 }
             }
@@ -284,12 +297,34 @@ impl Timeline {
             detail: pairs(fields),
             sends: Vec::new(),
             record: None,
+            delivered: None,
         });
+    }
+
+    fn remember(&mut self, e: &Entry) {
+        if e.kind == Kind::Activation {
+            for s in &e.sends {
+                self.sent.insert((e.target, s.seq), s.clone());
+            }
+        }
+    }
+
+    /// The run moved back: the entries of records from `records` on are gone, and what they sent
+    /// with them, so that a number the new history gives another effect matches nothing old.
+    pub fn retain_records(&mut self, records: u64) {
+        self.entries
+            .retain(|e| e.record.is_none_or(|r| r < records));
+        self.sent.clear();
+        for e in std::mem::take(&mut self.entries) {
+            self.remember(&e);
+            self.entries.push(e);
+        }
     }
 
     pub fn clear_run(&mut self) {
         self.entries.retain(|e| e.kind == Kind::Change);
         self.selected = None;
+        self.sent.clear();
     }
 }
 

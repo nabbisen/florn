@@ -17,6 +17,7 @@ fn entry(kind: Kind) -> Entry {
         detail: String::new(),
         sends: Vec::new(),
         record: None,
+        delivered: None,
     }
 }
 

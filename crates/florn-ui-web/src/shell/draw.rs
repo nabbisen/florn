@@ -6,10 +6,20 @@ fn css(c: Color) -> String {
     format!("rgba({},{},{},{})", c.0, c.1, c.2, f32::from(c.3) / 255.0)
 }
 
-pub fn draw(ctx: &CanvasRenderingContext2d, scene: &Scene, dpr: f64, w: f64, h: f64) {
+/// What the catalogue says for a key of the scene's words, in the shell's language.
+pub type Words<'a> = &'a dyn Fn(&str) -> String;
+
+pub fn draw(
+    ctx: &CanvasRenderingContext2d,
+    scene: &Scene,
+    dpr: f64,
+    w: f64,
+    h: f64,
+    words: Words<'_>,
+) {
     let _ = ctx.set_transform(dpr, 0.0, 0.0, dpr, 0.0, 0.0);
     ctx.clear_rect(0.0, 0.0, w, h);
-    items(ctx, &scene.items);
+    items(ctx, &scene.items, words);
 }
 
 /// The dash patterns of the plots' series (`Item::Polyline`'s `dash`): solid, then three that
@@ -66,9 +76,13 @@ fn axis(ctx: &CanvasRenderingContext2d, a: &Axis) {
     };
     ctx.set_fill_style_str(&css(a.fill));
     ctx.set_font(&format!("{}px system-ui, sans-serif", a.font_px));
-    for (offset, value) in &a.ticks {
+    for (n, (offset, value)) in a.ticks.iter().enumerate() {
         let o = f64::from(*offset);
-        let text = number(value * scale);
+        let text = a
+            .texts
+            .get(n)
+            .cloned()
+            .unwrap_or_else(|| number(value * scale));
         if a.horizontal {
             ctx.move_to(ox + o, oy);
             ctx.line_to(ox + o, oy + 4.0);
@@ -93,7 +107,7 @@ fn axis(ctx: &CanvasRenderingContext2d, a: &Axis) {
     }
 }
 
-fn items(ctx: &CanvasRenderingContext2d, list: &[Item]) {
+fn items(ctx: &CanvasRenderingContext2d, list: &[Item], said: Words<'_>) {
     for item in list {
         match item {
             Item::Polyline {
@@ -153,7 +167,7 @@ fn items(ctx: &CanvasRenderingContext2d, list: &[Item]) {
                     f64::from(rect[3]),
                 );
                 ctx.clip();
-                items(ctx, inner);
+                items(ctx, inner, said);
                 ctx.restore();
             }
             Item::Lines { segments, stroke } => {
@@ -228,6 +242,23 @@ fn items(ctx: &CanvasRenderingContext2d, list: &[Item]) {
                 });
                 for (p, text) in labels {
                     let _ = ctx.fill_text(text, f64::from(p.x), f64::from(p.y));
+                }
+            }
+            Item::Words {
+                words,
+                font_px,
+                fill,
+                align,
+            } => {
+                ctx.set_fill_style_str(&css(*fill));
+                ctx.set_font(&format!("{font_px}px system-ui, sans-serif"));
+                ctx.set_text_align(match align {
+                    Align::Middle => "center",
+                    Align::Start => "left",
+                    Align::End => "right",
+                });
+                for (p, key) in words {
+                    let _ = ctx.fill_text(&said(key), f64::from(p.x), f64::from(p.y));
                 }
             }
         }

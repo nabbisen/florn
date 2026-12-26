@@ -95,6 +95,7 @@
   "class": "クラス",
   "status": "状態",
   "running": "動作中",
+  "not_started": "未開始",
   "ports": "ポート",
   "faults": "この実行のフォールト",
   "reports": "最新のテレメトリ",

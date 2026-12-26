@@ -157,6 +157,7 @@ pub fn waveforms(vm: &mut ViewModel) -> Scene {
                 .into_iter()
                 .map(|(y, v)| (l.top + l.height - y, v))
                 .collect(),
+            texts: Vec::new(),
             unit: l.unit.clone().unwrap_or_default(),
             stroke: Stroke {
                 color: FRAME,
@@ -273,6 +274,7 @@ pub(crate) fn time_axis(vp: &PlotViewport, seconds_per_tick: f64) -> Item {
         length: aw,
         horizontal: true,
         ticks,
+        texts: Vec::new(),
         unit: "s".to_string(),
         stroke: Stroke {
             color: FRAME,

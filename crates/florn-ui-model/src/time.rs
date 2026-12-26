@@ -25,7 +25,20 @@ pub fn seconds_text(s: f64) -> String {
     } else {
         (s * 1e9, "ns")
     };
-    format!("{} {unit}", number(v))
+    // A time just under the next unit is not rounded up into it: `999999999ns` is not
+    // `1000 ms`, a time that would read as one second.
+    let text = if unit != "s" && number(v).parse::<f64>().is_ok_and(|n| n >= 1000.0) && v < 1000.0 {
+        (5..=9)
+            .map(|places| {
+                let t = format!("{v:.places$}");
+                t.trim_end_matches('0').trim_end_matches('.').to_string()
+            })
+            .find(|t| t.parse::<f64>().is_ok_and(|n| n < 1000.0))
+            .unwrap_or_else(|| number(v))
+    } else {
+        number(v)
+    };
+    format!("{text} {unit}")
 }
 
 /// A tick as time, the run's tick being `seconds_per_tick` long.

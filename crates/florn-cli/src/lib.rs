@@ -333,7 +333,15 @@ fn cmd_run(args: &Args) -> Result<ExitCode, String> {
             return Err("the cost-model version was not accepted".into());
         }
     }
-    let seed = args.seed.map_or(SeedChoice::Choose, SeedChoice::Given);
+    // Without `--seed` a run starts at the file's `[seed] root`, as the application's does (RFC
+    // 004 section 3.3): one file is one run, and no seed is drawn.
+    let seed = match args.seed {
+        Some(s) => SeedChoice::Given(s),
+        None => match send(&mut c, Message::Query(Query::Scenario)) {
+            (Some(Answer::Scenario(Some(s))), _) => SeedChoice::Given(s.seed),
+            _ => return Err("the scenario was not loaded".into()),
+        },
+    };
     let residency = match args.residency {
         florn_host::Residency::Resident => florn_control::Residency::Resident,
         florn_host::Residency::Swap => florn_control::Residency::Swap,

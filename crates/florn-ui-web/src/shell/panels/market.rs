@@ -46,6 +46,8 @@ struct Twin {
     incomplete: bool,
     /// The span has no bar and is older than the chart holds: not "no trade" (rule 3).
     not_held: bool,
+    /// The span holds the run's instant and has no trade yet: in progress, not "no trade".
+    pending: bool,
 }
 
 fn bar_cells(vm: &ViewModel, lang: Lang, spt: f64, b: &Bar) -> ([String; 5], String, String) {
@@ -86,6 +88,7 @@ fn twin(vm: &ViewModel, lang: Lang) -> Option<Twin> {
         way,
         incomplete: r.incomplete,
         not_held: r.not_held,
+        pending: r.pending,
     })
 }
 
@@ -149,7 +152,9 @@ pub(super) fn ChartTwin(shared: Shared) -> impl IntoView {
                 ),
                 None => catalogue::label(
                     lang(),
-                    if t.not_held {
+                    if t.pending {
+                        "market.cursor.pending"
+                    } else if t.not_held {
                         "market.cursor.not-held"
                     } else if t.incomplete {
                         "market.cursor.incomplete"
@@ -205,6 +210,12 @@ pub(super) fn ChartTwin(shared: Shared) -> impl IntoView {
                             <td data-cell="low">{low}</td><td data-cell="close">{close}</td>
                             <td data-cell="volume">{volume}</td><td data-cell="trades">{t.trades}</td>
                             <td data-cell="way">{t.way}</td>
+                        </tr>
+                    }.into_any(),
+                    None if t.pending => view! {
+                        <tr data-bar="pending">
+                            <td data-cell="from">{t.from}</td><td data-cell="to">{t.to}</td>
+                            <td colspan="7" data-cell="none">{catalogue::label(lang(), "market.bar.pending", &[])}</td>
                         </tr>
                     }.into_any(),
                     None if t.not_held => view! {

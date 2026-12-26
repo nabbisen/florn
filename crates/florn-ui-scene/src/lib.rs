@@ -57,6 +57,10 @@ pub struct Axis {
     pub horizontal: bool,
     /// (offset in pixels from the origin along the axis, the value there).
     pub ticks: Vec<(f32, f64)>,
+    /// What each tick says, one for each of `ticks`, when the value is not what the shell is to
+    /// write: a price is written from whole steps by integer arithmetic (RFC 017 rules 3 and 4).
+    /// Empty: the shell writes the values.
+    pub texts: Vec<String>,
     /// The unit's symbol; empty for a dimensionless axis.
     pub unit: String,
     pub stroke: Stroke,
@@ -67,6 +71,14 @@ pub struct Axis {
 /// One batch of items that share a style. Coordinates are screen pixels.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
+    /// Words the shell's language says, at points: the scene gives the catalogue's key and no text
+    /// a language decides (RFC 007 rule 19).
+    Words {
+        words: Vec<(Point, &'static str)>,
+        font_px: f32,
+        fill: Color,
+        align: Align,
+    },
     /// Line segments `[x0, y0, x1, y1]`.
     Lines {
         segments: Vec<[f32; 4]>,
@@ -119,6 +131,7 @@ impl Item {
             Item::Lines { segments, .. } => segments.len(),
             Item::Circles { centers, .. } | Item::Crosses { centers, .. } => centers.len(),
             Item::Labels { labels, .. } => labels.len(),
+            Item::Words { words, .. } => words.len(),
             Item::Polyline { .. } | Item::Axis(_) => 1,
             Item::Rects { rects, .. } => rects.len(),
             Item::Clip { items, .. } => items.iter().map(Item::objects).sum(),

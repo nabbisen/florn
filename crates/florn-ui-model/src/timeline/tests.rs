@@ -73,6 +73,7 @@ fn a_hidden_entry_is_a_code_and_the_pairs_of_its_detail_that_must_all_be_there()
         detail: detail.into(),
         sends: Vec::new(),
         record: None,
+        delivered: None,
     };
     let f = Filter {
         hide: vec![Hide {

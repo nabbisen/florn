@@ -182,7 +182,8 @@ impl<E: Engine> Controller<E> {
                                     .collect();
                                 (run.alive(*id), faults, Vec::new())
                             }
-                            None => (false, Vec::new(), Vec::new()),
+                            // Before a run nothing has faulted.
+                            None => (true, Vec::new(), Vec::new()),
                         };
                         ActorInfo {
                             summary,

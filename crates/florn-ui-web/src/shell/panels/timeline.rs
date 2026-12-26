@@ -116,7 +116,7 @@ pub(super) fn Timeline(shared: Shared) -> impl IntoView {
                                 e.code.clone()
                             },
                             detail: e.detail.clone(),
-                            has_send: !e.sends.is_empty(),
+                            has_send: !e.sends.is_empty() || e.delivered.is_some(),
                             selected: vm.timeline.selected == Some(i),
                         }
                     })

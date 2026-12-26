@@ -107,6 +107,23 @@ pub mod picture {
     fn items(out: &mut String, list: &[Item], clip: &mut usize) {
         for item in list {
             match item {
+                // The words are the shell's catalogue's; a picture here names the key.
+                Item::Words {
+                    words,
+                    font_px,
+                    fill,
+                    ..
+                } => {
+                    for (p, key) in words {
+                        let _ = writeln!(
+                            out,
+                            "<text x=\"{}\" y=\"{}\" text-anchor=\"middle\" font-size=\"{font_px}\" fill=\"{}\">{key}</text>",
+                            p.x,
+                            p.y,
+                            rgb(*fill)
+                        );
+                    }
+                }
                 Item::Lines {
                     segments,
                     stroke: s,

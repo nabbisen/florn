@@ -4,6 +4,17 @@ All notable changes to florn are recorded here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+- **`florn run` without `--seed` runs at the scenario file's `[seed] root`** (RFC 004 section 3.3), as the application does; 0.5.0 drew a seed. `--seed` overrides it; `resume` and `replay` keep the checkpoint's or the record's. No digest changes; see the compatibility page.
+
+### Fixed
+- **The price axis says amounts for any price step** (RFC 017 rules 1 and 3): each tick is its number of steps times the step, by integer arithmetic. With a step of 5CR, 0.05CR or 0.25CR, 0.5.0 wrote the number of steps divided by a power of ten.
+- **"No trade" is said only of a span that has ended** (rule 3, amended): the span holding the run's instant is "in progress", or "in progress, no trade yet", and nothing is said of a span before a run or after the instant. The chart writes "in progress" over that span.
+- **The chart's window includes its first bar**, and its description counts bars, not the columns they are drawn in.
+- **A message's row shows the message it delivered**, not one the receiver sent in answer.
+- **"Take down" is offered only where the Host accepts it** (a network's nodes and links), and an actor is no longer "faulted" before the first run.
+- **A time just under the next unit is not rounded into it**: 999999999ns read "1000 ms".
+
 ## [0.5.0] - 2026-12-23
 
 The market domain (Phase 5), the third. The release notes, with the evidence for the exit criterion and the table of digests across the Hosts, are `docs/src/releases/0.5.0.md`; what changes for a user of 0.4 is on the compatibility page. **The shipped modules were regenerated with the version bump** (the SDK's version is in each module's manifest): every module hash and every admitted hash of `scenarios/digests.toml` is new, and no chain, record count or end changed in the scenarios that 0.4.1 shipped. The workspace and the twenty-one public crates are at 0.5.0 (two are new: `florn-domain-market` and `florn-guest-market`); `ci/publish.sh --dry-run` packages and verifies every one of them at 0.5.0, and they are published at 0.5.0 with the release, after the tag.

@@ -73,6 +73,19 @@ pub(super) fn Canvas(shared: Shared) -> impl IntoView {
             });
         }
     });
+    // The words drawn on the canvas, kept on it in the language shown; a change of language
+    // draws it again.
+    let in_progress = move || {
+        catalogue::label(
+            lang_of(i18n.get_locale()),
+            florn_ui_scene::candles::IN_PROGRESS,
+            &[],
+        )
+    };
+    Effect::new(move |_| {
+        let _ = i18n.get_locale();
+        sv.with_value(|s| s.dirty.set(true));
+    });
     let description = move || {
         rev.track();
         sv.with_value(|s| {
@@ -245,7 +258,7 @@ pub(super) fn Canvas(shared: Shared) -> impl IntoView {
     };
     view! {
         <div class="canvas-area">
-            <canvas id="topology" node_ref=canvas_ref tabindex="0" role="img" aria-label=description
+            <canvas id="topology" data-word-market-bar-in-progress=in_progress node_ref=canvas_ref tabindex="0" role="img" aria-label=description
                 on:pointerdown=on_down on:pointermove=on_move on:pointerup=on_up on:wheel=on_wheel on:keydown=on_key></canvas>
             <p class="canvas-description" id="topology-description">{description}</p>
             <ChartTwin shared=shared.clone()/>

@@ -139,21 +139,23 @@ fn run_replay_and_a_second_run_agree() {
         value(&String::from_utf8_lossy(&again.stdout), "chain"),
         Some(chain.as_str())
     );
-    // Another seed, another chain; a chosen seed is printed.
-    let other = florn()
+    // Without `--seed` the run is at the file's `[seed] root`, 5 here: the same chain, and the
+    // seed is printed (RFC 004 section 3.3). Another seed, given, is another chain.
+    let unseeded = florn()
         .args([
             "run",
             scenario.to_str().unwrap(),
             "--modules",
             modules.to_str().unwrap(),
             "--out",
-            d.join("other.florn-run").to_str().unwrap(),
+            d.join("unseeded.florn-run").to_str().unwrap(),
         ])
         .output()
         .unwrap();
-    let other_out = String::from_utf8_lossy(&other.stdout);
-    assert!(value(&other_out, "seed").is_some());
-    assert_ne!(value(&other_out, "chain"), Some(chain.as_str()));
+    let unseeded = String::from_utf8_lossy(&unseeded.stdout);
+    assert_eq!(value(&unseeded, "seed"), Some("5"));
+    assert_eq!(value(&unseeded, "chain"), Some(chain.as_str()));
+    seven_is_kept(&d, &scenario, &modules, &chain);
     // Replay the record: matched, exit 0.
     let replay = florn()
         .args([
@@ -214,6 +216,54 @@ fn run_replay_and_a_second_run_agree() {
         .unwrap();
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("missing module:"));
+}
+
+/// A seed given stands: the run has it, and its checkpoint and its record keep it when they are
+/// resumed and replayed, whatever the file says.
+fn seven_is_kept(d: &Path, scenario: &Path, modules: &Path, of_five: &str) {
+    let (record, checkpoint) = (d.join("seven.florn-run"), d.join("seven.florn-checkpoint"));
+    let run = |args: &[&str]| {
+        let out = florn().args(args).output().unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let (s, m) = (scenario.to_str().unwrap(), modules.to_str().unwrap());
+    let seven = run(&[
+        "run",
+        s,
+        "--modules",
+        m,
+        "--seed",
+        "7",
+        "--out",
+        record.to_str().unwrap(),
+        "--checkpoint-at",
+        "1000",
+        "--checkpoint-out",
+        checkpoint.to_str().unwrap(),
+    ]);
+    assert_eq!(value(&seven, "seed"), Some("7"));
+    let chain = value(&seven, "chain").expect("a chain");
+    assert_ne!(chain, of_five);
+    let again = d.join("resumed.florn-run");
+    let resumed = run(&[
+        "resume",
+        checkpoint.to_str().unwrap(),
+        s,
+        "--modules",
+        m,
+        "--out",
+        again.to_str().unwrap(),
+    ]);
+    assert_eq!(value(&resumed, "chain"), Some(chain), "{resumed}");
+    let replayed = run(&["replay", record.to_str().unwrap(), s, "--modules", m]);
+    assert_eq!(value(&replayed, "replay"), Some("matched"));
+    assert_eq!(value(&replayed, "chain"), Some(chain));
 }
 
 #[test]

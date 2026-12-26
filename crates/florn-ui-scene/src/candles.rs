@@ -32,6 +32,13 @@ pub const PER_COLUMN: usize = 3;
 /// What the frames, axes, last-trade line, its label and the cursor draw besides the columns.
 pub const FIXED: usize = 16;
 
+/// The catalogue's key of the words over the span in progress.
+pub const IN_PROGRESS: &str = "market.bar.in-progress";
+/// Half the width the words over the span in progress may take, so that they stay in the panel.
+const LABEL_HALF_PX: f32 = 36.0;
+/// The strip at the top of the price panel that no price reaches.
+const HEADROOM_PX: f32 = 18.0;
+
 /// The gap between the price panel and the volume panel, in pixels.
 const GAP: f32 = 8.0;
 /// The share of the area the price panel has.
@@ -75,18 +82,25 @@ pub fn market(vm: &ViewModel) -> Scene {
     let ((py, ph), (vy, vh)) = panels(ay, ah);
     let now = vm.run.now.map_or(0, |a| a.tick);
     let view = vm.market();
-    let (bars, last_price, places, currency) = match &view {
+    let (bars, last_price, currency) = match &view {
         Some(m) => (
             bars::merge(&m.bars, vp.from, vp.to(), vp.columns()),
             m.last_price,
-            m.instrument.as_ref().map_or(0, |i| i.scale.places),
             m.instrument
                 .as_ref()
                 .map(|i| i.currency.clone())
                 .unwrap_or_default(),
         ),
-        None => (Vec::new(), None, 0, String::new()),
+        None => (Vec::new(), None, String::new()),
     };
+
+    // The bars the window shows, as bars, however many pixel columns they are drawn in.
+    let shown = view.as_ref().map_or(0, |m| {
+        m.bars
+            .iter()
+            .filter(|b| b.end > vp.from && b.start <= vp.to())
+            .count()
+    });
 
     // The price range: the bars' extremes and the last price, with air around them.
     let mut extent: Option<(f32, f32)> = None;
@@ -99,22 +113,33 @@ pub fn market(vm: &ViewModel) -> Scene {
         extent = Some(extent.map_or((v, v), |(lo, hi)| (lo.min(v), hi.max(v))));
     }
     let (lo, hi) = padded(extent);
+    // The prices are drawn under a strip kept free at the panel's top, where the words over the
+    // span in progress stand: over a filled body they could not be read.
+    let (top, height) = (py + HEADROOM_PX, (ph - HEADROOM_PX).max(1.0));
     let y_of = |p: i64| {
         let k = (p as f64 - lo) / (hi - lo);
-        (py + ph * (1.0 - k as f32)).clamp(py, py + ph)
+        (top + height * (1.0 - k as f32)).clamp(top, top + height)
     };
     let top_volume = bars.iter().map(|b| b.volume).max().unwrap_or(0).max(1);
     let volume_y = |v: u64| vy + vh * (1.0 - v as f32 / top_volume as f32);
 
     let mut items = vec![frame([ax, py, aw, ph]), frame([ax, vy, aw, vh])];
 
-    // The price axis: ticks at whole price steps, written by the shell in the currency.
-    let per_unit = 10f64.powi(i32::from(places));
+    // The price axis: ticks at whole price steps, each written as the amount it is (the steps
+    // times the instrument's step, by integer arithmetic), so that it reads as the table does.
+    let scale = view
+        .as_ref()
+        .and_then(|m| m.instrument.as_ref())
+        .map(|i| i.scale);
     let step = nice_step(hi - lo, (ph / VALUE_SPACING_PX).floor().max(2.0) as usize).max(1.0);
     let mut ticks = Vec::new();
+    let mut texts = Vec::new();
     let mut v = (lo / step).ceil() * step;
     while v <= hi && ticks.len() < 64 {
-        ticks.push((py + ph - y_of(v as i64), v / per_unit));
+        ticks.push((py + ph - y_of(v as i64), v));
+        if let Some(scale) = scale {
+            texts.push(scale.number(v as i64));
+        }
         v += step;
     }
     items.push(Item::Axis(Axis {
@@ -122,6 +147,7 @@ pub fn market(vm: &ViewModel) -> Scene {
         length: ph,
         horizontal: false,
         ticks,
+        texts,
         unit: currency.clone(),
         stroke: ink_frame(),
         font_px: 11.0,
@@ -132,6 +158,7 @@ pub fn market(vm: &ViewModel) -> Scene {
         length: vh,
         horizontal: false,
         ticks: vec![(vh, top_volume as f64)],
+        texts: Vec::new(),
         unit: String::new(),
         stroke: ink_frame(),
         font_px: 11.0,
@@ -235,6 +262,22 @@ pub fn market(vm: &ViewModel) -> Scene {
         });
     }
 
+    // The span in progress says so in words, at its place (rule 1): not by an outline alone, which
+    // a bar drawn as a stroke does not have.
+    if let Some((from, to)) = view.as_ref().and_then(|m| m.current_span())
+        && to > vp.from
+        && from <= vp.to()
+    {
+        let (x0, x1) = (vp.x_of(from).max(ax), vp.x_of(to).min(ax + aw));
+        let x = ((x0 + x1) / 2.0).clamp(ax + LABEL_HALF_PX, (ax + aw - LABEL_HALF_PX).max(ax));
+        items.push(Item::Words {
+            words: vec![(Point { x, y: py + 12.0 }, IN_PROGRESS)],
+            font_px: 11.0,
+            fill: LABEL,
+            align: Align::Middle,
+        });
+    }
+
     // The cursor, as the waveforms' is: where the person put it, else the run's instant.
     let at = vm.plots.cursor.unwrap_or(now);
     if (vp.from..=vp.to()).contains(&at) && !bars.is_empty() {
@@ -252,7 +295,7 @@ pub fn market(vm: &ViewModel) -> Scene {
     Scene {
         items,
         description: Description {
-            series: bars.len(),
+            series: shown,
             lanes: 2,
             ..Description::default()
         },
