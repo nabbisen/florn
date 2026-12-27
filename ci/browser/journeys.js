@@ -1724,8 +1724,12 @@ for (const name of browsers) {
     // The actor selected in the list is read: not white on a pale ground.
     const pressed = await page.$eval('#actors button[aria-pressed="true"]', (b) => ({ name: b.textContent.trim(), color: getComputedStyle(b).color, ground: getComputedStyle(b).backgroundColor }));
     check(pressed.color === "rgb(30, 33, 38)", `${name}: J8 the selected actor's name is in the page's ink on its pale ground`, pressed);
-    // The focus ring is drawn over the chart, not beneath its drawing.
+    // The focus ring is drawn over the chart, not beneath its drawing. The chart is reached from
+    // the keyboard: Firefox draws no ring for a script's focus that follows a click.
+    const keyTab = name === "webkit" ? "Alt+Tab" : "Tab";
     await page.focus("#topology");
+    await page.keyboard.press(`Shift+${keyTab}`);
+    await page.keyboard.press(keyTab);
     await page.keyboard.press("ArrowLeft");
     const ring = await page.$eval("#topology", (c) => ({ visible: c.matches(":focus-visible"), style: getComputedStyle(c).outlineStyle, width: getComputedStyle(c).outlineWidth, offset: getComputedStyle(c).outlineOffset }));
     check(ring.visible && ring.style === "solid" && ring.width === "3px" && ring.offset === "-3px", `${name}: J8 the chart's focus ring is drawn inside its edge`, ring);
