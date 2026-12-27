@@ -213,3 +213,48 @@ fn the_japanese_of_the_market_uses_the_glossarys_one_translation_for_each_term()
         );
     }
 }
+
+#[test]
+fn what_a_persons_action_did_is_said_in_words_in_both_languages() {
+    let say = |kind, name: &str, value: &str, en: &str, ja: &str| {
+        let p = text::change(kind, &[(name.to_string(), value.to_string())]).expect("the market's");
+        assert_eq!(render(EN, &p), en);
+        assert_eq!(render(JA, &p), ja);
+    };
+    say("trading", "state", "halted", "trading halted", "取引停止");
+    say("trading", "state", "open", "trading resumed", "取引再開");
+    say(
+        "model-price",
+        "price",
+        "110.00CR",
+        "model price moved to 110.00 CR",
+        "モデル価格を 110.00 CR に変更",
+    );
+    assert!(text::change("link", &[]).is_none(), "another domain's");
+}
+
+#[test]
+fn an_inspected_number_says_what_it_is_and_a_decoded_quantity_is_in_lots() {
+    let said = |name, value| text::inspected(name, &money(value)).map(|p| render(EN, &p));
+    assert_eq!(said("position", -3).as_deref(), Some("-3 lots (short)"));
+    assert_eq!(said("max-order", 1).as_deref(), Some("1 lot"));
+    assert_eq!(said("volume", 12).as_deref(), Some("12 lots"));
+    assert_eq!(
+        said("profit-and-loss", -1_250).as_deref(),
+        Some("-12.50 CR (loss)")
+    );
+    // A price, cash and a count are written as they are.
+    for name in ["last-price", "cash", "max-resting", "trades"] {
+        assert_eq!(said(name, 5), None, "{name}");
+    }
+    let fields = [
+        ("quantity", "4"),
+        ("bid", "99.50 CR × 2"),
+        ("dropped", "3"),
+        ("ask", "none"),
+    ]
+    .map(|(k, v)| (k.to_string(), v.to_string()));
+    let got = florn_ui_model::market::decode::said(&fields, |p| render(EN, p));
+    let got: Vec<&str> = got.iter().map(|(_, v)| v.as_str()).collect();
+    assert_eq!(got, ["4 lots", "99.50 CR × 2 lots", "3", "none"]);
+}

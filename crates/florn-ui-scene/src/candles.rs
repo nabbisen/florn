@@ -9,9 +9,12 @@
 //! a hollow body and a filled one still differ, and the shell's twin table says the word.
 //! The bar in progress is outlined dashed, besides its place at the end of the bars.
 //!
-//! What is drawn grows with the width of the panel and never with the bars: bars are merged as bars
-//! when more than one begins in a pixel column ([`bars::merge`]), at most three objects for each
-//! column, so the chart of a long run costs what the chart of a short one does (rule 40's budget).
+//! **A candle is wide enough to read at every zoom** (rule 6): a column is at least
+//! [`bars::COLUMN_PX`] wide, bars being merged as bars until it is ([`bars::candles`]), its body's
+//! edges lie on pixels, and a hollow body is filled with the paper's colour, so that the wick does
+//! not run through it. What is drawn therefore grows with the width of the panel and never with
+//! the bars: at most three objects for each column, so the chart of a long run costs what the
+//! chart of a short one does (rule 40's budget).
 use florn_ui_model::ViewModel;
 use florn_ui_model::amount::amount_text;
 use florn_ui_model::market::bars::{self, Direction};
@@ -23,6 +26,8 @@ use crate::{Align, Axis, Color, Description, Item, LABEL, Scene, Stroke};
 
 /// The candles' one ink.
 pub const INK: Color = Color(30, 30, 30, 255);
+/// The inside of a hollow body: the canvas's own white.
+pub const PAPER: Color = Color(255, 255, 255, 255);
 /// The volume columns: a grey, since the columns say how much and not which way.
 pub const VOLUME: Color = Color(150, 156, 166, 255);
 /// A body shorter than this many pixels is a single stroke.
@@ -45,6 +50,8 @@ const GAP: f32 = 8.0;
 const PRICE_SHARE: f32 = 0.72;
 /// The share of a bar's column its body takes: the rest is the air between candles.
 const BODY_SHARE: f32 = 0.7;
+/// The least a body is wide, in pixels: 3 within its outline (rule 6).
+const MIN_BODY_W: f32 = 4.0;
 const VALUE_SPACING_PX: f32 = 36.0;
 
 /// The two panels of an area of the given top and height: the price panel's `(top, height)` and the
@@ -84,7 +91,13 @@ pub fn market(vm: &ViewModel) -> Scene {
     let view = vm.market();
     let (bars, last_price, currency) = match &view {
         Some(m) => (
-            bars::merge(&m.bars, vp.from, vp.to(), vp.columns()),
+            bars::candles(
+                &m.bars,
+                bars::column_ticks(m.span, vp.span, vp.columns()),
+                m.span,
+                vp.from,
+                vp.to(),
+            ),
             m.last_price,
             m.instrument
                 .as_ref()
@@ -106,7 +119,7 @@ pub fn market(vm: &ViewModel) -> Scene {
     let mut extent: Option<(f32, f32)> = None;
     for v in bars
         .iter()
-        .flat_map(|b| [b.low, b.high])
+        .flat_map(|c| [c.bar.low, c.bar.high])
         .chain(last_price)
         .map(|p| p as f32)
     {
@@ -120,7 +133,7 @@ pub fn market(vm: &ViewModel) -> Scene {
         let k = (p as f64 - lo) / (hi - lo);
         (top + height * (1.0 - k as f32)).clamp(top, top + height)
     };
-    let top_volume = bars.iter().map(|b| b.volume).max().unwrap_or(0).max(1);
+    let top_volume = bars.iter().map(|c| c.bar.volume).max().unwrap_or(0).max(1);
     let volume_y = |v: u64| vy + vh * (1.0 - v as f32 / top_volume as f32);
 
     let mut items = vec![frame([ax, py, aw, ph]), frame([ax, vy, aw, vh])];
@@ -172,20 +185,23 @@ pub fn market(vm: &ViewModel) -> Scene {
     let mut hollow = [Vec::new(), Vec::new()];
     let mut filled = [Vec::new(), Vec::new()];
     let mut columns = Vec::new();
-    for b in &bars {
-        let (x0, x1) = (vp.x_of(b.start).max(ax), vp.x_of(b.end).min(ax + aw));
-        let cx = (x0 + x1) / 2.0;
-        let bw = ((x1 - x0) * BODY_SHARE).max(1.0);
-        let x = cx - bw / 2.0;
+    for c in &bars {
+        let b = &c.bar;
+        let (x0, x1) = (vp.x_of(c.from), vp.x_of(c.to));
+        // A whole, even number of pixels, its edges and its middle each in the middle of a pixel,
+        // so that a line one pixel wide is one pixel of ink.
+        let bw = ((((x1 - x0) * BODY_SHARE) / 2.0).round() * 2.0).max(MIN_BODY_W);
+        let x = ((x0 + x1) / 2.0 - bw / 2.0).floor() + 0.5;
+        let cx = x + bw / 2.0;
         wicks.push([cx, y_of(b.high), cx, y_of(b.low)]);
         let (yo, yc) = (y_of(b.open), y_of(b.close));
         let live = usize::from(b.in_progress);
         let direction = b.direction();
         if direction == Direction::Unchanged || (yo - yc).abs() < MIN_BODY_PX {
-            let y = (yo + yc) / 2.0;
+            let y = ((yo + yc) / 2.0).floor() + 0.5;
             strokes.push([x, y, x + bw, y]);
         } else {
-            let rect = [x, yo.min(yc), bw, (yo - yc).abs()];
+            let rect = [x, yo.min(yc).floor() + 0.5, bw, (yo - yc).abs().round()];
             match direction {
                 Direction::Rise => hollow[live].push(rect),
                 _ => filled[live].push(rect),
@@ -204,7 +220,7 @@ pub fn market(vm: &ViewModel) -> Scene {
         if !rects.is_empty() {
             drawn.push(Item::Rects {
                 rects,
-                fill: None,
+                fill: Some(PAPER),
                 stroke: Some(ink(dashed == 1)),
             });
         }

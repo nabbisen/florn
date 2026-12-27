@@ -10,10 +10,7 @@
 use florn_control::RunState;
 
 use crate::ViewModel;
-
-/// The width a bar's column has in a window that holds the latest bars: wide enough that a
-/// hollow body shows its inside beside a filled one (the body takes seven tenths of it).
-pub const LATEST_COLUMN_PX: f32 = 8.0;
+use crate::market::bars::COLUMN_PX;
 
 impl ViewModel {
     /// The run is at `now`: a following window follows it.
@@ -38,7 +35,7 @@ impl ViewModel {
             self.fit_to(end - 1);
             return;
         }
-        let columns = (self.plots.viewport.area()[2] / LATEST_COLUMN_PX)
+        let columns = (self.plots.viewport.area()[2] / COLUMN_PX as f32)
             .floor()
             .max(1.0) as u64;
         let span = bar.saturating_mul(columns).max(2);

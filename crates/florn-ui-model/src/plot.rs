@@ -15,7 +15,7 @@ use crate::topology::Point;
 /// the lanes, a little air above and on the right (a lane's legend and its axis' unit are inside the area, in the strip above its frame).
 pub const MARGIN_LEFT: f32 = 64.0;
 pub const MARGIN_BOTTOM: f32 = 28.0;
-pub const MARGIN_TOP: f32 = 8.0;
+pub const MARGIN_TOP: f32 = 16.0;
 pub const MARGIN_RIGHT: f32 = 12.0;
 
 /// The window the run starts with, in ticks, before any sample says more.

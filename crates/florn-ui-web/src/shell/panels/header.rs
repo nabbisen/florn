@@ -1,5 +1,6 @@
 //! The header and the run controls (external design §3.3).
 use super::GoBackPlan;
+use super::{did, named};
 use crate::shell::catalogue::Lang;
 use crate::shell::i18n_gen::i18n::*;
 use crate::shell::{SPEEDS, Shared, StepUnit, catalogue, lang_of};
@@ -81,13 +82,7 @@ pub(super) fn Header(shared: Shared) -> impl IntoView {
         sv.with_value(|s| {
             s.read(|vm| {
                 vm.go_back.as_ref().map(|g| {
-                    let name = |id: u32| {
-                        vm.topology
-                            .node(id)
-                            .map(|n| n.name.clone())
-                            .or_else(|| vm.topology.link(id).map(|l| l.name.clone()))
-                            .unwrap_or_else(|| id.to_string())
-                    };
+                    let lang = lang_of(i18n.get_locale());
                     (
                         g.tick,
                         g.undone
@@ -103,12 +98,14 @@ pub(super) fn Header(shared: Shared) -> impl IntoView {
                                         )
                                     },
                                 );
-                                (
-                                    u.kind.clone(),
-                                    name(u.target),
-                                    florn_ui_model::timeline::pairs(&u.content),
-                                    applied,
-                                )
+                                let (words, detail) = did(vm, lang, &u.kind, &u.content);
+                                // The market's world needs no naming beside its own words.
+                                let target = if vm.market_world() == Some(u.target) {
+                                    String::new()
+                                } else {
+                                    named(vm, lang, u.target)
+                                };
+                                (words, target, detail, applied)
                             })
                             .collect(),
                     )

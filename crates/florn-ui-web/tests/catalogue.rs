@@ -146,6 +146,11 @@ fn both_catalogues_cover_every_code_and_enumeration_exactly() {
                 || k.starts_with("market.")
                 || k.starts_with("inspect.market.")
                 || k.starts_with("inspect.word.")
+                // The timeline's words for an event's class and a fault, and its line for an
+                // intervention whose content the view was not told.
+                || k.starts_with("class.")
+                || k.starts_with("fault.")
+                || k == "timeline.unknown-intervention"
         });
         assert!(
             word || !placeholders(&text(&en)).is_empty(),

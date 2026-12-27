@@ -8,13 +8,33 @@
 //! to move) and the Host's refusal reaches the person as a notice at the field; this module checks
 //! only what the shell must know to offer the control.
 use crate::market::{FLOW, instrument};
-use crate::{FieldValue, ViewModel};
+use crate::timeline::Kind;
+use crate::{FieldValue, InterventionView, ViewModel};
 
 /// The intervention kinds the market declares (RFC 015 rule 16).
 pub const TRADING: &str = "trading";
 pub const MODEL_PRICE: &str = "model-price";
 
 impl ViewModel {
+    /// What the timeline's row `entry` of the trace did: the trace names an intervention's
+    /// instant and not its content, which this view heard when the Host applied it. Those applied
+    /// at one instant are in the order of their requests in both. None for a row of another kind,
+    /// and for one this view did not hear applied.
+    pub fn intervention_at(&self, entry: usize) -> Option<&InterventionView> {
+        let e = self.timeline.entries.get(entry)?;
+        if e.kind != Kind::Intervention {
+            return None;
+        }
+        let before = self.timeline.entries[..entry]
+            .iter()
+            .filter(|x| x.kind == Kind::Intervention && x.at == e.at)
+            .count();
+        self.interventions
+            .iter()
+            .filter(|i| i.applied_at == Some(e.at))
+            .nth(before)
+    }
+
     /// The identity of the market's world, where the scenario declares the domain.
     pub fn market_world(&self) -> Option<u32> {
         self.world_of("market")

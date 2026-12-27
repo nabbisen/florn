@@ -105,7 +105,8 @@ pub(super) fn Canvas(shared: Shared) -> impl IntoView {
                         ("down", d.links_down.to_string()),
                         ("faulted", d.faulted.to_string()),
                         ("flights", d.flights.to_string()),
-                        ("bars", d.series.to_string()),
+                        // The market's words take the count's form ("1 bar").
+                        ("n", d.series.to_string()),
                     ],
                 )
             })

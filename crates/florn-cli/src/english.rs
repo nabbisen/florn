@@ -563,7 +563,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ),
     (
         "replay.within-tolerance",
-        "The replay agrees with the record within the tolerance: {compared} records compared, {differing} differ, the largest in {worst} by {largest} at tick {at}.",
+        "The replay agrees with the record within the tolerance: {compared} records compared, {differing} differ, the largest in {worst} by {largest} at {at}.",
     ),
     (
         "replay.value-differs",
@@ -579,7 +579,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ),
     (
         "checkpoint.taken",
-        "A checkpoint was taken at tick {instant} ({bytes}); {kept} are kept.",
+        "A checkpoint was taken at {instant} ({bytes}); {kept} are kept.",
     ),
     (
         "checkpoint.budget",
@@ -587,7 +587,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ),
     (
         "run.rewound",
-        "The run went back to tick {to}; {undone} interventions after it were undone.",
+        "The run went back to {to}; {undone} interventions after it were undone.",
     ),
     (
         "storage.evicted",
@@ -599,7 +599,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ),
     (
         "run.branched",
-        "A branch from tick {instant} of run {parent}; the parent's record is kept.",
+        "A branch from {instant} of run {parent}; the parent's record is kept.",
     ),
     (
         "checkpoint.mismatch",
@@ -607,7 +607,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ),
     (
         "checkpoint.run-stopped",
-        "No checkpoint was taken: the run stopped at tick {instant} ({reason}), and a checkpoint of it would run on past that. Move back to an earlier instant to take one.",
+        "No checkpoint was taken: the run stopped at {instant} ({reason}), and a checkpoint of it would run on past that. Move back to an earlier instant to take one.",
     ),
     (
         "storage.cache",

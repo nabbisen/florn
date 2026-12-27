@@ -11,6 +11,7 @@ use florn_control::{Answer, Envelope, ExportKind, Message, Query, Severity, Unit
 use florn_host::Controller;
 use florn_platform::FixedPlatform;
 use florn_ui_model::inspector::MessageInspector;
+use florn_ui_model::market::bars::Bar;
 use florn_ui_model::topology::Point;
 use florn_ui_model::{Inspector, Selection, ViewModel};
 use florn_ui_scene::{Item, Scene};
@@ -596,14 +597,22 @@ fn seconds() -> Scenario {
     m.scenario()
 }
 
-/// Whether the chart draws the wick of the bar of one second that starts at `start`.
+/// Whether the chart draws a wick for the bar of one second that starts at `start`: at its own
+/// middle, to the pixel, or, where a candle holds several bars, within that candle's column.
 fn second_drawn(scene: &Scene, vm: &ViewModel, start: u64) -> bool {
     let vp = vm.plots.viewport;
+    let second = vp.x_of(start + SEC) - vp.x_of(start);
+    let reach = if second >= 8.0 {
+        1.0
+    } else {
+        // A column is 8 pixels or a little more.
+        2.0 * 8.0
+    };
     let middle = (vp.x_of(start) + vp.x_of(start + SEC)) / 2.0;
     flat(&scene.items).into_iter().any(|i| match i {
         Item::Lines { segments, stroke } if !stroke.dashed => segments
             .iter()
-            .any(|s| s[0] == s[2] && (s[0] - middle).abs() < 0.5),
+            .any(|s| s[0] == s[2] && (s[0] - middle).abs() <= reach),
         _ => false,
     })
 }
@@ -750,4 +759,137 @@ fn a_span_before_the_checkpoint_a_run_came_from_is_not_held_and_not_a_span_with_
         .len()
             > 20
     );
+}
+
+#[test]
+fn after_a_move_back_the_fill_reads_backward_and_stops_when_the_bars_ring_is_full() {
+    // More bars than a series keeps: spans of 1 ms with an order about every 0.2 ms, for 12 s.
+    const MS: u64 = SEC / 1_000;
+    let mut m = market(Vec::new());
+    m.flow = true;
+    m.flow_config = "mean-gap = \"200000ns\"\nmarket-orders-per-thousand = 500\n".to_string();
+    m.bar_span = MS;
+    m.end = 12 * SEC;
+    let s = m.scenario();
+    // Back past everything the ring holds at the end.
+    let back = 6 * SEC + SEC / 2;
+
+    // What a run that stops at the instant holds.
+    let (mut c, mut fresh) = opened_market(&s);
+    fresh.new_run(Some(s.seed));
+    pump(&mut c, &mut fresh);
+    run_to(&mut c, &mut fresh, back);
+    let venue = fresh.market_world().expect("a market");
+    assert!(venue > 0);
+    let want = fresh.market().expect("a market").bars;
+    assert!(want.len() >= 4_000, "the ring is full: {}", want.len());
+
+    let (mut c, mut vm) = opened_market(&s);
+    vm.new_run(Some(s.seed));
+    pump(&mut c, &mut vm);
+    run_to(&mut c, &mut vm, s.end);
+    let records = vm.run.records;
+    vm.goto(back);
+    // The windows asked for, and whether the last bars are there after the first of them.
+    let mut windows = Vec::new();
+    let mut latest_at_once = None;
+    loop {
+        let out = vm.take_outbox();
+        if out.is_empty() {
+            break;
+        }
+        for message in out {
+            if let Message::Query(Query::TraceWindow { from, .. }) = &message
+                && vm.filling()
+            {
+                windows.push(*from);
+            }
+            for reply in c.handle(Envelope::new(message)) {
+                let window = matches!(reply, Message::Answer(Answer::TraceWindow(_)));
+                vm.apply(&reply);
+                if window && vm.filling() && latest_at_once.is_none() {
+                    let bars = vm.market().expect("a market").bars;
+                    let closed = |b: &&Bar| !b.in_progress;
+                    latest_at_once =
+                        Some(bars.iter().rev().find(closed) == want.iter().rev().find(closed));
+                }
+            }
+        }
+    }
+    assert!(!vm.filling());
+    assert!(windows.len() > 1, "{windows:?} of {records}");
+    assert!(
+        windows.windows(2).all(|w| w[1] < w[0]),
+        "backward: {windows:?}"
+    );
+    assert!(
+        *windows.last().unwrap() > 0,
+        "the trace's beginning is not read: {windows:?} of {records}"
+    );
+    assert_eq!(latest_at_once, Some(true), "the latest bars come first");
+    let held = vm.market().expect("a market").bars;
+    assert_eq!(held.len(), want.len());
+    assert_eq!(held, want);
+}
+
+#[test]
+fn the_arrows_reach_every_stretch_with_no_trade_and_read_it_once() {
+    let s = sparse();
+    let reported = bars(&host::run(&s));
+    let traded = |from: u64| reported.iter().any(|(_, b)| b[0] == from);
+    let (mut c, mut vm) = opened_market(&s);
+    vm.new_run(Some(s.seed));
+    pump(&mut c, &mut vm);
+    run_to(&mut c, &mut vm, END);
+    // From the last stop to the first, by the left arrow.
+    vm.bar_cursor_to_end(true);
+    let mut rows = Vec::new();
+    loop {
+        let at = vm.plots.cursor.expect("a cursor");
+        let row = vm
+            .market()
+            .expect("a market")
+            .reading(at)
+            .expect("a reading");
+        if rows.last() == Some(&row) {
+            break;
+        }
+        rows.push(row);
+        vm.step_bar_cursor(-1);
+    }
+    rows.reverse();
+    // The rows follow one another from the start, each a bar's span or a run with no trade.
+    assert_eq!(rows[0].from, 0);
+    let mut runs = 0;
+    let mut long = 0;
+    for (i, row) in rows.iter().enumerate() {
+        if i > 0 {
+            let before = &rows[i - 1];
+            assert_eq!(before.to, row.from, "{before:?} then {row:?}");
+            assert!(
+                before.bar.is_some() || row.bar.is_some() || row.pending,
+                "two rows for one stretch: {before:?} then {row:?}"
+            );
+        }
+        if row.bar.is_some() {
+            assert_eq!(row.to - row.from, SPAN, "{row:?}");
+        } else if !row.pending {
+            assert!(!row.incomplete && !row.not_held, "{row:?}");
+            for from in (row.from..row.to).step_by(SPAN as usize) {
+                assert!(!traded(from), "a span that traded, at {from}: {row:?}");
+            }
+            runs += 1;
+            long += usize::from(row.to - row.from > SPAN);
+        }
+    }
+    for k in 0..END / SPAN - 1 {
+        assert!(
+            rows.iter().any(|r| r.from <= k * SPAN
+                && k * SPAN < r.to
+                && r.bar.is_some() == traded(k * SPAN)),
+            "no row for the span at {}",
+            k * SPAN
+        );
+    }
+    assert!(runs > 0 && long > 0, "{runs} runs, {long} of several spans");
 }

@@ -979,7 +979,7 @@ for (const name of browsers) {
     await sleep(600);
     const parentFact = await page.textContent('dd[data-fact="parent"]');
     check(s.parent.run === parentId && parentFact.includes(parentId), `${name}: P2 the world inspector names the parent and the instant`, { parent: s.parent, fact: parentFact });
-    const branchedRow = await page.locator('#timeline li.row[data-kind] .code', { hasText: "run.branched" }).count();
+    const branchedRow = await page.locator('#timeline li.row[data-code="run.branched"]').count();
     check(branchedRow >= 1 && s.checkpoints.length === 1, `${name}: P2 the timeline marks the branch and the branch begins at its instant`, { rows: branchedRow, checkpoints: s.checkpoints });
     await runTo(page, 1300);
     check(await selectLink(page, 1, 3), `${name}: P2 the chord r1-r3 is selected`);
@@ -1687,11 +1687,61 @@ for (const name of browsers) {
       await sleep(100);
     }
     check(s.chain === digests.runs["market-lab"].chain && /fast.*629\.53 CR \(loss\)/.test(rows) && /slow.*667\.73 CR \(loss\)/.test(rows), `${name}: J8 the run to its end is the lab's recorded digest, the two followers 629.53 and 667.73 CR short, the faster ahead of the slower`, { chain: s.chain, expected: digests.runs["market-lab"].chain, rows: rows.slice(0, 300) });
-    const refusedNow = async (pg = page) => pg.$$eval("#timeline li.row", (lis) => lis.filter((li) => li.querySelector(".code")?.textContent.trim() === "market.order-rejected").map((li) => ({ tick: Number((li.querySelector(".tick")?.textContent || "").replace(/,/g, "")), text: li.textContent.replace(/\s+/g, " ") })));
+    // Every inspector of the market says positions and profit and loss with sign and word, and
+    // quantities with "lots" (RFC 017 rule 4).
+    const inspected = async (actor, ready) => {
+      await page.click(`#actors button:has-text("${actor}")`);
+      let text = "";
+      for (let k = 0; k < 40 && !ready.test(text); k++) {
+        await sleep(100);
+        text = ((await page.textContent("#inspector-inspection")) || "").replace(/\s+/g, " ");
+      }
+      return text;
+    };
+    // A session is selected by its line in the sessions view.
+    await page.click("#market-view");
+    await sleep(700);
+    const chartBox = await page.locator("#topology").boundingBox();
+    let found = false;
+    for (let y = 0.15; y < 0.9 && !found; y += 0.05) for (let x = 0.15; x < 0.9 && !found; x += 0.02) {
+      await page.mouse.click(chartBox.x + chartBox.width * x, chartBox.y + chartBox.height * y);
+      found = ((await page.textContent("#inspector-kind")) || "").trim() === "Connection";
+    }
+    let session = "";
+    for (let k = 0; k < 40 && !/profit and loss/.test(session); k++) {
+      await sleep(100);
+      session = ((await page.textContent("#inspector-inspection")) || "").replace(/\s+/g, " ");
+    }
+    check(found && /position ?[-+]?\d+ lots? \((long|short|flat)\)/.test(session) && /profit and loss ?[-+]?\d+\.\d\d CR \((gain|loss|even)\)/.test(session) && /largest order ?\d+ lots?/.test(session) && /largest position ?\d+ lots?/.test(session), `${name}: J8 a session's inspector says its position and profit and loss with sign and word, its limits in lots`, { found, text: session.slice(0, 400) });
+    await page.click("#market-view");
+    await sleep(300);
+    const venue = await inspected("venue", /sessions/);
+    check(/228 lots \(short\)/.test(venue) && /-667\.73 CR \(loss\)/.test(venue) && /last trade quantity ?\d+ lots?/.test(venue), `${name}: J8 the venue's inspector says each session's position and profit and loss with sign and word`, { text: venue.slice(0, 600) });
+    const flow = await inspected("flow", /mean gap between orders/);
+    const flowFields = ((await page.textContent("#inspector-fields")) || "").replace(/\s+/g, " ");
+    check(/largest order size ?\d+ lots?/.test(flow) && !/mean-gap|max-offset|max-size|max-walk|market-orders-per-thousand/.test(flow + flowFields) && /mean gap between orders/.test(flowFields), `${name}: J8 the flow's inspector and its fields are labelled in words, its sizes in lots`, { text: flow.slice(0, 400), fields: flowFields.slice(0, 200) });
+    // What is drawn and laid out (RFC 017 rules 6 and 7, section 3; WCAG 1.4.3 and 2.4.7).
+    // The actor selected in the list is read: not white on a pale ground.
+    const pressed = await page.$eval('#actors button[aria-pressed="true"]', (b) => ({ name: b.textContent.trim(), color: getComputedStyle(b).color, ground: getComputedStyle(b).backgroundColor }));
+    check(pressed.color === "rgb(30, 33, 38)", `${name}: J8 the selected actor's name is in the page's ink on its pale ground`, pressed);
+    // The focus ring is drawn over the chart, not beneath its drawing.
+    await page.focus("#topology");
+    await page.keyboard.press("ArrowLeft");
+    const ring = await page.$eval("#topology", (c) => ({ visible: c.matches(":focus-visible"), style: getComputedStyle(c).outlineStyle, width: getComputedStyle(c).outlineWidth, offset: getComputedStyle(c).outlineOffset }));
+    check(ring.visible && ring.style === "solid" && ring.width === "3px" && ring.offset === "-3px", `${name}: J8 the chart's focus ring is drawn inside its edge`, ring);
+    await page.keyboard.press("Escape");
+    // At 1500 by 1000 the ladder's ten levels are all in view.
+    await page.setViewportSize({ width: 1500, height: 1000 });
+    await sleep(600);
+    const ladder = await page.$eval("#market-ladder .market-scroll", (e) => ({ inner: e.clientHeight, whole: e.scrollHeight, rows: e.querySelectorAll("tbody tr").length }));
+    check(ladder.rows >= 10 && ladder.whole <= ladder.inner, `${name}: J8 the ladder's levels are all in view at 1500 by 1000`, ladder);
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await sleep(300);
+    const refusedNow = async (pg = page) => pg.$$eval("#timeline li.row", (lis) => lis.filter((li) => li.dataset.code === "market.order-rejected").map((li) => ({ tick: Number((li.querySelector(".tick")?.textContent || "").replace(/,/g, "")), text: li.textContent.replace(/\s+/g, " ") })));
     // The rows are painted a few times a second (rule 39): read until two reads, 300 ms apart, agree.
     const refusedRows = async (pg = page) => {
       // The run's end is the last row: when it is there the rows of the whole run are.
-      await pg.waitForFunction(() => [...document.querySelectorAll("#timeline li.row .code")].some((e) => e.textContent.trim() === "run.ended"), null, { timeout: 15000 });
+      await pg.waitForFunction(() => document.querySelector('#timeline li.row[data-code="run.ended"]') !== null, null, { timeout: 15000 });
       let last = JSON.stringify(await refusedNow(pg));
       for (let k = 0; k < 20; k++) {
         await sleep(300);
@@ -1712,6 +1762,34 @@ for (const name of browsers) {
       if (dialog) await page.click("#go-back-confirm");
       return until(page, (x) => x.state === "paused" && x.now !== null && x.now <= tick, 60000, `back at ${text}`);
     };
+    // At 170 s the chart follows: its latest bars, at the size a person first sees them.
+    await goBack("170s", 170000000000);
+    await sleep(700);
+    // A hollow body shows its inside and a filled one has none, by the canvas's own pixels.
+    const drawn = await page.$eval("#topology", (c) => {
+      const { width, height } = c;
+      const data = c.getContext("2d").getImageData(0, 0, width, height).data;
+      const ink = (x, y) => { const i = 4 * (y * width + x); return data[i + 3] > 200 && data[i] < 60 && data[i + 1] < 60 && data[i + 2] < 60; };
+      const runs = (y) => { const out = []; for (let x = 72; x < width; x++) if (ink(x, y)) { let e = x; while (e + 1 < width && ink(e + 1, y)) e++; out.push([x, e]); x = e; } return out; };
+      const hollow = new Set();
+      const filled = new Set();
+      for (let y = 16; y + 3 < height; y++) {
+        for (const [a, b] of runs(y)) {
+          if (b - a < 4 || b - a > 40) continue;
+          // Filled: the same run of ink over three rows.
+          if ([1, 2].every((d) => Array.from({ length: b - a + 1 }, (_, k) => ink(a + k, y + d)).every(Boolean))) filled.add(a);
+          // Hollow: below a top edge, ink at both sides and at least 3 pixels of none between.
+          else if ([1, 2].every((d) => ink(a, y + d) && ink(b, y + d) && Array.from({ length: b - a - 1 }, (_, k) => ink(a + 1 + k, y + d)).every((x) => !x))) hollow.add(a);
+        }
+      }
+      // The price axis's unit is whole: nothing on the canvas's two top rows, and ink below them.
+      let top = 0;
+      let unit = 0;
+      for (let x = 0; x < 100; x++) for (let y = 0; y < 16; y++) if (data[4 * (y * width + x) + 3] > 0 && data[4 * (y * width + x)] < 160) { if (y < 2) top++; else unit++; }
+      return { hollow: hollow.size, filled: filled.size, top, unit, width, height };
+    });
+    check(drawn.hollow >= 3 && drawn.filled >= 3, `${name}: J8 at the default zoom a rise is hollow and a fall filled, by the pixels`, drawn);
+    check(drawn.top === 0 && drawn.unit > 0, `${name}: J8 the price axis's unit is not clipped`, drawn);
     await goBack("140s", 140000000000);
     // Back at 140 s the window holds the latest bars; F fits the whole run and Escape follows
     // the run again, by the keys and by the two buttons. The panel's width may change by a few
@@ -1743,6 +1821,8 @@ for (const name of browsers) {
     await page.fill("#goto-tick", "140s");
     await page.click("#goto");
     await page.waitForSelector("#go-back", { timeout: 10000 });
+    const discards = ((await page.textContent("#go-back")) || "").replace(/\s+/g, " ");
+    check(/trading halted/.test(discards) && /trading resumed/.test(discards) && !/state=|trading \d|40265/.test(discards), `${name}: J8 the go-back dialog says in words what it discards`, { text: discards.slice(0, 300) });
     await page.click("#go-back-confirm");
     s = await until(page, (x) => x.state === "paused" && x.now !== null && x.now <= 140000000000 && x.undone === 2, 60000, "went back to 140 s");
     await page.click("#undone .reapply");
@@ -1753,6 +1833,20 @@ for (const name of browsers) {
     s = await settledState(page);
     refused = await refusedRows();
     check(s.applied === 2 && refused.length === 1 && /halted/.test(refused[0].text), `${name}: J8 re-applied at their instants the two interventions are applied again and the same order is refused`, { applied: s.applied, refused });
+    // No identifier in the default timeline, in either language (RFC 015 rule 16): a halt, a
+    // resume, the shock, the checkpoints and the run's end are sentences.
+    const rowTexts = () => page.$$eval("#timeline li.row", (lis) => lis.map((li) => [".kind", ".who", ".code", ".detail"].map((c) => li.querySelector(c).textContent).join(" | ")));
+    const identifier = /[a-z]+[-_=][a-z]|[a-z]\.[a-z]|\b(control|halted|seq|len|state|trading\b.*=|model-price)\b/;
+    const englishRows = await rowTexts();
+    check(englishRows.some((t) => /trading halted/.test(t)) && englishRows.some((t) => /trading resumed/.test(t)) && englishRows.some((t) => /model price moved to 110\.00 CR/.test(t)) && englishRows.some((t) => /The run ended/.test(t)) && !englishRows.some((t) => /state=|seq=|trading [0-9]|market\.|checkpoint\.|run\.ended/.test(t)), `${name}: J8 the timeline says a halt, a resume, the shock and the run's end in words`, { rows: englishRows.filter((t) => /trading|price|ended/.test(t)).slice(0, 8) });
+    await page.click("#lang-ja");
+    await sleep(600);
+    const japaneseRows = await rowTexts();
+    const listed = ((await page.textContent("#interventions")) || "").replace(/\s+/g, " ");
+    const named = japaneseRows.filter((t) => identifier.test(t));
+    check(japaneseRows.some((t) => /取引停止/.test(t)) && japaneseRows.some((t) => /取引再開/.test(t)) && japaneseRows.some((t) => /モデル価格を 110\.00 CR に変更/.test(t)) && named.length === 0 && /取引停止/.test(listed) && !identifier.test(listed), `${name}: J8 in Japanese the timeline and the interventions list hold no identifier`, { named: named.slice(0, 8), listed: listed.slice(0, 200) });
+    await page.click("#lang-en");
+    await sleep(300);
     // The run record with its trace, exported before anything else is done with the run.
     const labChain = s.chain;
     await page.check("#export-payloads");

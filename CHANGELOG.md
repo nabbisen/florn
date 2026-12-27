@@ -23,6 +23,15 @@ All notable changes to florn are recorded here. The format follows [Keep a Chang
 - **Loading a checkpoint no longer leaves the application asking for the trace without end**: it asked for the records from before the checkpoint, which the Host does not have.
 - **"Take down" is offered only where the Host accepts it** (a network's connections, and the actors on them), and an actor is no longer "faulted" before the first run.
 - **A time just under the next unit is not rounded into it**: 999999999ns read "1000 ms".
+- **The chart's cursor reaches every "no trade"**: the arrow keys stop once at a run of spans without a trade, which reads "no trade" from its first span's start to its last's end. 0.5.0 passed over them.
+- **A rise is told from a fall at every zoom** (RFC 017 rule 6): a candle's column is at least 8 pixels, bars being merged as bars into wider ones, its edges lie on pixels and a hollow body shows its inside. At 0.5.0's default zoom the two looked alike.
+- **The market's numbers say what they are** (rule 4): positions and profit and loss with sign and word, and quantities with "lots", in every inspector and decoded message.
+- **The timeline, the interventions list and the go-back dialog say the market's events in words**, in both languages: a halt, a resume, a move of the model price and the run's end were written as identifiers. A notice is its sentence, and the flow's fields are labelled.
+- **The chart's and the plots' layout**: the focus ring is drawn on the chart, the price axis's unit is not cut off, the ladder's ten levels are in view at 1500 by 1000, and the selected actor's name is not white on a pale ground (WCAG 1.4.3, 2.4.7).
+- **A message's payload and decoded fields are its own**: an answer that arrives after another message was selected is dropped.
+- **The runner writes an instant once**: five sentences read "tick tick".
+- "1 bar", not "1 bars"; one Japanese word for a span without a trade.
+- **The chart fills sooner after a move back**: from the instant reached backward, only as far as the chart can hold, so that its latest bars are there first.
 
 ## [0.5.0] - 2026-12-23
 

@@ -37,6 +37,9 @@ pub struct Entry {
     pub metered: u64,
     /// An event's or report's detail as `key=value` pairs; a notice's parameters likewise.
     pub detail: String,
+    /// A notice's parameters as the Host gave them, from which the shell writes its sentence in
+    /// the person's language; empty for every other kind.
+    pub params: Vec<(String, Value)>,
     /// The committed sends of an activation, for the message inspector.
     pub sends: Vec<SendSummary>,
     /// The trace record's index, for entries of the trace.
@@ -57,7 +60,19 @@ pub struct Sent {
 
 /// The classes of an activation that an actor's send caused: the core's messages, the network's
 /// frames and the market's arrivals and reports. By the names the Host says them under.
-const DELIVERIES: [&str; 4] = ["message", "frame", "arrival", "report"];
+pub const DELIVERIES: [&str; 4] = ["message", "frame", "arrival", "report"];
+/// Every other class: an event no actor's send is delivered by. A domain's new class is named
+/// here or in [`DELIVERIES`]; a test holds the two lists to the domains.
+pub const NOT_DELIVERIES: [&str; 8] = [
+    "control",
+    "timer",
+    "link-state",
+    "frame-dropped",
+    "advance",
+    "sample",
+    "condition",
+    "notice",
+];
 
 /// What a filter leaves out by code: the entries of one code whose detail holds every one of the
 /// pairs (`key=value`, whole words). A domain's default view uses it for a row that is a code and
@@ -169,6 +184,7 @@ impl Timeline {
                     code: String::new(),
                     metered: *metered,
                     detail: String::new(),
+                    params: Vec::new(),
                     sends: sends.clone(),
                     record,
                     delivered: self.sent.get(&(*origin, *seq)).cloned(),
@@ -191,6 +207,7 @@ impl Timeline {
                     code: code.clone(),
                     metered: *metered,
                     detail: format!("parameter={parameter}"),
+                    params: Vec::new(),
                     sends: Vec::new(),
                     record,
                     delivered: None,
@@ -204,6 +221,7 @@ impl Timeline {
                     code: String::new(),
                     metered: 0,
                     detail: format!("seq={seq} len={len}"),
+                    params: Vec::new(),
                     sends: Vec::new(),
                     record,
                     delivered: None,
@@ -238,6 +256,7 @@ impl Timeline {
                 code: kind,
                 metered: 0,
                 detail: pairs(&c.payload),
+                params: Vec::new(),
                 sends: Vec::new(),
                 record: None,
                 delivered: None,
@@ -273,6 +292,7 @@ impl Timeline {
                     code: event,
                     metered: 0,
                     detail,
+                    params: Vec::new(),
                     sends: Vec::new(),
                     record: None,
                     delivered: None,
@@ -296,6 +316,7 @@ impl Timeline {
                         code: n.code.clone(),
                         metered: 0,
                         detail,
+                        params: n.params.clone(),
                         sends: Vec::new(),
                         record: None,
                         delivered: None,
@@ -316,6 +337,7 @@ impl Timeline {
             code: channel.into(),
             metered: 0,
             detail: pairs(fields),
+            params: Vec::new(),
             sends: Vec::new(),
             record: None,
             delivered: None,

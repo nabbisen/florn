@@ -57,38 +57,109 @@ fn a_span_with_no_trade_reads_as_the_span_and_not_as_the_bar_before_it() {
     assert_eq!((r.from, r.to, r.bar), (40, 50, None));
 }
 
+/// The stops of the three bars with the run past them at 45: 0, 10, the empty 20 to 30, 30, and
+/// the span in progress 40 to 50.
+fn case_stops() -> Vec<Reading> {
+    stops(&case(), 10, at(Some(45), 10_000), None, None)
+}
+
+fn spans(stops: &[Reading]) -> Vec<(u64, u64, bool)> {
+    stops
+        .iter()
+        .map(|s| (s.from, s.to, s.bar.is_some()))
+        .collect()
+}
+
 #[test]
-fn the_arrows_move_by_one_bar_and_cross_a_gap_to_the_next_bar() {
-    let bars = case();
-    assert_eq!(moved(&bars, 0, 1), Some(10));
-    assert_eq!(moved(&bars, 10, 1), Some(30), "the gap is not a stop");
-    assert_eq!(moved(&bars, 30, -1), Some(10));
-    assert_eq!(moved(&bars, 10, -1), Some(0));
+fn a_run_of_ended_spans_with_no_trade_is_one_stop_from_its_first_start_to_its_last_end() {
+    assert_eq!(
+        spans(&case_stops()),
+        [
+            (0, 10, true),
+            (10, 20, true),
+            (20, 30, false),
+            (30, 40, true),
+            (40, 50, false),
+        ]
+    );
+    assert!(case_stops()[4].pending);
+    // Many spans without a trade, before the first bar and after the last: one stop each.
+    let late: Vec<Bar> = case()
+        .into_iter()
+        .map(|b| Bar {
+            start: b.start + 1_000,
+            end: b.end + 1_000,
+            ..b
+        })
+        .collect();
+    let all = stops(&late, 10, at(Some(5_000), 10_000), None, None);
+    assert_eq!(
+        spans(&all),
+        [
+            (0, 1_000, false),
+            (1_000, 1_010, true),
+            (1_010, 1_020, true),
+            (1_020, 1_030, false),
+            (1_030, 1_040, true),
+            (1_040, 5_000, false),
+            (5_000, 5_010, false),
+        ]
+    );
+}
+
+#[test]
+fn a_run_stops_where_what_can_be_said_of_its_spans_changes() {
+    // No bar at all: spans ending by 35 are not held, those from the one holding 72 may lack
+    // a bar, and between them there was no trade.
+    let all = stops(&[], 10, at(Some(105), 10_000), Some(35), Some(72));
+    let said: Vec<_> = all
+        .iter()
+        .map(|s| (s.from, s.to, s.not_held, s.incomplete, s.pending))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (0, 30, true, false, false),
+            (30, 70, false, false, false),
+            (70, 100, false, true, false),
+            (100, 110, false, false, true),
+        ]
+    );
+    assert!(stops(&[], 10, at(None, 100), None, None).is_empty());
+}
+
+#[test]
+fn the_arrows_move_by_one_stop_and_a_run_without_trades_is_one() {
+    let s = case_stops();
+    assert_eq!(moved(&s, 0, 1), Some(10));
+    assert_eq!(moved(&s, 10, 1), Some(20), "the gap is a stop");
+    assert_eq!(moved(&s, 20, 1), Some(30));
+    assert_eq!(moved(&s, 30, -1), Some(20));
+    assert_eq!(moved(&s, 20, -1), Some(10));
     // From the middle of a bar, a step is to its neighbour, not to its own start.
-    assert_eq!(moved(&bars, 15, 1), Some(30));
-    assert_eq!(moved(&bars, 15, -1), Some(0));
-    // From the gap, the nearest bar each way.
-    assert_eq!(moved(&bars, 25, 1), Some(30));
-    assert_eq!(moved(&bars, 25, -1), Some(10));
+    assert_eq!(moved(&s, 15, 1), Some(20));
+    assert_eq!(moved(&s, 15, -1), Some(0));
+    assert_eq!(moved(&s, 25, 1), Some(30));
+    assert_eq!(moved(&s, 25, -1), Some(10));
 }
 
 #[test]
-fn the_ends_hold_and_a_page_is_as_many_bars_as_asked() {
-    let bars = case();
-    assert_eq!(moved(&bars, 30, 1), Some(30));
-    assert_eq!(moved(&bars, 0, -1), Some(0));
-    assert_eq!(moved(&bars, 0, 2), Some(30));
-    assert_eq!(moved(&bars, 0, 50), Some(30));
-    assert_eq!(moved(&bars, 35, -2), Some(0));
+fn the_ends_hold_and_a_page_is_as_many_stops_as_asked() {
+    let s = case_stops();
+    assert_eq!(moved(&s, 40, 1), Some(40));
+    assert_eq!(moved(&s, 0, -1), Some(0));
+    assert_eq!(moved(&s, 0, 2), Some(20));
+    assert_eq!(moved(&s, 0, 50), Some(40));
+    assert_eq!(moved(&s, 35, -2), Some(10));
     assert_eq!(moved(&[], 0, 1), None);
-    assert_eq!(moved(&bars, 0, 0), None);
+    assert_eq!(moved(&s, 0, 0), None);
 }
 
 #[test]
-fn home_and_end_are_the_first_and_the_last_bar() {
-    let bars = case();
-    assert_eq!(end_of(&bars, false), Some(0));
-    assert_eq!(end_of(&bars, true), Some(30));
+fn home_and_end_are_the_first_and_the_last_stop() {
+    let s = case_stops();
+    assert_eq!(end_of(&s, false), Some(0));
+    assert_eq!(end_of(&s, true), Some(40));
     assert_eq!(end_of(&[], true), None);
 }
 

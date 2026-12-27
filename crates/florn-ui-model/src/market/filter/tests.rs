@@ -15,6 +15,7 @@ fn entry(kind: Kind) -> Entry {
         code: String::new(),
         metered: 0,
         detail: String::new(),
+        params: Vec::new(),
         sends: Vec::new(),
         record: None,
         delivered: None,
@@ -68,6 +69,7 @@ fn notice(code: &str, detail: &str) -> Entry {
     Entry {
         code: code.into(),
         detail: detail.into(),
+        params: Vec::new(),
         ..entry(Kind::Notice)
     }
 }

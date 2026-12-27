@@ -65,6 +65,13 @@ pub struct MessageInspector {
     pub pending: bool,
 }
 
+impl MessageInspector {
+    /// Whether this is the message an answer was asked for, by its entry and its payload's digest.
+    pub(crate) fn is(&self, (entry, digest): &(usize, String)) -> bool {
+        self.entry == *entry && self.send.as_ref().is_some_and(|s| s.digest == *digest)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WorldInspector {
     pub domains: Vec<String>,

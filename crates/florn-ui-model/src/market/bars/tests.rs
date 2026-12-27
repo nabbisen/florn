@@ -14,6 +14,13 @@ const VENUE: u32 = 4;
 const SPAN: u64 = 10;
 const PLACE: u16 = 1;
 
+fn merged_bars(bars: &[Bar], column: u64, from: u64, to: u64) -> Vec<Bar> {
+    candles(bars, column, SPAN, from, to)
+        .into_iter()
+        .map(|c| c.bar)
+        .collect()
+}
+
 fn actor(id: u32, name: &str, builtin: Option<&str>) -> ActorSummary {
     ActorSummary {
         id,
@@ -241,7 +248,7 @@ fn bars_merged_into_one_column_are_the_first_open_the_highest_high_the_lowest_lo
         Some(&inspection(Some([40, 91, 95, 91, 94, 5, 3]))),
     );
     // The window 0 to 49 in one column: one bar of the whole.
-    let merged = merge(&bars, 0, 49, 1);
+    let merged = merged_bars(&bars, 50, 0, 49);
     assert_eq!(
         merged,
         [Bar {
@@ -270,7 +277,7 @@ fn two_columns_split_the_bars_by_where_each_begins() {
     );
     // 50 ticks in 2 columns of 25: bars 1 and 2 begin at 0 and 10, bar 3 at 30 and the one in
     // progress at 40.
-    let merged = merge(&bars, 0, 49, 2);
+    let merged = merged_bars(&bars, 25, 0, 49);
     assert_eq!(merged.len(), 2);
     assert_eq!(
         merged[0],
@@ -308,7 +315,7 @@ fn two_columns_split_the_bars_by_where_each_begins() {
 fn bars_that_each_have_their_own_column_are_not_merged() {
     let bars = closed(&set_with(&REPORTS), VENUE, SPAN);
     // 50 columns for 50 ticks: one tick each.
-    assert_eq!(merge(&bars, 0, 49, 50), bars);
+    assert_eq!(merged_bars(&bars, 1, 0, 49), bars);
 }
 
 #[test]
@@ -318,7 +325,7 @@ fn a_merge_is_not_the_extremes_of_each_field_on_its_own() {
     // is the minimum or the maximum of its field over the two.
     let a = bar(0, [10, 25, 10, 20], 1);
     let b = bar(10, [5, 9, 3, 8], 1);
-    let m = merge(&[a, b], 0, 19, 1);
+    let m = merged_bars(&[a, b], 20, 0, 19);
     assert_eq!((m[0].open, m[0].close), (10, 8));
     assert_eq!((m[0].high, m[0].low), (25, 3));
 }
@@ -327,7 +334,7 @@ fn a_merge_is_not_the_extremes_of_each_field_on_its_own() {
 fn only_the_bars_that_reach_the_window_are_kept() {
     let bars = closed(&set_with(&REPORTS), VENUE, SPAN);
     // A window from 12 to 35 touches bar 2 (10 to 20) and bar 3 (30 to 40), not bar 1 (0 to 10).
-    let got = merge(&bars, 12, 35, 24);
+    let got = merged_bars(&bars, 1, 12, 35);
     assert_eq!(got, [bars[1], bars[2]]);
 }
 
@@ -347,11 +354,11 @@ fn a_merged_volume_is_marked_only_when_a_part_merged_in_was() {
         approximate,
         ..bar(start, [10, 12, 9, 11], 0)
     };
-    let sum = merge(
+    let sum = merged_bars(
         &[part(0, 1 << 23, false), part(10, 1 << 23, false)],
+        20,
         0,
         19,
-        1,
     );
     assert_eq!(
         (sum[0].volume, sum[0].volume_approximate()),
@@ -362,7 +369,7 @@ fn a_merged_volume_is_marked_only_when_a_part_merged_in_was() {
         [part(0, 1 << 24, true), part(10, 1, false)],
         [part(0, 1, false), part(10, 1 << 24, true)],
     ] {
-        let m = merge(&parts, 0, 19, 1);
+        let m = merged_bars(&parts, 20, 0, 19);
         assert_eq!(m.len(), 1);
         assert!(m[0].volume_approximate());
     }
@@ -419,4 +426,33 @@ fn the_bars_rebuilt_from_the_trace_equal_the_live_ones() {
 fn the_series_the_view_reads_are_the_ones_the_domain_declares() {
     let declared: Vec<u8> = Drawn::MARKET.builtins.iter().map(|b| b.index).collect();
     assert_eq!(declared, [SERIES.as_slice(), &[TRADES]].concat());
+}
+
+#[test]
+fn a_column_is_whole_spans_at_least_the_minimum_wide() {
+    // 100 bars of 10 over 800 pixels: 8 pixels each, unmerged. Over 799, two spans a column.
+    assert_eq!(column_ticks(10, 1_000, 800), 10);
+    assert_eq!(column_ticks(10, 1_000, 799), 20);
+    assert_eq!(column_ticks(10, 10_000, 800), 100);
+    assert_eq!(column_ticks(10, 5, 800), 10, "never under one span");
+}
+
+#[test]
+fn a_column_the_window_cuts_joins_the_whole_one_beside_it() {
+    let bars: Vec<Bar> = (0..10).map(|k| bar(k * 10, [10, 12, 9, 11], 1)).collect();
+    // Columns of 30 over 0 to 99: whole ones at 0, 30 and 60, and 90 to 100 cut short.
+    let got = candles(&bars, 30, SPAN, 0, 99);
+    let said: Vec<_> = got.iter().map(|c| (c.from, c.to, c.bar.volume)).collect();
+    assert_eq!(said, [(0, 30, 3), (30, 60, 3), (60, 100, 4)]);
+    // A window that begins inside a column: its bars join the next.
+    let got = candles(&bars, 30, SPAN, 20, 89);
+    let said: Vec<_> = got.iter().map(|c| (c.from, c.to, c.bar.volume)).collect();
+    assert_eq!(said, [(20, 60, 4), (60, 90, 3)]);
+    // A window that holds no whole column is one column.
+    let got = candles(&bars, 300, SPAN, 0, 99);
+    assert_eq!((got.len(), got[0].from, got[0].to), (1, 0, 100));
+    // A column of one span is its bar's own, at an edge too.
+    let got = candles(&bars, SPAN, SPAN, 5, 24);
+    let said: Vec<_> = got.iter().map(|c| (c.from, c.to)).collect();
+    assert_eq!(said, [(0, 10), (10, 20), (20, 30)]);
 }

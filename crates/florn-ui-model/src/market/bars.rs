@@ -10,9 +10,9 @@
 //! carried as floats of 32 bits, which are the integers below 2^24; every price is below it
 //! (RFC 015 rule 6), and a volume from it on is marked, never shown as exact (rule 3).
 //!
-//! Bars are merged **as bars** when there are more of them than pixel columns: the first open, the
-//! highest high, the lowest low, the last close, the volumes summed. Never the minimum and the
-//! maximum of each field on its own, which has no meaning for an open or a close.
+//! Bars are merged **as bars** when a candle of one would be too narrow to read (RFC 017 rule 6):
+//! the first open, the highest high, the lowest low, the last close, the volumes summed. Never the
+//! minimum and the maximum of each field on its own, which has no meaning for an open or a close.
 use std::collections::BTreeMap;
 
 use florn_control::message::{InspectValue, Inspection};
@@ -160,20 +160,69 @@ pub fn all(series: &SeriesSet, venue: u32, span: u64, inspection: Option<&Inspec
     bars
 }
 
-/// The bars that reach the window `from` to `to`, in `columns` pixel columns: bars that begin in
-/// one column are merged into one bar, as bars (the first open, the highest high, the lowest low,
-/// the last close, the volumes summed; it covers from the first's start to the last's end). A
-/// bar that reaches into the window from before it counts in the first column. At most one bar for
-/// each column comes back, so what is drawn grows with the width and not with the bars.
-pub fn merge(bars: &[Bar], from: u64, to: u64, columns: usize) -> Vec<Bar> {
-    let columns = columns.max(1) as u128;
-    let span = u128::from(to.max(from) - from) + 1;
-    let column = |start: u64| (u128::from(start.saturating_sub(from)) * columns / span) as usize;
-    let mut out: Vec<(usize, Bar)> = Vec::new();
+/// The least a candle's column is, in pixels: its body is then wide enough to show a hollow
+/// inside (RFC 017 rule 6: 3 pixels within the outline).
+pub const COLUMN_PX: u32 = 8;
+
+/// A candle: a bar, or several merged as one, and the stretch of the run its column covers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Candle {
+    pub bar: Bar,
+    /// The column covers `from` to `to`, `to` exclusive.
+    pub from: u64,
+    pub to: u64,
+}
+
+/// How long a stretch of the run one candle covers, so that its column is at least
+/// [`COLUMN_PX`] wide in a window of `window` ticks over `pixels` pixels: a whole number of bar
+/// spans.
+pub fn column_ticks(span: u64, window: u64, pixels: usize) -> u64 {
+    let span = span.max(1);
+    let spans = (u128::from(COLUMN_PX) * u128::from(window))
+        .div_ceil(pixels.max(1) as u128 * u128::from(span));
+    u64::try_from(spans.max(1) * u128::from(span)).unwrap_or(u64::MAX)
+}
+
+/// The candles of the bars that reach the window `from` to `to`, a column of `column` ticks each,
+/// for bars of `span` ticks. A column of one span is its bar's own. A longer one begins at a
+/// multiple of its length, so that the candles stay as they are while the window slides; bars
+/// that begin in one column are merged as bars (the first open, the highest high, the lowest
+/// low, the last close, the volumes summed; the bar covers from the first's start to the last's
+/// end). A column the window cuts at an edge would be too narrow: its bars join the whole column
+/// beside it, which then reaches the edge.
+pub fn candles(bars: &[Bar], column: u64, span: u64, from: u64, to: u64) -> Vec<Candle> {
+    let column = column.max(1);
+    let merged = column > span.max(1);
+    let end = to.saturating_add(1);
+    // The first and the last column the window holds whole; with none, one column of the window.
+    let first = from.div_ceil(column);
+    let last = (end / column).checked_sub(1).filter(|&l| l >= first);
+    let index = |start: u64| match last {
+        Some(last) => (start / column).clamp(first, last),
+        None => first,
+    };
+    let extent = |i: u64, b: &Bar| {
+        if !merged {
+            return (b.start, b.end);
+        }
+        match last {
+            Some(last) => (
+                if i == first { from } else { i * column },
+                if i == last {
+                    end
+                } else {
+                    (i + 1).saturating_mul(column)
+                },
+            ),
+            None => (from, end),
+        }
+    };
+    let mut out: Vec<(u64, Candle)> = Vec::new();
     for b in bars.iter().filter(|b| b.end > from && b.start <= to) {
-        let c = column(b.start);
+        let i = if merged { index(b.start) } else { b.start };
         match out.last_mut() {
-            Some((col, m)) if *col == c => {
+            Some((at, c)) if *at == i => {
+                let m = &mut c.bar;
                 m.end = b.end;
                 m.high = m.high.max(b.high);
                 m.low = m.low.min(b.low);
@@ -183,10 +232,13 @@ pub fn merge(bars: &[Bar], from: u64, to: u64, columns: usize) -> Vec<Bar> {
                 m.trades = m.trades.zip(b.trades).map(|(a, b)| a.saturating_add(b));
                 m.in_progress = b.in_progress;
             }
-            _ => out.push((c, *b)),
+            _ => {
+                let (from, to) = extent(i, b);
+                out.push((i, Candle { bar: *b, from, to }));
+            }
         }
     }
-    out.into_iter().map(|(_, b)| b).collect()
+    out.into_iter().map(|(_, c)| c).collect()
 }
 
 #[cfg(test)]

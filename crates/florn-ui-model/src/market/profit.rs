@@ -3,9 +3,9 @@
 //! contest and moves rows under the reader), the agents first and, below them, the model's flow.
 //! A row holds the position in lots and the profit and loss, which is **"no price yet" before the
 //! first trade** (RFC 016 rule 11) and never zero, and for an agent that has faulted its time: the
-//! word "faulted" is the shell's, the row's position and profit and loss stay as at the fault
-//! (RFC 017's test of a faulted row). Cash is in the inspector, not here: a beginner would read it
-//! as a loss after an ordinary buy.
+//! word "faulted" is the shell's. Its position and cash stay as at the fault (it trades no more),
+//! and its profit and loss goes on following the mark, as the venue values the position it holds.
+//! Cash is in the inspector, not here: a beginner would read it as a loss after an ordinary buy.
 use florn_control::message::ScenarioSummary;
 use florn_control::message::{Amount, InspectCell, InspectValue, Inspection};
 

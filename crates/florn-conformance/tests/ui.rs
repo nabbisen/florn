@@ -277,6 +277,51 @@ fn j3_a_link_intervention_is_listed_applied_reconverges_and_replays() {
         .as_ref()
         .expect("the domain decodes distance-vector");
     assert!(decoded.iter().any(|(k, _)| k == "sender"), "{decoded:?}");
+    // Another message is selected before the first one's answers are in: each answer meets the
+    // message it was asked for, and the one shown ends with its own bytes and fields.
+    let first = (payload.clone(), decoded.clone());
+    let digest = m.send.as_ref().expect("the send").digest.clone();
+    let other = vm
+        .timeline
+        .entries
+        .iter()
+        .position(|e| {
+            e.kind == Kind::Activation && e.sends.first().is_some_and(|s| s.digest != digest)
+        })
+        .expect("a send of another payload");
+    let shown = |vm: &ViewModel| match &vm.inspector {
+        Inspector::Message(m) => (m.entry, m.payload.clone(), m.decoded.clone(), m.pending),
+        _ => panic!("a message inspector"),
+    };
+    let choose = |vm: &mut ViewModel, entry| {
+        vm.select(Selection::Message {
+            entry,
+            send: Some(0),
+        });
+    };
+    choose(&mut vm, other);
+    pump(&mut c, &mut vm);
+    let alone = shown(&vm);
+    assert_ne!(alone.1.as_ref(), Some(&first.0), "other bytes");
+    choose(&mut vm, entry);
+    choose(&mut vm, other);
+    // Answer by answer: at no time does the message shown hold the other one's.
+    loop {
+        let out = vm.take_outbox();
+        if out.is_empty() {
+            break;
+        }
+        for m in out {
+            for reply in c.handle(Envelope::new(m)) {
+                vm.apply(&reply);
+                let (at, payload, decoded, _) = shown(&vm);
+                assert_eq!(at, other);
+                assert!(payload.is_none() || payload == alone.1, "{payload:?}");
+                assert!(decoded.is_none() || decoded == alone.2, "{decoded:?}");
+            }
+        }
+    }
+    assert_eq!(shown(&vm), alone);
     // Export the record and replay it: the comparison matches and the interventions apply.
     vm.confirm_export(ExportKind::RunRecord {
         trace: true,
@@ -980,4 +1025,39 @@ fn a_draft_that_dropped_a_built_in_is_not_applied() {
     assert!(vm2.draft.dropped.is_empty() && vm2.draft.can_apply());
     vm2.load_draft();
     assert!(!vm2.take_outbox().is_empty(), "a whole draft is applied");
+}
+
+#[test]
+fn every_domains_event_class_is_named_as_a_delivery_or_not() {
+    use florn_host::domain::Domain;
+    use florn_ui_model::timeline::{DELIVERIES, NOT_DELIVERIES};
+    let each: [Box<dyn Domain>; 3] = [
+        Box::new(florn_domain_network::NetworkDomain::new()),
+        Box::new(florn_domain_circuit::CircuitDomain::new(
+            florn_domain_circuit::Limits::native(),
+        )),
+        Box::new(florn_domain_market::MarketDomain::new(Vec::new())),
+    ];
+    // The domains listed here are the ones the Host is built with.
+    let mut held: Vec<&str> = host::domains().others("").iter().map(|d| d.name).collect();
+    let mut listed: Vec<&str> = each.iter().map(|d| d.name()).collect();
+    held.sort_unstable();
+    listed.sort_unstable();
+    assert_eq!(held, listed);
+    // The core's three, then each domain's.
+    let classes = ["control", "timer", "message"]
+        .into_iter()
+        .chain(each.iter().flat_map(|d| d.classes()).map(|(_, name)| name));
+    let mut named = 0;
+    for class in classes {
+        let lists =
+            usize::from(DELIVERIES.contains(&class)) + usize::from(NOT_DELIVERIES.contains(&class));
+        assert_eq!(lists, 1, "{class} is named in {lists} of the two lists");
+        named += 1;
+    }
+    assert_eq!(
+        named,
+        DELIVERIES.len() + NOT_DELIVERIES.len(),
+        "a name no domain has"
+    );
 }

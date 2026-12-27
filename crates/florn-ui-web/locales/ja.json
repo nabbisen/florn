@@ -97,7 +97,7 @@
   "running": "動作中",
   "not_started": "未開始",
   "sends": "この行のメッセージ一覧",
-  "row_message": "行のメッセージ",
+  "row_message": "この行のメッセージ",
   "before_history": "この履歴より前に送信",
   "ports": "ポート",
   "faults": "この実行のフォールト",

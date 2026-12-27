@@ -409,8 +409,12 @@ pub struct ViewModel {
     window_pending: bool,
     /// The samples the display dropped, and the fill that makes them good (RFC 017 rule 3).
     gap: gap::Gap,
-    /// A `payload` or `decode` answer on its way for the message inspector.
-    message_pending: Option<usize>,
+    /// The `payload` and `decode` queries on their way, oldest first, each as the message it was
+    /// asked for (its timeline entry and its payload's digest). The Host answers in the order it
+    /// is asked, so each answer is matched to its own query and dropped when another message is
+    /// shown by then.
+    payload_asked: VecDeque<(usize, String)>,
+    decode_asked: VecDeque<(usize, String)>,
     /// A `load-scenario` on its way: its refusals go to the draft's fields.
     loading_draft: bool,
     /// A scenario a person opened (a lab or a file) is on its way: its answer sets the pace. It holds
@@ -834,7 +838,6 @@ impl ViewModel {
     /// types into them (rule 39).
     pub fn select(&mut self, s: Selection) {
         self.selection = s;
-        self.message_pending = None;
         self.inspector = match s {
             Selection::None => Inspector::None,
             Selection::Actor(id) => self.actor_inspector(id),
@@ -1138,7 +1141,7 @@ impl ViewModel {
             pending: send.is_some(),
         };
         if let Some(s) = send {
-            self.message_pending = Some(entry);
+            self.payload_asked.push_back((entry, s.digest.clone()));
             self.query(Query::Payload { digest: s.digest });
         }
         Inspector::Message(m)
@@ -1300,9 +1303,9 @@ impl ViewModel {
             Answer::Capacity(c) => self.capacity = Some(c.clone()),
             Answer::Support(s) => self.support = Some(s.clone()),
             Answer::Payload(bytes) => {
-                if let (Some(entry), Inspector::Message(m)) =
-                    (self.message_pending, &mut self.inspector)
-                    && m.entry == entry
+                let asked = self.payload_asked.pop_front();
+                if let (Some(asked), Inspector::Message(m)) = (asked, &mut self.inspector)
+                    && m.is(&asked)
                 {
                     m.payload = bytes.clone();
                     match (&m.protocol, bytes) {
@@ -1312,20 +1315,19 @@ impl ViewModel {
                                 payload: b.clone(),
                             };
                             if self.engine_trap.is_none() {
+                                self.decode_asked.push_back(asked);
                                 self.outbox.push(Message::Query(q));
                             }
                         }
-                        _ => {
-                            m.pending = false;
-                            self.message_pending = None;
-                        }
+                        _ => m.pending = false,
                     }
                 }
             }
             Answer::Decoded(fields) => {
+                let asked = self.decode_asked.pop_front();
                 let instrument = self.market_instrument();
-                if let Inspector::Message(m) = &mut self.inspector
-                    && self.message_pending.is_some()
+                if let (Some(asked), Inspector::Message(m)) = (asked, &mut self.inspector)
+                    && m.is(&asked)
                 {
                     m.decoded = match (&m.protocol, fields, instrument) {
                         (Some(p), Some(f), Some(i)) if p == market::decode::PROTOCOL => {
@@ -1334,7 +1336,6 @@ impl ViewModel {
                         _ => fields.clone(),
                     };
                     m.pending = false;
-                    self.message_pending = None;
                 }
             }
             Answer::Admitted {

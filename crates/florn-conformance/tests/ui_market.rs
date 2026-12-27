@@ -217,7 +217,10 @@ fn bars_merged_keep_the_first_open_the_last_close_the_extremes_and_the_volume() 
     run_to(&mut c, &mut vm, s.end);
     let entries = trace(&mut c, vm.run.records);
     let want = reported(&entries, venue_of(&vm), span(&vm));
-    let merged = bars::merge(&want, 0, s.end, 1);
+    let merged = bars::candles(&want, s.end + 1, 1, 0, s.end)
+        .into_iter()
+        .map(|c| c.bar)
+        .collect::<Vec<_>>();
     assert!(want.len() >= 2, "bars to merge");
     assert_eq!(merged.len(), 1);
     let m = merged[0];

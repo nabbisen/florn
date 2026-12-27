@@ -115,13 +115,13 @@ fn flat(items: &[Item]) -> Vec<&Item> {
         .collect()
 }
 
-/// The bodies of the price panel: rectangles inside the price panel's frame, tall enough to be one.
-/// (Volume columns are filled in their own grey; the frames have no fill and no height here.)
+/// The bodies of the price panel, each with whether it is filled in the ink (a fall) or in the
+/// paper's colour (a rise). (Volume columns are filled in their own grey and have no outline.)
 fn bodies(scene: &Scene) -> Vec<(&[f32; 4], bool)> {
     rects(scene)
         .into_iter()
         .filter(|(_, _, stroke)| stroke.is_some_and(|s| s.color == INK))
-        .flat_map(|(r, fill, _)| r.iter().map(move |r| (r, fill.is_some())))
+        .flat_map(|(r, fill, _)| r.iter().map(move |r| (r, *fill == Some(INK))))
         .collect()
 }
 
@@ -140,10 +140,10 @@ fn a_rise_is_hollow_and_a_fall_is_filled_in_the_same_ink() {
     // inside and the two are told apart by shape and not by colour.
     let ink = |i: &Item| matches!(i, Item::Rects { stroke: Some(s), .. } if s.color == INK);
     assert!(flat(&scene.items).into_iter().filter(|i| ink(i)).count() >= 2);
-    assert_eq!(rects_fill_colours(&scene), vec![INK]);
+    assert_eq!(rects_fill_colours(&scene), vec![PAPER, INK]);
 }
 
-/// The fill colours of the bodies: only the ink.
+/// The fill colours of the bodies: the paper for a hollow one, the ink for a filled one.
 fn rects_fill_colours(scene: &Scene) -> Vec<Color> {
     let mut v: Vec<Color> = rects(scene)
         .into_iter()
@@ -189,9 +189,9 @@ fn a_bar_covers_the_span_before_its_report() {
     let scene = market(&vm);
     let [x, _, w, _] = *bodies(&scene)[0].0;
     let vp = vm.plots.viewport;
-    // The body lies inside 20 to 30 and is centred on it.
+    // The body lies inside 20 to 30 and is centred on it, to the pixel.
     assert!(x >= vp.x_of(20) && x + w <= vp.x_of(30), "{x} {w}");
-    assert!((x + w / 2.0 - (vp.x_of(20) + vp.x_of(30)) / 2.0).abs() < 0.01);
+    assert!((x + w / 2.0 - (vp.x_of(20) + vp.x_of(30)) / 2.0).abs() <= 1.0);
 }
 
 #[test]
@@ -263,22 +263,27 @@ fn before_a_trade_there_is_no_last_price_line_and_no_candle() {
 }
 
 #[test]
-fn a_scene_has_at_most_a_few_objects_for_each_pixel_column_however_many_bars() {
-    // 50 bars in a window of 100 ticks, 5 pixels each, then 1,000 of them in 4 pixels each: merged
-    // as bars so that what is drawn grows with the width, not with the bars.
-    let few: Vec<_> = (1..=50u64)
-        .map(|n| (n * 2, [100, 110, 90, 105], 1))
-        .collect();
-    let mut vm = model(&few);
-    vm.plots.viewport.span = 100;
-    let a = market(&vm).objects();
-    let many: Vec<_> = (1..=1_000u64)
-        .map(|n| (n, [100 + (n % 7) as i64, 120, 80, 100 + (n % 5) as i64], 1))
-        .collect();
-    let mut big = model(&many);
-    big.plots.viewport.span = 1_000;
+fn a_scene_has_at_most_a_few_objects_for_each_column_however_many_bars() {
+    // Ten bars in a window of 100 ticks, then 1,000 of them in one of 10,000: merged as bars so
+    // that what is drawn grows with the width, not with the bars.
+    let run = |n: u64| {
+        let bars: Vec<_> = (1..=n)
+            .map(|k| {
+                (
+                    k * 10,
+                    [100 + (k % 7) as i64, 120, 80, 100 + (k % 5) as i64],
+                    1,
+                )
+            })
+            .collect();
+        let mut vm = model(&bars);
+        vm.plots.viewport.span = n * 10;
+        vm
+    };
+    let a = market(&run(10)).objects();
+    let big = run(1_000);
     let b = market(&big).objects();
-    let columns = big.plots.viewport.columns();
+    let columns = big.plots.viewport.columns() / bars::COLUMN_PX as usize + 1;
     assert!(
         b <= columns * PER_COLUMN + FIXED,
         "{b} objects in {columns} columns"
@@ -467,4 +472,36 @@ fn the_fit_holds_the_whole_first_bar_and_the_description_counts_bars_not_columns
     let scene = market(&vm);
     assert_eq!(scene.description.series, 2, "the first bar is drawn");
     assert_eq!(bodies(&scene).len(), 2);
+}
+
+#[test]
+fn every_body_is_on_whole_pixels_and_at_least_three_wide_inside_however_far_out_the_zoom() {
+    // 1,000 bars that rise and fall, in windows that would give each from 8 pixels down to a
+    // fraction of one.
+    let many: Vec<_> = (1..=1_000u64)
+        .map(|n| {
+            let (o, c) = if n % 2 == 0 { (100, 130) } else { (130, 100) };
+            (n * 10, [o, 140, 90, c], 1)
+        })
+        .collect();
+    let mut vm = model(&many);
+    for span in [300, 1_000, 3_333, 10_000] {
+        vm.plots.viewport.span = span;
+        let scene = market(&vm);
+        let drawn = bodies(&scene);
+        assert!(!drawn.is_empty(), "{span}");
+        for ([x, y, w, h], _) in drawn {
+            assert!(*w >= 4.0 && (w / 2.0).fract() == 0.0, "{span}: width {w}");
+            assert_eq!((x.fract(), y.fract()), (0.5, 0.5), "{span}");
+            assert!(*h >= MIN_BODY_PX && h.fract() == 0.0, "{span}: height {h}");
+        }
+        // No two bodies touch.
+        let mut xs: Vec<_> = bodies(&scene).iter().map(|(r, _)| (r[0], r[2])).collect();
+        xs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert!(
+            xs.windows(2).all(|p| p[0].0 + p[0].1 + 1.0 <= p[1].0),
+            "{span}: {:?}",
+            xs.windows(2).find(|p| p[0].0 + p[0].1 + 1.0 > p[1].0)
+        );
+    }
 }

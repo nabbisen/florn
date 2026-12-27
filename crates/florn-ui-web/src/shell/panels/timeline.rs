@@ -1,13 +1,70 @@
 //! The timeline and the interventions (§3.5, §3.7).
-use super::{roving, tabindex};
+use super::{did, market_did, named, roving, tabindex};
 use crate::shell::i18n_gen::i18n::*;
-use crate::shell::{Shared, catalogue, lang_of};
-use florn_ui_model::Selection;
+use crate::shell::{Lang, Shared, catalogue, lang_of};
 use florn_ui_model::timeline::Kind;
+use florn_ui_model::{Selection, ViewModel};
 use leptos::prelude::*;
 
 /// The most rows the list holds: the last that the filter admits.
 const WINDOW: usize = 300;
+
+/// What a row of the list says of its entry, in the person's language: the class of an
+/// activation or a fault, who it is between, what happened and its detail. A notice is its
+/// sentence; an intervention and a scheduled change are what they do; a fault is its code's word.
+fn words(vm: &ViewModel, lang: Lang, i: usize) -> (String, String, String, String) {
+    let e = &vm.timeline.entries[i];
+    let class = match e.kind {
+        Kind::Activation | Kind::Fault => vm
+            .timeline
+            .class_name(e.class)
+            .map_or_else(String::new, |n| {
+                catalogue::known(lang, &format!("class.{n}")).unwrap_or_else(|| n.to_string())
+            }),
+        _ => String::new(),
+    };
+    let who = match (e.origin, e.target) {
+        (0, 0) => String::new(),
+        (o, t) if o == 0 || o == t => named(vm, lang, t),
+        (o, t) => format!("{} → {}", named(vm, lang, o), named(vm, lang, t)),
+    };
+    let (code, detail) = match e.kind {
+        Kind::Notice => (String::new(), catalogue::sentence(lang, &e.code, &e.params)),
+        Kind::Change => {
+            let fields: Vec<(String, String)> = e
+                .detail
+                .split(' ')
+                .filter_map(|p| p.split_once('='))
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+            match market_did(vm, lang, &e.code, &fields) {
+                Some(words) => (words, String::new()),
+                None => (catalogue::change_kind(lang, &e.code), e.detail.clone()),
+            }
+        }
+        // The trace names an intervention's instant; what it did the view heard when the Host
+        // applied it, and says nothing of one it did not hear.
+        Kind::Intervention => vm.intervention_at(i).map_or_else(
+            || {
+                (
+                    catalogue::label(lang, "timeline.unknown-intervention", &[]),
+                    String::new(),
+                )
+            },
+            |v| did(vm, lang, &v.kind, &v.content),
+        ),
+        Kind::Fault => (
+            catalogue::known(lang, &e.code).unwrap_or_else(|| e.code.clone()),
+            catalogue::label(
+                lang,
+                "timeline.fault-work",
+                &[("metered", catalogue::group(e.metered))],
+            ),
+        ),
+        _ => (e.code.clone(), e.detail.clone()),
+    };
+    (class, who, code, detail)
+}
 
 /// A row of the list: what it shows, and so what its key must hold. A row built for one record is
 /// not reused for another (a second scenario's entry has the same index as the first's), and the
@@ -19,10 +76,11 @@ struct Row {
     tick: u64,
     kind: Kind,
     class: String,
-    origin: String,
-    target: String,
+    who: String,
     code: String,
     detail: String,
+    /// The notice's code, which the row carries as an attribute and does not show.
+    data_code: String,
     has_send: bool,
     selected: bool,
 }
@@ -48,8 +106,8 @@ impl Row {
             self.tick,
             self.kind as u8,
             self.class.clone(),
-            self.origin.clone(),
-            self.target.clone(),
+            self.who.clone(),
+            self.data_code.clone(),
             self.code.clone(),
             self.detail.clone(),
             self.has_send,
@@ -96,26 +154,16 @@ pub(super) fn Timeline(shared: Shared) -> impl IntoView {
                     .iter()
                     .map(|&i| {
                         let e = &vm.timeline.entries[i];
-                        let name = |id: u32| {
-                            vm.topology
-                                .node(id)
-                                .map(|n| n.name.clone())
-                                .or_else(|| vm.topology.link(id).map(|l| l.name.clone()))
-                                .unwrap_or_else(|| id.to_string())
-                        };
+                        let (class, who, code, detail) = words(vm, lang_of(i18n.get_locale()), i);
                         Row {
                             i,
                             tick: e.at.tick,
                             kind: e.kind,
-                            class: vm.timeline.class_name(e.class).unwrap_or("").to_string(),
-                            origin: name(e.origin),
-                            target: name(e.target),
-                            code: if e.kind == Kind::Change {
-                                catalogue::change_kind(lang_of(i18n.get_locale()), &e.code)
-                            } else {
-                                e.code.clone()
-                            },
-                            detail: e.detail.clone(),
+                            class,
+                            who,
+                            code,
+                            detail,
+                            data_code: e.code.clone(),
                             has_send: !e.sends.is_empty() || vm.timeline.is_arrival(e),
                             selected: vm.timeline.selected == Some(i),
                         }
@@ -191,17 +239,18 @@ pub(super) fn Timeline(shared: Shared) -> impl IntoView {
             </div>
             <ol class="list rows" id="timeline" on:keydown=roving>
                 <For each=move || window.get() key=Row::key children=move |row| {
-                    let Row { i, tick, kind, class, origin, target, code, detail, has_send, selected } = row;
+                    let Row { i, tick, kind, class, who, code, detail, data_code, has_send, selected } = row;
                     let kind_text = kind_label(kind);
                     let kind_attr = kind_text.clone();
+                    let sentence = kind == Kind::Notice;
                     let select = move |_| sv.with_value(|s| if has_send { s.select(Selection::Message { entry: i, send: None }) } else { s.update(|vm| vm.timeline.selected = Some(i)) });
                     let tab = move || if stop.get() == i { "0" } else { "-1" };
                     view! {
-                        <li class="row" data-kind=kind_attr aria-selected=selected.to_string()>
+                        <li class="row" class:sentence=sentence data-kind=kind_attr data-code=data_code aria-selected=selected.to_string()>
                             <button type="button" tabindex=tab on:focus=move |_| focused.set(i) on:click=select>
                                 <span class="tick">{catalogue::group(tick)}</span>
                                 <span class="kind">{kind_text}" "{class}</span>
-                                <span class="who">{origin}" → "{target}</span>
+                                <span class="who">{who}</span>
                                 <span class="code">{code}</span>
                                 <span class="detail">{detail}</span>
                             </button>
@@ -224,13 +273,7 @@ pub(super) fn Interventions(shared: Shared) -> impl IntoView {
         rev.track();
         sv.with_value(|s| {
             s.read(|vm| {
-                let name = |id: u32| {
-                    vm.topology
-                        .node(id)
-                        .map(|n| n.name.clone())
-                        .or_else(|| vm.topology.link(id).map(|l| l.name.clone()))
-                        .unwrap_or_else(|| id.to_string())
-                };
+                let lang = lang_of(i18n.get_locale());
                 let list = |v: &[florn_ui_model::InterventionView]| {
                     v.iter()
                         .map(|i| {
@@ -259,14 +302,13 @@ pub(super) fn Interventions(shared: Shared) -> impl IntoView {
                                 .unwrap_or_else(|| {
                                     t_string!(i18n, interventions.pending).to_string()
                                 });
-                            (
-                                i.kind.clone(),
-                                name(i.target),
-                                florn_ui_model::timeline::pairs(&i.content),
-                                applied,
-                                reason,
-                                i.moves_when_kept(),
-                            )
+                            let (words, detail) = did(vm, lang, &i.kind, &i.content);
+                            let target = if vm.market_world() == Some(i.target) {
+                                String::new()
+                            } else {
+                                named(vm, lang, i.target)
+                            };
+                            (words, target, detail, applied, reason, i.moves_when_kept())
                         })
                         .collect::<Vec<_>>()
                 };

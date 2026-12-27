@@ -13,6 +13,7 @@
 use florn_control::message::Amount;
 
 use crate::amount::amount_number;
+use crate::market::actions::{MODEL_PRICE, TRADING};
 use crate::market::bars::Direction;
 use crate::market::profit::Profit;
 use crate::time::time_text;
@@ -183,8 +184,69 @@ pub fn itself(owner: &str) -> Phrase {
     Phrase::new("market.trade.itself").with("owner", owner.to_string())
 }
 
+/// The fields and columns of a market inspection that are quantities in lots.
+const IN_LOTS: [&str; 6] = [
+    "quantity",
+    "last-quantity",
+    "volume",
+    "max-order",
+    "max-position",
+    "max-size",
+];
+
+/// What the inspector says of a number of the market's inspection beyond its digits (rule 4): a
+/// position and a profit and loss carry their sign and a word, a quantity the word for lots. None
+/// for any other field or column: a price or an amount of money is written as it is, and a count
+/// is a count.
+pub fn inspected(name: &str, a: &Amount) -> Option<Phrase> {
+    match name {
+        "position" => Some(position(a.value)),
+        "profit-and-loss" => Some(profit(&Profit::Amount(a.clone()))),
+        n if IN_LOTS.contains(&n) => u64::try_from(a.value).ok().map(lots),
+        _ => None,
+    }
+}
+
+/// The profit and loss of a session that has no price to be valued at, which the venue's
+/// inspection gives as words of its own.
+pub fn inspected_word(name: &str, text: &str) -> Option<Phrase> {
+    (name == "profit-and-loss" && text == "no price yet").then(|| profit(&Profit::NoPriceYet))
+}
+
+/// What an intervention or a scheduled change of the market does, in words (RFC 015 rule 16):
+/// `kind` as the Host names it, `content` its fields as written. A view that was not told the
+/// fields says what kind of change it is. None for a kind that is not the market's.
+pub fn change(kind: &str, content: &[(String, String)]) -> Option<Phrase> {
+    let of = |name: &str| {
+        content
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.as_str())
+    };
+    match kind {
+        TRADING => Some(Phrase::new(match of("state") {
+            Some("halted") => "market.did.halt",
+            Some("open") => "market.did.resume",
+            _ => "market.did.trading",
+        })),
+        MODEL_PRICE => Some(match of("price") {
+            Some(p) => Phrase::new("market.did.model-price").with("price", spaced(p)),
+            None => Phrase::new("market.did.model-price.unsaid"),
+        }),
+        _ => None,
+    }
+}
+
+/// A price as it was written, `110.00CR`, with the space a price is shown with.
+fn spaced(price: &str) -> String {
+    match price.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')) {
+        Some(i) if i > 0 => format!("{} {}", &price[..i], price[i..].trim_start()),
+        _ => price.to_string(),
+    }
+}
+
 /// Every key the market's phrases use: the catalogue holds each in both languages.
-pub const KEYS: [&str; 26] = [
+pub const KEYS: [&str; 31] = [
     "market.lots.one",
     "market.lots.other",
     "market.position.long.one",
@@ -211,6 +273,11 @@ pub const KEYS: [&str; 26] = [
     "market.series.close",
     "market.series.volume",
     "market.series.trades",
+    "market.did.halt",
+    "market.did.resume",
+    "market.did.trading",
+    "market.did.model-price",
+    "market.did.model-price.unsaid",
 ];
 
 #[cfg(test)]

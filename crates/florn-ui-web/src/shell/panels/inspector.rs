@@ -1,12 +1,16 @@
 //! The inspector and the fields of a form (§3.6).
 use super::{roving, tabindex};
 use crate::shell::i18n_gen::i18n::*;
-use crate::shell::{Shared, catalogue, lang_of};
+use crate::shell::{Lang, Shared, catalogue, lang_of};
 use florn_ui_model::amount::amount_in_run;
 use florn_ui_model::fields::{Field, Problem};
 use florn_ui_model::florn_control::message::RunState;
-use florn_ui_model::florn_control::message::{InspectCell, InspectValue};
+use florn_ui_model::florn_control::message::{Amount, InspectCell, InspectValue};
 use florn_ui_model::florn_control::{ExportKind, Value};
+use florn_ui_model::market::{
+    self,
+    text::{self, Phrase},
+};
 use florn_ui_model::time::{number, seconds_text};
 use florn_ui_model::{Inspector, Selection, ViewModel};
 use leptos::prelude::*;
@@ -36,6 +40,11 @@ fn shown(name: String, value: Shown) -> AnyView {
     }
 }
 
+/// A phrase of the model as the catalogue says it, its times written as instants.
+fn phrase(lang: Lang, p: &Phrase, seconds_per_tick: f64) -> String {
+    catalogue::label(lang, p.key, &p.said(seconds_per_tick))
+}
+
 /// A field's problem as the catalogue says it.
 pub(super) fn problem_text(p: Problem) -> String {
     let i18n = use_i18n();
@@ -62,6 +71,30 @@ pub(super) fn FieldInput(
     let rev = shared.rev;
     let sv = StoredValue::new_local(shared.clone());
     let name = field.name.clone();
+    // A market's venue, flow and sessions have fields the catalogue names, as it names the other
+    // domains' inspected fields; a module's parameters are as the module declares them.
+    let builtin = sv.with_value(|s| {
+        s.read(|vm| match &vm.inspector {
+            Inspector::Actor(a) => a.summary.builtin.is_some(),
+            Inspector::Connection(_) => true,
+            _ => false,
+        } && vm.market_world().is_some())
+        .unwrap_or(false)
+    });
+    let said = {
+        let name = name.clone();
+        move || {
+            builtin
+                .then(|| {
+                    catalogue::known(
+                        lang_of(i18n.get_locale()),
+                        &format!("inspect.market.{name}"),
+                    )
+                })
+                .flatten()
+                .unwrap_or_else(|| name.clone())
+        }
+    };
     let name2 = name.clone();
     let prefix2 = prefix.clone();
     let id = format!("{prefix}-{name}");
@@ -93,7 +126,7 @@ pub(super) fn FieldInput(
     };
     view! {
         <div class="field">
-            <label for=id.clone()>{name.clone()}{unit}</label>
+            <label for=id.clone()>{said}{unit}</label>
             <input type="text" id=id value=field.text.clone()
                 on:compositionstart=move |_| c1.set(true)
                 on:compositionend=move |ev: web_sys::CompositionEvent| { c2.set(false); if let Some(t) = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) { on_type.run((index, t.value())); } }
@@ -273,7 +306,15 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
                     let decoded = m
                         .decoded
                         .as_ref()
-                        .map(|d| florn_ui_model::timeline::pairs(d))
+                        .map(|d| {
+                            // A market message's quantities are said in lots.
+                            if m.protocol.as_deref() == Some(market::decode::PROTOCOL) {
+                                let say = |p: &Phrase| phrase(lang(), p, vm.plots.seconds_per_tick);
+                                florn_ui_model::timeline::pairs(&market::decode::said(d, say))
+                            } else {
+                                florn_ui_model::timeline::pairs(d)
+                            }
+                        })
                         .unwrap_or_default();
                     let mut facts = vec![("origin", origin)];
                     match &m.send {
@@ -402,6 +443,23 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
                     return Vec::new();
                 };
                 let market = vm.market_world().is_some();
+                let spt = vm.plots.seconds_per_tick;
+                // A position, a profit and loss and a quantity of the market are said in words
+                // (RFC 017 rule 4); every other field is its value.
+                let amount = |name: &str, a: &Amount| match market
+                    .then(|| text::inspected(name, a))
+                    .flatten()
+                {
+                    Some(p) => phrase(lang(), &p, spt),
+                    None => amount_in_run(a, spt),
+                };
+                let said = |name: &str, t: &str| match market
+                    .then(|| text::inspected_word(name, t))
+                    .flatten()
+                {
+                    Some(p) => phrase(lang(), &p, spt),
+                    None => word(market, t),
+                };
                 let real = |value: f64, unit: &str| {
                     if unit.is_empty() {
                         number(value)
@@ -420,11 +478,9 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
                     .iter()
                     .map(|f| {
                         let value = match &f.value {
-                            InspectValue::Text(t) => Shown::Text(word(market, t)),
+                            InspectValue::Text(t) => Shown::Text(said(&f.name, t)),
                             InspectValue::Real { value, unit } => Shown::Text(real(*value, unit)),
-                            InspectValue::Amount(a) => {
-                                Shown::Text(amount_in_run(a, vm.plots.seconds_per_tick))
-                            }
+                            InspectValue::Amount(a) => Shown::Text(amount(&f.name, a)),
                             InspectValue::Table(t) => Shown::Table {
                                 columns: t.columns.iter().map(|c| field_name(c)).collect(),
                                 rows: t
@@ -432,14 +488,13 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
                                     .iter()
                                     .map(|row| {
                                         row.iter()
-                                            .map(|cell| match cell {
-                                                InspectCell::Text(t) => word(market, t),
+                                            .zip(&t.columns)
+                                            .map(|(cell, column)| match cell {
+                                                InspectCell::Text(t) => said(column, t),
                                                 InspectCell::Real { value, unit } => {
                                                     real(*value, unit)
                                                 }
-                                                InspectCell::Amount(a) => {
-                                                    amount_in_run(a, vm.plots.seconds_per_tick)
-                                                }
+                                                InspectCell::Amount(a) => amount(column, a),
                                             })
                                             .collect()
                                     })

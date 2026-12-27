@@ -12,7 +12,9 @@
 //! **A move back is a stop too.** The series let go of what they could not keep, and the way back
 //! writes the display only from the checkpoint it was replayed from, so what lies before is read
 //! again from the trace, up to the instant reached. Until it is read, a span there is one the
-//! chart does not hold, and no drop is claimed.
+//! chart does not hold, and no drop is claimed. That reading goes **backward from the instant**
+//! and ends when every series has all it can hold, so that the latest bars are there first and a
+//! long run's beginning is not read for a ring that cannot keep it.
 use florn_control::RunState;
 use florn_control::message::{Query, TraceEntry};
 
@@ -26,13 +28,18 @@ pub struct Gap {
     from: Option<u64>,
     /// The fill is a move back's and nothing was dropped, so nothing is said of drops.
     rewound: bool,
-    /// The fill reads the whole trace again, after a move back: when it is done the series lack
-    /// only what they cannot keep.
+    /// The fill is a move back's, over the whole trace as far as the series can hold it: when it
+    /// is done they lack only what they cannot keep.
     whole: bool,
     /// The records of the trace the timeline had read when the drop was told, from the first at
     /// or after `from`: the next to read again, and the end. None when there is nothing to read
     /// again.
     refill: Option<(u64, u64)>,
+    /// The fill reads its windows from the end of `refill` backward, after a move back.
+    backward: bool,
+    /// While the fill is a move back's: the tick from which the display had dropped samples, if
+    /// it had.
+    dropped: Option<u64>,
     /// The first record of the window on its way, when it is the fill's.
     inflight: Option<u64>,
     /// Answers of fill windows on their way from before a move or a new run: dropped on arrival.
@@ -50,6 +57,12 @@ impl ViewModel {
     /// dropped or all is filled.
     pub fn incomplete_from(&self) -> Option<u64> {
         self.gap.from.filter(|_| !self.gap.rewound)
+    }
+
+    /// Whether the series are still being filled from the trace: after a drop or a move back,
+    /// until the last window has been read.
+    pub fn filling(&self) -> bool {
+        self.gap.from.is_some()
     }
 
     /// The display dropped records (`telemetry.dropped`): the first of the run marks where the
@@ -72,6 +85,7 @@ impl ViewModel {
             .min()
             .unwrap_or(seen);
         self.gap.from = Some(from);
+        self.gap.backward = false;
         self.gap.refill = (start < seen).then_some((start, seen));
         self.step_fill();
     }
@@ -92,10 +106,16 @@ impl ViewModel {
         };
         self.window_pending = false;
         let next = start + entries.len() as u64;
-        self.gap.refill = self
-            .gap
-            .refill
-            .and_then(|(_, end)| (next < end && !entries.is_empty()).then_some((next, end)));
+        self.gap.refill = self.gap.refill.and_then(|(first, end)| {
+            let oldest = tick_of(entries.first()?);
+            if !self.gap.backward {
+                return (next < end).then_some((next, end));
+            }
+            // Backward: on to the window before this one, unless this was the first of the
+            // trace or the series have all they can hold.
+            (start > first && !self.series.filled_back_to(oldest, self.gap.dropped))
+                .then_some((first, start))
+        });
         self.step_fill();
         true
     }
@@ -107,8 +127,13 @@ impl ViewModel {
         if self.gap.from.is_none() || self.window_pending || self.run.state == RunState::Running {
             return;
         }
-        if let Some((next, end)) = self.gap.refill {
-            let count = (end - next).min(u64::from(Query::MAX_WINDOW));
+        if let Some((first, end)) = self.gap.refill {
+            let count = (end - first).min(u64::from(Query::MAX_WINDOW));
+            let next = if self.gap.backward {
+                end - count
+            } else {
+                first
+            };
             self.window_pending = true;
             self.gap.inflight = Some(next);
             self.query(Query::TraceWindow {
@@ -150,11 +175,20 @@ impl ViewModel {
             .from
             .filter(|f| keep_before.is_some_and(|k| *f < k));
         let rewound = self.gap.rewound && from.is_some();
+        // What the display dropped before the instant reached, a move back's own fill apart.
+        let dropped = if self.gap.backward {
+            self.gap.dropped
+        } else {
+            self.gap.from
+        }
+        .filter(|f| keep_before.is_some_and(|k| *f < k));
         self.gap = Gap {
             from,
             rewound,
             whole: false,
             refill: None,
+            backward: false,
+            dropped: None,
             inflight: None,
             stale,
             seen: [keep_before.unwrap_or(0); 2],
@@ -180,12 +214,23 @@ impl ViewModel {
             self.gap.rewound = self.gap.from.is_none() || self.gap.rewound;
             self.gap.whole = true;
             self.gap.from = Some(0);
+            self.gap.backward = true;
+            self.gap.dropped = dropped;
             self.gap.refill = Some((self.trace_start, self.trace_seen));
             let now = keep_before.unwrap_or(0);
             for s in self.series.list_mut() {
                 s.unread_before(now);
             }
         }
+    }
+}
+
+/// The tick a record of the trace is at.
+fn tick_of(e: &TraceEntry) -> u64 {
+    match e {
+        TraceEntry::Handled { at, .. }
+        | TraceEntry::Fault { at, .. }
+        | TraceEntry::Intervention { at, .. } => at.tick,
     }
 }
 

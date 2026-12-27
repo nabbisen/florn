@@ -1,5 +1,5 @@
 use super::*;
-use florn_control::{At, CATALOGUE};
+use florn_control::{At, CATALOGUE, Ends, ParamType, Scope};
 
 /// Every code has a sentence whose placeholders are exactly its parameters (RFC 007 rule 15).
 #[test]
@@ -120,4 +120,25 @@ fn a_counts_clause_is_said_only_above_zero() {
         sum(1_201),
         format!("{whole} Summed values held at their default: 1,201.")
     );
+}
+
+#[test]
+fn an_instant_is_said_with_the_word_tick_once() {
+    // A Tick parameter is written "tick N" by itself: no sentence may say the word before it.
+    for e in CATALOGUE {
+        let mut n = Notification::new(e.name, e.severity, Scope::default(), Ends::Nothing);
+        for (name, ty) in e.params {
+            let v = match ty {
+                ParamType::Tick => Value::Tick(12),
+                ParamType::Instant => Value::Instant(At {
+                    tick: 12,
+                    microstep: 0,
+                }),
+                _ => continue,
+            };
+            n = n.with(name, v);
+        }
+        let text = render(&n);
+        assert!(!text.contains("tick tick"), "{}: {text}", e.name);
+    }
 }

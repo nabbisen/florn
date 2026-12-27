@@ -120,6 +120,9 @@ pub struct Series {
     /// After a move back, the tick of the newest sample kept: the way forward is told again, and
     /// what the series has is not taken twice.
     heard: Option<u64>,
+    /// The ring has let samples go in this run: what a move back cuts from it cannot be counted
+    /// on to have what came before.
+    overflowed: bool,
     columns: Option<Columns>,
 }
 
@@ -141,7 +144,19 @@ impl Series {
             count: 0,
             lost_to: None,
             heard: None,
+            overflowed: false,
             columns: None,
+        }
+    }
+
+    /// Whether a fill that reads the trace from the instant reached backward, and has read all
+    /// from `read_to` on, has given this series all it can hold: a full ring whose oldest sample
+    /// is among what was read, or a ring that never let a sample go, and whose dropped samples,
+    /// where the display dropped from `dropped`, are among what was read.
+    fn filled_back_to(&self, read_to: u64, dropped: Option<u64>) -> bool {
+        match self.ring.front() {
+            Some(oldest) if self.ring.len() == RING => read_to < oldest.tick,
+            _ => !self.overflowed && dropped.is_none_or(|d| read_to < d),
         }
     }
 
@@ -157,6 +172,7 @@ impl Series {
             && let Some(gone) = self.ring.pop_front()
         {
             self.lost_to = self.lost_to.max(Some(gone.tick));
+            self.overflowed = true;
             if self.columns.as_ref().is_some_and(|c| gone.tick >= c.from) {
                 // What the window counted of it is not in the ring any more: counted again at
                 // the next draw.
@@ -286,6 +302,7 @@ impl Series {
         let split = merged.len().saturating_sub(RING);
         if let Some(cut) = split.checked_sub(1).and_then(|i| merged.get(i)) {
             self.lost_to = self.lost_to.max(Some(cut.tick));
+            self.overflowed = true;
         }
         let start = merged.get(split).map_or(u64::MAX, |x| x.tick);
         self.older.retain(|x| x.tick < start);
@@ -389,6 +406,7 @@ impl Series {
         self.count = 0;
         self.lost_to = None;
         self.heard = None;
+        self.overflowed = false;
         self.columns = None;
     }
 }
@@ -523,6 +541,14 @@ impl SeriesSet {
             .zip(&by)
             .map(|(s, samples)| s.fill(samples))
             .sum()
+    }
+
+    /// Whether a fill read backward to `read_to` has given every series all it can hold
+    /// ([`Series::filled_back_to`]).
+    pub fn filled_back_to(&self, read_to: u64, dropped: Option<u64>) -> bool {
+        self.series
+            .iter()
+            .all(|s| s.filled_back_to(read_to, dropped))
     }
 
     /// Let go of every series' older samples.

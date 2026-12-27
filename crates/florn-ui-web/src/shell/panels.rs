@@ -13,8 +13,11 @@ mod plots;
 mod timeline;
 
 use super::i18n_gen::i18n::*;
+use super::{Lang, catalogue};
 use authoring::Authoring;
 use canvas::Canvas;
+use florn_ui_model::ViewModel;
+use florn_ui_model::market::text;
 use header::Header;
 use inspector::InspectorPanel;
 use labs::{Actors, Files, Labs};
@@ -107,4 +110,47 @@ pub fn App() -> impl IntoView {
         <Notices shared=s/>
     }
     .into_any()
+}
+
+/// The name an identity is shown by in a row: a node's or a link's as the scenario writes it, the
+/// market's world as "market" in the person's language, else the number.
+fn named(vm: &ViewModel, lang: Lang, id: u32) -> String {
+    vm.topology
+        .node(id)
+        .map(|n| n.name.clone())
+        .or_else(|| vm.topology.link(id).map(|l| l.name.clone()))
+        .or_else(|| {
+            (vm.market_world() == Some(id))
+                .then(|| catalogue::label(lang, "inspect.word.market", &[]))
+        })
+        .unwrap_or_else(|| id.to_string())
+}
+
+/// What a market's intervention or scheduled change did, all of it in words (RFC 015 rule 16),
+/// so that no identifier is shown. None for another domain's, which a row says as its kind in
+/// words with its fields as written.
+fn market_did(
+    vm: &ViewModel,
+    lang: Lang,
+    kind: &str,
+    content: &[(String, String)],
+) -> Option<String> {
+    vm.market_world()?;
+    let p = text::change(kind, content)?;
+    Some(catalogue::label(
+        lang,
+        p.key,
+        &p.said(vm.plots.seconds_per_tick),
+    ))
+}
+
+/// An intervention as `(words, detail)`.
+fn did(vm: &ViewModel, lang: Lang, kind: &str, content: &[(String, String)]) -> (String, String) {
+    match market_did(vm, lang, kind, content) {
+        Some(words) => (words, String::new()),
+        None => (
+            catalogue::change_kind(lang, kind),
+            florn_ui_model::timeline::pairs(content),
+        ),
+    }
 }

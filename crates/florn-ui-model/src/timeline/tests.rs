@@ -71,6 +71,7 @@ fn a_hidden_entry_is_a_code_and_the_pairs_of_its_detail_that_must_all_be_there()
         code: code.into(),
         metered: 0,
         detail: detail.into(),
+        params: Vec::new(),
         sends: Vec::new(),
         record: None,
         delivered: None,

@@ -581,7 +581,7 @@ pub fn shell_state() -> String {
             // bars drawn.
             let market = vm.market().map_or("null".into(), |m| {
                 format!(
-                    "{{\"bars\":{},\"in_progress\":{},\"sells\":{},\"buys\":{},\"halted\":{},\"agents\":{},\"flows\":{},\"cursor\":{},\"last_price\":{},\"incomplete\":{},\"closed\":{},\"trades\":{},\"shown\":{}}}",
+                    "{{\"bars\":{},\"in_progress\":{},\"sells\":{},\"buys\":{},\"halted\":{},\"agents\":{},\"flows\":{},\"cursor\":{},\"last_price\":{},\"incomplete\":{},\"filling\":{},\"closed\":{},\"trades\":{},\"shown\":{}}}",
                     m.bars.len(),
                     m.bars.last().is_some_and(|b| b.in_progress),
                     m.ladder.sells.len(),
@@ -592,6 +592,7 @@ pub fn shell_state() -> String {
                     vm.plots.cursor.map_or("null".into(), |c| c.to_string()),
                     m.last_price.map_or("null".into(), |p| p.to_string()),
                     m.incomplete_from.is_some(),
+                    vm.filling(),
                     m.bars.iter().filter(|b| !b.in_progress).count(),
                     m.bars.iter().filter_map(|b| b.trades).sum::<u64>(),
                     // The bars the chart draws in its window.

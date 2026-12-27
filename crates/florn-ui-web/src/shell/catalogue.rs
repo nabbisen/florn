@@ -178,22 +178,26 @@ pub fn value_text(lang: Lang, set: Option<&str>, v: &Value) -> String {
 /// The sentence of a notification in the language, its parameters filled in; an unknown code
 /// is said to be one (`message.unknown`).
 pub fn render(lang: Lang, n: &Notification) -> String {
-    let entry = CATALOGUE.iter().find(|e| e.name == n.code);
-    let Some(template) = lookup(lang, &format!("code.{}", n.code)) else {
-        let params = n
-            .params
+    sentence(lang, &n.code, &n.params)
+}
+
+/// The sentence of a code with its parameters: a notification's, or the timeline's row of one.
+pub fn sentence(lang: Lang, code: &str, params: &[(String, Value)]) -> String {
+    let entry = CATALOGUE.iter().find(|e| e.name == code);
+    let Some(template) = lookup(lang, &format!("code.{code}")) else {
+        let params = params
             .iter()
             .map(|(k, v)| format!("{k}={}", value_text(lang, None, v)))
             .collect::<Vec<_>>()
             .join(", ");
         let t = lookup(lang, "code.message.unknown").unwrap_or_default();
-        return t.replace("{code}", &n.code).replace("{params}", &params);
+        return t.replace("{code}", code).replace("{params}", &params);
     };
     // A count's own clause follows the sentence when the count is above zero (RFC 007 4.8).
-    let mut out = with_clauses(template, &n.code, &n.params, |key| {
+    let mut out = with_clauses(template, code, params, |key| {
         lookup(lang, &format!("code.{key}"))
     });
-    for (k, v) in &n.params {
+    for (k, v) in params {
         let set = entry.and_then(|e| {
             e.params.iter().find_map(|(name, ty)| match ty {
                 ParamType::Enum(s) if name == k => Some(*s),
