@@ -1,5 +1,5 @@
 use super::*;
-use crate::timeline::Entry;
+use crate::timeline::{Entry, Timeline};
 use florn_control::At;
 
 fn entry(kind: Kind) -> Entry {
@@ -121,4 +121,32 @@ fn only_that_code_and_that_pair_are_hidden() {
     )));
     // Another warning of the market is shown as before.
     assert!(f.admits(&notice("market.agent-faulted", "actor=a cancelled=2")));
+}
+
+#[test]
+fn the_persons_first_change_to_the_filter_shows_the_refused_cancels_too() {
+    let refused = notice(REJECTED, "request=cancel reason=order-unknown");
+    let changes: [fn(&mut Timeline); 2] =
+        [|t| t.toggle_kind(Kind::Fault), |t| t.choose_actor(Some(0))];
+    for change in changes {
+        let mut t = Timeline {
+            filter: default_filter(),
+            ..Timeline::default()
+        };
+        assert!(!t.filter.admits(&refused), "left out by default");
+        change(&mut t);
+        assert!(t.filter.admits(&refused), "a filter away");
+    }
+    let mut t = Timeline {
+        filter: default_filter(),
+        ..Timeline::default()
+    };
+    t.toggle_kind(Kind::Activation);
+    assert!(t.filter.kinds.contains(&Kind::Activation));
+    assert!(
+        t.filter.kinds.contains(&Kind::Notice),
+        "the rest stays as shown"
+    );
+    t.toggle_kind(Kind::Activation);
+    assert!(!t.filter.kinds.contains(&Kind::Activation));
 }

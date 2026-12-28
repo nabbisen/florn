@@ -207,10 +207,48 @@ pub fn inspected(name: &str, a: &Amount) -> Option<Phrase> {
     }
 }
 
-/// The profit and loss of a session that has no price to be valued at, which the venue's
-/// inspection gives as words of its own.
+/// The words of the market's inspections: the field or a table's column, the value the market
+/// declares there as one of a fixed set, and the key of its word. **No other text is a word**: an
+/// `owner` and an `instrument` are names the scenario declares, and are shown as written (RFC 017
+/// rule 11), so that an agent named `open` stays `open` in every language.
+pub const WORDS: [(&str, &str, &str); 20] = [
+    ("kind", "venue", "inspect.word.venue"),
+    ("kind", "session", "inspect.word.session"),
+    ("kind", "flow", "inspect.word.flow"),
+    ("kind", "market", "inspect.word.market"),
+    ("trading", "open", "inspect.word.open"),
+    ("trading", "halted", "inspect.word.halted"),
+    ("state", "faulted", "inspect.word.faulted"),
+    ("state", "cancel-sent", "inspect.word.cancel-sent"),
+    ("state", "in-flight", "inspect.word.in-flight"),
+    ("state", "resting", "inspect.word.resting"),
+    ("side", "buy", "inspect.word.buy"),
+    ("side", "sell", "inspect.word.sell"),
+    ("side", "bid", "inspect.word.bid"),
+    ("side", "ask", "inspect.word.ask"),
+    ("price", "market", "inspect.word.market"),
+    ("last-reason", "halted", "inspect.reason.halted"),
+    ("last-reason", "price-bound", "inspect.reason.price-bound"),
+    (
+        "last-reason",
+        "position-limit",
+        "inspect.reason.position-limit",
+    ),
+    ("last-reason", "cash-range", "inspect.reason.cash-range"),
+    ("last-reason", "in-flight", "inspect.reason.in-flight"),
+];
+
+/// What the inspector says of a text of the market's inspection: the word of a value of a fixed
+/// set, or that a session has no price to be valued at. None for any other, which is shown as
+/// written.
 pub fn inspected_word(name: &str, text: &str) -> Option<Phrase> {
-    (name == "profit-and-loss" && text == "no price yet").then(|| profit(&Profit::NoPriceYet))
+    if name == "profit-and-loss" {
+        return (text == "no price yet").then(|| profit(&Profit::NoPriceYet));
+    }
+    WORDS
+        .iter()
+        .find(|(field, value, _)| *field == name && *value == text)
+        .map(|(_, _, key)| Phrase::new(key))
 }
 
 /// What an intervention or a scheduled change of the market does, in words (RFC 015 rule 16):

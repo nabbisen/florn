@@ -252,16 +252,21 @@ fn a_go_back_after_dropped_samples_is_filled_and_holds_what_a_run_without_them_w
     let reported = bars(&host::run(&s));
     let target = (RING as u64 + 500) * SPAN;
     let (mut c, mut vm) = started(&s);
-    for tick in [100 * SPAN, 200 * SPAN, s.end] {
+    for tick in [100 * SPAN, 200 * SPAN] {
         run_to(&mut c, &mut vm, tick);
     }
+    // To the end, and the drop told as the worker tells it: after the step's reply, before a
+    // window of what the step recorded is read.
+    vm.step(Unit::ToTick(s.end));
+    let step = vm.take_outbox();
+    deliver(&mut c, &mut vm, step);
     c.display_dropped(1, DisplayPath::Ring);
     for n in c.drain() {
         vm.apply(&n);
     }
     let from = vm.incomplete_from().expect("the drop is said");
     assert!(from < target, "{from}: before the instant gone back to");
-    // The fill's first window is on its way when the person goes back.
+    // A window is on its way when the person goes back.
     assert!(vm.goto(target));
     pump(&mut c, &mut vm);
     pump(&mut c, &mut vm);

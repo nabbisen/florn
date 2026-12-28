@@ -505,3 +505,76 @@ fn every_body_is_on_whole_pixels_and_at_least_three_wide_inside_however_far_out_
         );
     }
 }
+
+#[test]
+fn the_last_prices_label_is_in_the_axis_margin_and_crosses_no_body_and_no_number() {
+    // The newest bar rises to the last price, at the right edge of the run.
+    let mut vm = model(&[
+        (20, [10_000, 10_100, 9_900, 10_050], 1),
+        (40, [10_050, 10_200, 10_000, 10_180], 1),
+    ]);
+    with_last_price(&mut vm, 10_180);
+    let scene = market(&vm);
+    let [ax, ..] = vm.plots.viewport.area();
+    let (at, align) = flat(&scene.items)
+        .into_iter()
+        .find_map(|i| match i {
+            Item::Labels { labels, align, .. } => labels.first().map(|(at, _)| (*at, *align)),
+            _ => None,
+        })
+        .expect("the label");
+    // It ends before the axis, so it covers nothing of the panel.
+    assert!(matches!(align, Align::End) && at.x < ax, "{at:?}");
+    for item in flat(&scene.items) {
+        if let Item::Rects { rects, .. } = item {
+            assert!(rects.iter().all(|r| r[0] > at.x), "{rects:?}");
+        }
+    }
+    // And no number of the axis is written across it.
+    let axis = flat(&scene.items)
+        .into_iter()
+        .find_map(|i| match i {
+            Item::Axis(a) if !a.texts.is_empty() => Some(a),
+            _ => None,
+        })
+        .expect("the price axis");
+    let baseline = |y: f32| y + 11.0 * 0.35;
+    for ((offset, _), text) in axis.ticks.iter().zip(&axis.texts) {
+        let tick = baseline(axis.origin.y - offset);
+        assert!(
+            text.is_empty() || (tick - at.y).abs() >= 11.0,
+            "{text} at {tick} under the label at {}",
+            at.y
+        );
+    }
+    // A long amount stands without its currency, which the axis names.
+    let mut vm = model(&[(20, [9_999_900, 10_000_100, 9_999_800, 10_000_000], 1)]);
+    with_last_price(&mut vm, 10_000_000);
+    let said: Vec<String> = flat(&market(&vm).items)
+        .into_iter()
+        .filter_map(|i| match i {
+            Item::Labels { labels, .. } => Some(labels.iter().map(|(_, t)| t.clone())),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert_eq!(said, ["100000.00"]);
+}
+
+#[test]
+fn the_volume_columns_are_at_least_three_to_one_against_the_paper() {
+    // WCAG 2.2: relative luminance of an sRGB colour, and the contrast ratio of two.
+    let luminance = |c: Color| {
+        let part = |v: u8| {
+            let v = f64::from(v) / 255.0;
+            if v <= 0.040_45 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * part(c.0) + 0.7152 * part(c.1) + 0.0722 * part(c.2)
+    };
+    let contrast = (luminance(PAPER) + 0.05) / (luminance(VOLUME) + 0.05);
+    assert!(contrast >= 3.0, "{contrast}");
+}

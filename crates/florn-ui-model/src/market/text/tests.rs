@@ -183,3 +183,25 @@ fn every_key_a_phrase_can_have_is_in_the_list_the_catalogue_is_held_to() {
         assert!(KEYS.contains(&key), "{key}");
     }
 }
+
+#[test]
+fn a_name_the_scenario_declares_is_never_a_word() {
+    for name in ["open", "flow", "market", "halted", "buy", "no price yet"] {
+        assert_eq!(inspected_word("owner", name), None, "{name}");
+        assert_eq!(inspected_word("instrument", name), None, "{name}");
+    }
+    let key = |field, value| inspected_word(field, value).map(|p| p.key);
+    assert_eq!(key("trading", "open"), Some("inspect.word.open"));
+    assert_eq!(key("side", "bid"), Some("inspect.word.bid"));
+    assert_eq!(key("state", "resting"), Some("inspect.word.resting"));
+    assert_eq!(key("price", "market"), Some("inspect.word.market"));
+    assert_eq!(
+        key("last-reason", "position-limit"),
+        Some("inspect.reason.position-limit")
+    );
+    assert_eq!(key("last-reason", ""), None);
+    assert_eq!(
+        key("profit-and-loss", "no price yet"),
+        Some("market.profit.none")
+    );
+}

@@ -44,10 +44,15 @@ pub struct Gap {
     inflight: Option<u64>,
     /// Answers of fill windows on their way from before a move or a new run: dropped on arrival.
     stale: u8,
-    /// The instants of the two progresses before the present one. The worker reports a batch's
-    /// drops at once and the Host tells them with its next reply, which may be after the progress
-    /// of the batch: the samples dropped are of the span between the progress before that one and
-    /// the one it told, so the first drop is marked at the older of the two.
+    /// The records the trace held when the series were last filled from the whole of it. A drop
+    /// told while it holds no more has lost nothing the series lack: the worker writes the
+    /// display at every turn, a query's too, and where the page reads none of it (a hidden tab)
+    /// each write is dropped and told, so reading the trace again for it would never end.
+    filled_to: Option<u64>,
+    /// The instants of the two progresses before the present one. A batch's drops are told after
+    /// the progress of the batch (the worker writes the display after the replies), and the
+    /// page's queue tells them later still: the samples dropped are of the span before the last
+    /// progress or the one before it, so the first drop is marked at the older of the two.
     seen: [u64; 2],
 }
 
@@ -72,6 +77,9 @@ impl ViewModel {
         if self.gap.from.is_some() {
             // What a move back was filling has lost samples since: that is said.
             self.gap.rewound = false;
+            return;
+        }
+        if self.gap.filled_to == Some(self.records_available) {
             return;
         }
         let from = self.gap.seen[0];
@@ -150,6 +158,7 @@ impl ViewModel {
                     s.refilled(self.unread_before);
                 }
             }
+            self.gap.filled_to = Some(self.records_available);
             self.gap.from = None;
             self.gap.rewound = false;
             self.gap.whole = false;
@@ -191,6 +200,7 @@ impl ViewModel {
             dropped: None,
             inflight: None,
             stale,
+            filled_to: None,
             seen: [keep_before.unwrap_or(0); 2],
         };
         if let Some(f) = from {

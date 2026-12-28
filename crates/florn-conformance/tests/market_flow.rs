@@ -346,10 +346,10 @@ fn the_flow_says_what_it_holds_and_what_it_did_not_send() {
     };
     assert_eq!(value("kind"), "flow");
     assert_eq!(value("mean-gap"), "10 ticks");
-    assert_eq!(value("max-offset"), "4");
+    assert_eq!(value("max-offset"), "0.04 CR");
     assert_eq!(value("max-size"), "3");
     assert_eq!(value("market-orders-per-thousand"), "0");
-    assert_eq!(value("max-walk"), "0");
+    assert_eq!(value("max-walk"), "0.00 CR");
     assert_eq!(value("model-price"), "100.00 CR");
     assert_eq!(value("not-sent"), after.to_string());
     assert_eq!(value("last-reason"), "halted");

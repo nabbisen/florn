@@ -538,6 +538,21 @@ if command -v node >/dev/null 2>&1; then
   expect fail "a catch that ignores the Host's mark fails the test" node "$scratch/guard-ignoremark/test-guard.mjs"
   mutate_guard alwayshost 's/if (depth() > before) {/if (true) {/'
   expect fail "a catch that takes every trap of a guest as the Host's fails the test" node "$scratch/guard-alwayshost/test-guard.mjs"
+  # The end of the worker's turns (PR-77c): what the Host logged is sent before a turn ends.
+  expect pass "the worker's turns send what the Host logged" node ci/browser/test-worker.mjs
+  mutate_worker() { # mutate_worker NAME N: a copy of the worker and its test without the Nth drain
+    mkdir -p "$scratch/worker-$1/crates/florn-ui-web/www" "$scratch/worker-$1/ci/browser"
+    cp crates/florn-ui-web/www/display.js crates/florn-ui-web/www/guard.js "$scratch/worker-$1/crates/florn-ui-web/www/"
+    cp ci/browser/test-worker.mjs "$scratch/worker-$1/ci/browser/"
+    awk -v n="$2" '/^[ \t]+postLogged\(\);$/ { if (++seen == n) next } { print }' crates/florn-ui-web/www/worker.js >"$scratch/worker-$1/crates/florn-ui-web/www/worker.js"
+    if cmp -s crates/florn-ui-web/www/worker.js "$scratch/worker-$1/crates/florn-ui-web/www/worker.js"; then echo "the defect '$1' changed nothing" >&2; fi
+  }
+  mutate_worker slice 1
+  expect fail "a paced slice that leaves a drop unsent fails the test" node "$scratch/worker-slice/ci/browser/test-worker.mjs"
+  mutate_worker control 2
+  expect fail "a control message that leaves a drop unsent fails the test" node "$scratch/worker-control/ci/browser/test-worker.mjs"
+  mutate_worker told 3
+  expect fail "a page's report of a drop left unsent fails the test" node "$scratch/worker-told/ci/browser/test-worker.mjs"
 else
   echo "skip  the opener's test: node is not installed"
 fi

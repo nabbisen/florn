@@ -201,19 +201,9 @@ pub(super) fn Timeline(shared: Shared) -> impl IntoView {
     };
     let on_actor = move |ev: web_sys::Event| {
         let v = event_target_value(&ev);
-        sv.with_value(|s| s.update(|vm| vm.timeline.filter.actor = v.parse::<u32>().ok()));
+        sv.with_value(|s| s.update(|vm| vm.timeline.choose_actor(v.parse::<u32>().ok())));
     };
-    let toggle = move |k: Kind| {
-        sv.with_value(|s| {
-            s.update(|vm| {
-                if let Some(i) = vm.timeline.filter.kinds.iter().position(|x| *x == k) {
-                    vm.timeline.filter.kinds.remove(i);
-                } else {
-                    vm.timeline.filter.kinds.push(k);
-                }
-            })
-        })
-    };
+    let toggle = move |k: Kind| sv.with_value(|s| s.update(|vm| vm.timeline.toggle_kind(k)));
     let filtered = move |k: Kind| {
         rev.track();
         sv.with_value(|s| {

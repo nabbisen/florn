@@ -9,17 +9,18 @@ use florn_conformance::host;
 use florn_conformance::scenario::Scenario;
 use florn_conformance::shipped;
 use florn_control::display::Record;
-use florn_control::message::TraceEntry;
+use florn_control::message::{InspectCell, InspectValue, TraceEntry};
 use florn_control::{Answer, Envelope, Message, Query, RunState, Unit};
 use florn_host::Controller;
 use florn_platform::FixedPlatform;
-use florn_ui_model::ViewModel;
 use florn_ui_model::market::bars::{self, Bar};
 use florn_ui_model::market::filter;
 use florn_ui_model::market::profit::Profit;
+use florn_ui_model::market::text;
 use florn_ui_model::series::SeriesSet;
 use florn_ui_model::timeline::Kind;
 use florn_ui_model::workspace::{Drawn, PanelKind, SceneKind};
+use florn_ui_model::{Inspector, Selection, ViewModel};
 
 type C = Controller<florn_engine_wasmtime::WasmtimeEngine>;
 
@@ -472,4 +473,90 @@ fn the_default_timeline_of_a_malformed_layout_shows_every_refusal() {
         shown.iter().all(|r| r.contains("reason=malformed")),
         "{shown:?}"
     );
+}
+
+/// RFC 017 rule 11: a text of the market's inspection is a word of a fixed set, which the
+/// catalogue has, or a name the scenario declares (`owner`, `instrument`), shown as written.
+#[test]
+fn every_text_of_the_markets_inspections_is_a_word_or_a_name() {
+    let mut seen = std::collections::BTreeSet::new();
+    for name in ["market-lab", "market-maker", "agent-fault"] {
+        let s = scenario(name);
+        for tick in [1, s.end / 2, s.end] {
+            let (mut c, mut vm) = started(&s);
+            run_to(&mut c, &mut vm, tick);
+            let summary = vm.scenario.clone().unwrap();
+            let ids = summary
+                .actors
+                .iter()
+                .map(|a| a.id)
+                .chain(summary.connections.iter().map(|c| c.id))
+                .chain(vm.market_world());
+            for id in ids {
+                for m in c.handle(Envelope::new(Message::Query(Query::Inspect { id }))) {
+                    let Message::Answer(Answer::Inspection(Some(i))) = m else {
+                        continue;
+                    };
+                    let mut texts = Vec::new();
+                    for f in i.fields {
+                        match f.value {
+                            InspectValue::Text(t) => texts.push((f.name, t)),
+                            InspectValue::Table(table) => {
+                                for row in table.rows {
+                                    for (column, cell) in table.columns.iter().zip(row) {
+                                        if let InspectCell::Text(t) = cell {
+                                            texts.push((column.clone(), t));
+                                        }
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    for (field, text) in texts {
+                        if field == "owner" || field == "instrument" || text.is_empty() {
+                            continue;
+                        }
+                        assert!(
+                            text::inspected_word(&field, &text).is_some(),
+                            "{name}: {field} = {text:?} has no word"
+                        );
+                        seen.insert(field);
+                    }
+                }
+            }
+        }
+    }
+    // (A flow holds no order without a limit price at these instants; `price` is in the unit test.)
+    for field in ["kind", "trading", "state", "side", "last-reason"] {
+        assert!(seen.contains(field), "no {field} was inspected: {seen:?}");
+    }
+}
+
+#[test]
+fn the_venues_reports_have_no_layout_and_are_not_listed_and_an_agents_are() {
+    let s = scenario("market-maker");
+    let (mut c, mut vm) = started(&s);
+    run_to(&mut c, &mut vm, s.end);
+    let summary = vm.scenario.clone().unwrap();
+    let mut listed = 0;
+    for a in &summary.actors {
+        vm.select(Selection::Actor(a.id));
+        pump(&mut c, &mut vm);
+        let Inspector::Actor(i) = &vm.inspector else {
+            panic!("{}: an actor's inspector", a.name);
+        };
+        for r in &i.reports {
+            assert!(
+                !r.name.is_empty() && !r.fields.is_empty(),
+                "{}: {r:?}",
+                a.name
+            );
+        }
+        if a.builtin.is_some() {
+            assert!(i.reports.is_empty(), "{}", a.name);
+        }
+        listed += i.reports.len();
+    }
+    assert!(listed > 0, "an agent's report is listed");
 }

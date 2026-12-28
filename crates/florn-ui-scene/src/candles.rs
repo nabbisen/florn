@@ -28,8 +28,9 @@ use crate::{Align, Axis, Color, Description, Item, LABEL, Scene, Stroke};
 pub const INK: Color = Color(30, 30, 30, 255);
 /// The inside of a hollow body: the canvas's own white.
 pub const PAPER: Color = Color(255, 255, 255, 255);
-/// The volume columns: a grey, since the columns say how much and not which way.
-pub const VOLUME: Color = Color(150, 156, 166, 255);
+/// The volume columns: a grey, since the columns say how much and not which way, at least 3:1
+/// against the paper, which is the chart's ground (WCAG 1.4.11; the application has one theme).
+pub const VOLUME: Color = Color(128, 134, 145, 255);
 /// A body shorter than this many pixels is a single stroke.
 pub const MIN_BODY_PX: f32 = 3.0;
 /// The most objects a pixel column of candles draws: its wick, its stroke or body, its volume.
@@ -37,6 +38,14 @@ pub const PER_COLUMN: usize = 3;
 /// What the frames, axes, last-trade line, its label and the cursor draw besides the columns.
 pub const FIXED: usize = 16;
 
+/// The price axis's text size, and where a text stands: right of its end at this distance from the
+/// axis, its baseline this share of the size under the price (as the shell draws a tick's).
+const AXIS_FONT_PX: f32 = 11.0;
+const AXIS_GAP_PX: f32 = 6.0;
+const BASELINE: f32 = 0.35;
+/// The most characters of the last price with its currency that the axis's margin holds; a longer
+/// amount is written as the ticks are, under the currency the axis names.
+const AMOUNT_CHARS: usize = 9;
 /// The catalogue's key of the words over the span in progress.
 pub const IN_PROGRESS: &str = "market.bar.in-progress";
 /// Half the width the words over the span in progress may take, so that they stay in the panel.
@@ -151,7 +160,14 @@ pub fn market(vm: &ViewModel) -> Scene {
     while v <= hi && ticks.len() < 64 {
         ticks.push((py + ph - y_of(v as i64), v));
         if let Some(scale) = scale {
-            texts.push(scale.number(v as i64));
+            // The last price stands in the same margin: a tick's number it would cross is left out.
+            let crossed =
+                last_price.is_some_and(|p| (y_of(p) - y_of(v as i64)).abs() < AXIS_FONT_PX);
+            texts.push(if crossed {
+                String::new()
+            } else {
+                scale.number(v as i64)
+            });
         }
         v += step;
     }
@@ -251,7 +267,9 @@ pub fn market(vm: &ViewModel) -> Scene {
 
     items.push(time_axis(&vp, vm.plots.seconds_per_tick));
 
-    // The last trade: a dashed line across the panel, labelled with the price in the currency.
+    // The last trade: a dashed line across the panel, labelled with its price where the line meets
+    // the price axis, in the axis's margin: a label over the panel would cover the newest candles
+    // (rule 6).
     let mut labels = Vec::new();
     if let Some(p) = last_price {
         let y = y_of(p);
@@ -260,20 +278,26 @@ pub fn market(vm: &ViewModel) -> Scene {
             stroke: ink(true),
         });
         if let Some(i) = view.as_ref().and_then(|m| m.instrument.as_ref()) {
+            let amount = amount_text(&i.money(p));
+            let text = if amount.chars().count() > AMOUNT_CHARS {
+                i.scale.number(p)
+            } else {
+                amount
+            };
             labels.push((
                 Point {
-                    x: ax + aw - 4.0,
-                    y: y - 3.0,
+                    x: ax - AXIS_GAP_PX,
+                    y: y + AXIS_FONT_PX * BASELINE,
                 },
-                amount_text(&i.money(p)),
+                text,
             ));
         }
     }
     if !labels.is_empty() {
         items.push(Item::Labels {
             labels,
-            font_px: 11.0,
-            fill: LABEL,
+            font_px: AXIS_FONT_PX,
+            fill: INK,
             align: Align::End,
         });
     }

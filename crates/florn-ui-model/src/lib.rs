@@ -1054,6 +1054,8 @@ impl ViewModel {
         }))
     }
 
+    /// The actor's latest report of each channel its module lays out. A report with no layout
+    /// (the venue's trades and bars) has neither a name nor fields to show, and is not listed.
     fn reports_of(&self, actor: u32) -> Vec<inspector::ReportView> {
         let Some(by_channel) = self.reports.get(&actor) else {
             return Vec::new();
@@ -1061,16 +1063,14 @@ impl ViewModel {
         let module = self.module_of(actor);
         by_channel
             .iter()
-            .map(|(channel, (at, payload))| {
-                let layout = module.and_then(|m| m.channels.iter().find(|c| c.channel == *channel));
-                inspector::ReportView {
+            .filter_map(|(channel, (at, payload))| {
+                let layout = module?.channels.iter().find(|c| c.channel == *channel)?;
+                Some(inspector::ReportView {
                     channel: *channel,
-                    name: layout.map(|c| c.name.clone()).unwrap_or_default(),
+                    name: layout.name.clone(),
                     at: *at,
-                    fields: layout
-                        .map(|c| inspector::decode_report(&c.fields, payload))
-                        .unwrap_or_default(),
-                }
+                    fields: inspector::decode_report(&layout.fields, payload),
+                })
             })
             .collect()
     }
@@ -1564,22 +1564,20 @@ impl ViewModel {
         self.fit_to(self.run.now.map_or(0, |a| a.tick));
     }
 
-    /// The window from the first thing the run produced to `last`.
+    /// The window of the whole run up to `last`: a market's from tick 0, the spans before its
+    /// first trade among them (RFC 017 rule 1); the waveforms' from their first sample.
     pub(crate) fn fit_to(&mut self, last: u64) {
-        let first = self
-            .series
-            .list()
-            .iter()
-            .filter(|x| self.plots.shown(x))
-            .filter_map(|x| x.oldest())
-            .min()
-            .unwrap_or(0);
-        // A bar is reported at its end: the whole of the first bar is from its start (RFC 017
-        // rule 1).
-        let first = self
-            .market()
-            .and_then(|m| m.bars.first().map(|b| b.start))
-            .map_or(first, |start| first.min(start));
+        let first = if self.bar_span().is_some() {
+            0
+        } else {
+            self.series
+                .list()
+                .iter()
+                .filter(|x| self.plots.shown(x))
+                .filter_map(|x| x.oldest())
+                .min()
+                .unwrap_or(0)
+        };
         self.plots.viewport.fit(first, last);
     }
 

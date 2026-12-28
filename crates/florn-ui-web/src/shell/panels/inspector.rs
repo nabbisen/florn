@@ -421,15 +421,6 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
     // What the domain says of the selected element or of its world (RFC 014 rule 9): the fields as
     // the Host answered, a real with its unit, an exact amount written by decimal arithmetic and a
     // table with its columns (RFC 015 finding C-2 (d), (e)).
-    // A word of the market's inspections in the language (`venue`, `halted`, `buy`): one the
-    // catalogue has not is as it is written.
-    let word = move |market: bool, w: &str| -> String {
-        if !market {
-            return w.to_string();
-        }
-        catalogue::known(lang_of(i18n.get_locale()), &format!("inspect.word.{w}"))
-            .unwrap_or_else(|| w.to_string())
-    };
     let inspection = move || -> Vec<(String, Shown)> {
         rev.track();
         sv.with_value(|s| {
@@ -445,7 +436,8 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
                 let market = vm.market_world().is_some();
                 let spt = vm.plots.seconds_per_tick;
                 // A position, a profit and loss and a quantity of the market are said in words
-                // (RFC 017 rule 4); every other field is its value.
+                // (RFC 017 rule 4), and so is a value of a fixed set (`halted`, `buy`; rule 11);
+                // every other field is its value, a name the scenario declares among them.
                 let amount = |name: &str, a: &Amount| match market
                     .then(|| text::inspected(name, a))
                     .flatten()
@@ -458,7 +450,7 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
                     .flatten()
                 {
                     Some(p) => phrase(lang(), &p, spt),
-                    None => word(market, t),
+                    None => t.to_string(),
                 };
                 let real = |value: f64, unit: &str| {
                     if unit.is_empty() {
@@ -696,7 +688,7 @@ pub(super) fn InspectorPanel(shared: Shared) -> impl IntoView {
                     </form>
                 })}
                 <div class="buttons">
-                    <button type="button" id="open-in-timeline" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.timeline.filter.actor = Some(id)))>{t!(i18n, inspector.open_in_timeline)}</button>
+                    <button type="button" id="open-in-timeline" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.timeline.choose_actor(Some(id))))>{t!(i18n, inspector.open_in_timeline)}</button>
                     {down.then(|| view! {
                         <button type="button" id="node-down" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.set_node(id, false)))>{t!(i18n, inspector.take_node_down)}</button>
                         <button type="button" id="node-up" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.set_node(id, true)))>{t!(i18n, inspector.bring_node_up)}</button>

@@ -151,6 +151,25 @@ impl Timeline {
                     .is_some_and(|n| DELIVERIES.contains(&n)))
     }
 
+    /// The person shows or leaves out the rows of a kind. Their first change to the filter
+    /// replaces a domain's default whole (RFC 017 section 3): the kinds are then what the
+    /// controls say, and nothing is left out by code.
+    pub fn toggle_kind(&mut self, kind: Kind) {
+        if let Some(i) = self.filter.kinds.iter().position(|k| *k == kind) {
+            self.filter.kinds.remove(i);
+        } else {
+            self.filter.kinds.push(kind);
+        }
+        self.filter.hide.clear();
+    }
+
+    /// The person asks for one actor's rows, or every actor's: a change of the filter, as
+    /// [`Timeline::toggle_kind`].
+    pub fn choose_actor(&mut self, actor: Option<u32>) {
+        self.filter.actor = actor;
+        self.filter.hide.clear();
+    }
+
     /// The entries the filter admits, by instant then by arrival.
     pub fn visible(&self) -> Vec<usize> {
         let mut v: Vec<usize> = (0..self.entries.len())

@@ -611,6 +611,16 @@ function postReplies() {
   }
 }
 
+// What the Host logged and no reply carried is sent before the worker's turn ends. The display is
+// written after the replies, and the drop a write finds (the ring's; the page's queue's, told by
+// `display-dropped`; rule 14) is logged only then. With no later reply to carry it, as after the
+// last write of a stop, the page would never hear of it, and its chart would say "no trade" of
+// spans whose samples are gone (RFC 017 rule 3). Only the shell's worker sends it: the kit's paced
+// run shares the `display-dropped` turn and reads the whole log at its end.
+function postLogged() {
+  if (shellTimer && host.exports.florn_drain_bytes() > 0) postReplies();
+}
+
 function startShell(m) {
   host.exports.florn_start(m.capacity.instances, m.capacity.memory_bytes, m.ring ? 1 : 2, 1);
   display = { writer: createWriter(m.ring, (msg, transfer) => self.postMessage(msg, transfer)), pad: 0, batches: 0, produced: 0, dropped: 0, chunks: [] };
@@ -620,7 +630,10 @@ function startShell(m) {
     const n = host.exports.florn_pump_bytes(shellPace);
     if (n > 0) postReplies();
     const t1 = performance.now();
-    if (n !== 0) writeDisplay();
+    if (n !== 0) {
+      writeDisplay();
+      postLogged();
+    }
     const t2 = performance.now();
     memoryNow();
     const t3 = performance.now();
@@ -661,6 +674,7 @@ self.onmessage = async (e) => {
     postReplies();
     const t1 = performance.now();
     writeDisplay();
+    postLogged();
     memoryNow();
     const t2 = performance.now();
     profile.controls += 1;
@@ -689,6 +703,7 @@ self.onmessage = async (e) => {
     // The page's queue let records go (rule 14): the run's log records it.
     const [lo, hi] = words(m.records);
     host.exports.florn_display_dropped(lo, hi, 1);
+    postLogged();
     return;
   }
   if (m.type === "flushed") {

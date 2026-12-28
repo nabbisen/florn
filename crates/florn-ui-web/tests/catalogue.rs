@@ -146,6 +146,7 @@ fn both_catalogues_cover_every_code_and_enumeration_exactly() {
                 || k.starts_with("market.")
                 || k.starts_with("inspect.market.")
                 || k.starts_with("inspect.word.")
+                || k.starts_with("inspect.reason.")
                 // The timeline's words for an event's class and a fault, and its line for an
                 // intervention whose content the view was not told.
                 || k.starts_with("class.")
@@ -226,7 +227,11 @@ fn the_sentence_about_dropped_actors_has_its_placeholder_in_both_languages() {
 fn every_key_of_the_markets_phrases_is_a_label_in_both_languages() {
     let en = flat_json(include_str!("../catalogue/en.json"));
     let ja = flat_json(include_str!("../catalogue/ja.json"));
-    for key in florn_ui_model::market::text::KEYS {
+    let words = florn_ui_model::market::text::WORDS;
+    for key in florn_ui_model::market::text::KEYS
+        .into_iter()
+        .chain(words.iter().map(|(_, _, key)| *key))
+    {
         let label = format!("label.{key}");
         for (name, c) in [("en", &en), ("ja", &ja)] {
             assert!(

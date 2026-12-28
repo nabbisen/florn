@@ -204,7 +204,15 @@ fn the_drawn_chart_says_what_the_venue_reported_for_three_price_steps() {
             })
             .expect("the price axis");
         assert!(axis.ticks.len() >= 2 && axis.texts.len() == axis.ticks.len());
-        for ((offset, _), text) in axis.ticks.iter().zip(&axis.texts) {
+        // A tick the last price's label would cross has no number of its own.
+        let written = || {
+            axis.ticks
+                .iter()
+                .zip(&axis.texts)
+                .filter(|(_, t)| !t.is_empty())
+        };
+        assert!(written().count() >= 2, "{step}: {:?}", axis.texts);
+        for ((offset, _), text) in written() {
             let y = axis.origin.y - offset;
             let steps = low + (y_low - y) / (y_low - y_high) * (high - low);
             let said: f64 = text.parse().expect("an amount");
@@ -892,4 +900,40 @@ fn the_arrows_reach_every_stretch_with_no_trade_and_read_it_once() {
         );
     }
     assert!(runs > 0 && long > 0, "{runs} runs, {long} of several spans");
+}
+
+#[test]
+fn the_whole_run_is_from_tick_0_though_the_first_trade_is_later() {
+    const HALF: u64 = 5 * END;
+    let s = late();
+    let reported = bars(&host::run(&s));
+    let first = reported[0].1[0];
+    assert!(
+        first >= 2 * SPAN,
+        "a first trade after spans with none: {first}"
+    );
+    // Fit while the run goes on, and the window a run is left with at its end.
+    let (mut c, mut vm) = opened_market(&s);
+    vm.new_run(Some(s.seed));
+    pump(&mut c, &mut vm);
+    run_to(&mut c, &mut vm, HALF);
+    vm.fit_whole();
+    assert_eq!(vm.plots.viewport.from, 0, "fitted");
+    run_to(&mut c, &mut vm, HALF + 3 * SPAN);
+    assert_eq!(vm.plots.viewport.from, 0, "and it stays fitted");
+    assert!(vm.plots.viewport.to() >= HALF + 3 * SPAN);
+    vm.follow_latest();
+    run_to(&mut c, &mut vm, s.end);
+    assert_eq!(vm.run.state, RunState::Ended);
+    assert_eq!(vm.plots.viewport.from, 0, "a run that ended is shown whole");
+}
+
+/// A flow that trades rarely and starts late: its mean gap is many spans.
+fn late() -> Scenario {
+    let mut m = market(Vec::new());
+    m.flow = true;
+    m.flow_config = "mean-gap = \"2500ns\"\nmarket-orders-per-thousand = 300\n".to_string();
+    m.bar_span = SPAN;
+    m.end = 10 * END;
+    m.scenario()
 }

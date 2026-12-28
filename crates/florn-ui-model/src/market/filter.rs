@@ -22,7 +22,9 @@ pub const REJECTED: &str = "market.order-rejected";
 
 /// What the default leaves out by code: a **cancel refused `order-unknown`**, which RFC 015 rule 14
 /// calls unavoidable latency (the order filled or was cancelled while the cancel was on its way)
-/// and not something that happened to the market. It is a filter away with the orders.
+/// and not something that happened to the market. It is a filter away with the orders: the
+/// person's first change to the filter lifts this with the rest of the default
+/// ([`Timeline::toggle_kind`](crate::timeline::Timeline::toggle_kind)).
 pub fn hidden() -> Vec<Hide> {
     vec![Hide {
         code: REJECTED.to_string(),

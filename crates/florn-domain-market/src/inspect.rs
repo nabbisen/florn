@@ -257,13 +257,14 @@ fn flow(live: &Live, flow: &Flow) -> Vec<InspectField> {
     let mut out = vec![
         text("kind", "flow"),
         amount("mean-gap", ticks(p.mean_gap)),
-        amount("max-offset", count(p.max_offset.into())),
+        // The offset and the step are prices: price steps, said as amounts (RFC 017 rule 4).
+        amount("max-offset", money(live, p.max_offset.into())),
         amount("max-size", count(p.max_size.into())),
         amount(
             "market-orders-per-thousand",
             count(p.market_orders_per_thousand.into()),
         ),
-        amount("max-walk", count(p.max_walk.into())),
+        amount("max-walk", money(live, p.max_walk.into())),
     ];
     if let Some(price) = live.model_price {
         out.push(amount("model-price", money(live, price)));

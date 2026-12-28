@@ -8,7 +8,7 @@ All notable changes to florn are recorded here. The format follows [Keep a Chang
 - **`florn run` without `--seed` runs at the scenario file's `[seed] root`** (RFC 004 section 3.3), as the application does; 0.5.0 drew a seed. `--seed` overrides it; `resume` and `replay` keep the checkpoint's or the record's. No digest changes; see the compatibility page.
 
 ### Added
-- **"Fit" and "Follow the run" on the market's chart** (RFC 017 rule 1, amended): "Fit" (`F`) shows the whole run and keeps showing the whole of it as it goes on; "Follow the run" (`Escape`) returns to the latest bars.
+- **"Fit" and "Follow the run" on the market's chart** (RFC 017 rule 1, amended): "Fit" (`F`) shows the whole run, from its first instant, and keeps showing the whole of it as it goes on; "Follow the run" (`Escape`) returns to the latest bars.
 
 ### Fixed
 - **The chart follows the run**: while the run advances it holds its latest bars, as many as can be told apart at its width. 0.5.0 showed a window of 1,000,000 ticks until the run ended, which at a tick of 1ns is 1 ms.
@@ -31,6 +31,13 @@ All notable changes to florn are recorded here. The format follows [Keep a Chang
 - **A message's payload and decoded fields are its own**: an answer that arrives after another message was selected is dropped.
 - **The runner writes an instant once**: five sentences read "tick tick".
 - "1 bar", not "1 bars"; one Japanese word for a span without a trade.
+- **A display drop on the last turn before a stop reaches the page**: the notice stayed in the Host, so the chart said "no trade" over trading, with no sign that samples were missing.
+- **The first change to the timeline's filter replaces the market's default whole**: the cancels refused `order-unknown` stayed hidden whatever filter was chosen.
+- **A name a scenario declares is shown as written**: in Japanese an actor or a session named `open`, `flow` or `none` was translated as a word.
+- **The last price's label stands in the price axis's margin**, not over the newest candles, where it made a hollow body look filled.
+- **The volume columns are at least 3:1 against the chart's ground** (WCAG 1.4.11).
+- **The flow's largest offset and largest step are amounts**, not counts of price steps, and why an order was not sent is said in words.
+- **The venue's inspector has no empty telemetry lines.**
 - **The chart fills sooner after a move back**: from the instant reached backward, only as far as the chart can hold, so that its latest bars are there first.
 
 ## [0.5.0] - 2026-12-23
