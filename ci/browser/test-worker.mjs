@@ -3,7 +3,7 @@
 // only then, so the turn sends what was logged before it ends. The three turns that write the
 // display or log a drop are a paced slice, a control message and the page's `display-dropped`;
 // after the last of a stop no other reply follows. Usage: node test-worker.mjs
-import { RECORD, createRing } from "../../crates/florn-ui-web/www/display.js";
+import { QUEUE_BOUND, RECORD, RingReader, RingWriter, QueueReader, QueueWriter, createRing } from "../../crates/florn-ui-web/www/display.js";
 
 let failures = 0;
 const check = (ok, what, detail) => {
@@ -44,8 +44,8 @@ function fakeHost() {
       florn_display_ptr: () => DISPLAY,
       florn_out_ptr: () => OUT,
       florn_out_len: () => outLen,
-      florn_display_dropped: (lo) => {
-        log.push(`dropped ${lo}`);
+      florn_display_dropped: (lo, hi, path, run) => {
+        log.push(path === 1 ? `dropped ${lo} of run ${run}` : `dropped ${lo}`);
         return 0;
       },
       florn_drain_bytes: () => reply(log.splice(0)),
@@ -105,13 +105,39 @@ check(
   control,
 );
 const queued = await started("messages", null);
-const told = await queued.turn(() => queued.send({ type: "display-dropped", records: 7 }));
+const told = await queued.turn(() => queued.send({ type: "display-dropped", records: 7, run: 4 }));
 check(
-  told.unsent.length === 0 && told.posted.join() === "dropped 7",
-  "the page's report of a drop is sent back as the run's notice",
+  told.unsent.length === 0 && told.posted.join() === "dropped 7 of run 4",
+  "the page's report of a drop, with its display run, is sent back as the run's notice",
   told,
 );
 const quiet = await queued.turn(() => queued.send({ type: "control", buffer: new ArrayBuffer(4) }));
 check(quiet.posted.join() === "answer,display", "a turn that drops nothing sends nothing more", quiet);
+
+// The transports carry a batch whole or not at all (RFC 005 rule 14, version 3): a batch is its
+// records up to and with the closing `instant` (kind 0), of which `run` is the display run.
+function batch(records, run = 1) {
+  const bytes = new Uint8Array(records * RECORD);
+  for (let i = 0; i < records - 1; i++) bytes[i * RECORD] = 3;
+  bytes[(records - 1) * RECORD + 2] = run;
+  return bytes;
+}
+const two = new Uint8Array(7 * RECORD);
+two.set(batch(3), 0);
+two.set(batch(4), 3 * RECORD);
+for (const [free, written] of [[7, 7], [6, 3], [3, 3], [2, 0]]) {
+  const ring = createRing();
+  const header = new Int32Array(ring, 0, 8);
+  Atomics.store(header, 0, Atomics.load(header, 3) - free);
+  Atomics.store(header, 1, 0);
+  const lost = new RingWriter(ring).write(two);
+  const added = (Atomics.load(header, 0) - (Atomics.load(header, 3) - free)) | 0;
+  check(added === written && lost === 7 - written && new RingReader(ring).dropped() === lost, `a ring with room for ${free} of two batches' 7 records takes the whole batches that fit`, { added, lost });
+}
+const reader = new QueueReader();
+const writer = new QueueWriter((msg) => reader.push(msg.buffer));
+writer.write(batch(2, 5));
+for (let i = 0; i < QUEUE_BOUND; i++) writer.write(batch(3, 6));
+check(reader.lost === 2 && reader.lostRun === 5, "the queue's oldest, let go, is counted with its display run", { lost: reader.lost, run: reader.lostRun });
 
 process.exit(failures === 0 ? 0 : 1);

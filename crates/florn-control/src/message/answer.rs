@@ -392,6 +392,8 @@ fn answer_body_r(d: &mut Decoder) -> Option<Answer> {
             ended: opt_text_r(d)?,
             reproducible: bool_r(d)?,
             run_id: opt_text_r(d)?,
+            // Carried by the answer's trailing section, when there is one.
+            display: None,
         }),
         2 => Answer::Actor(d.option(|d| {
             Some(ActorInfo {
@@ -470,8 +472,8 @@ fn answer_body_r(d: &mut Decoder) -> Option<Answer> {
 // reader that finds a section of a version it does not know skips it by its length. The block of
 // version 1 depends on the answer: a scenario carries each actor's built-in name, an actor's own
 // answer its built-in name, a trace window each entry's reports, an inspection its exact amounts
-// and tables with their places, and `Done` the reference of the `intervene` it answers and whether
-// that was taken.
+// and tables with their places, `Done` the reference of the `intervene` it answers and whether
+// that was taken, and the run state where the display stream is.
 
 /// The version of the trailing section this release writes and reads.
 const EXTENSION_VERSION: u8 = 1;
@@ -556,6 +558,13 @@ fn extension_w(e: &mut Encoder, a: &Answer) -> bool {
             true
         }
         Answer::Inspection(Some(i)) => inspect::section_w(e, &i.fields),
+        Answer::RunState(RunStateInfo {
+            display: Some(d), ..
+        }) => {
+            e.u32(u32::from(d.run));
+            e.u32(d.batches);
+            true
+        }
         Answer::Intervened {
             reference,
             accepted,
@@ -625,6 +634,12 @@ fn extension_r(d: &mut Decoder, a: &mut Answer) -> Option<()> {
             };
         }
         Answer::Inspection(Some(i)) => inspect::section_r(d, &mut i.fields)?,
+        Answer::RunState(r) => {
+            r.display = Some(DisplayPosition {
+                run: u16::try_from(d.u32()?).ok()?,
+                batches: d.u32()?,
+            });
+        }
         // A section for an answer that has none to read: skipped.
         _ => {}
     }

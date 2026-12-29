@@ -137,6 +137,12 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: ci/browser
         run: node market.js --browsers ${{ matrix.browsers }}
+      # A tab really behind another (PR-77d): Playwright keeps the pages it drives visible, so this one
+      # starts the browser itself, headed, under a virtual display.
+      - name: A tab behind another loses nothing from its chart (RFC 005 rule 14)
+        if: ${{ !cancelled() && contains(matrix.browsers, 'chromium') }}
+        working-directory: ci/browser
+        run: xvfb-run -a node hidden.js
       # Once, in one browser (PR-74a): the journeys against `florn app`, the runner with the application inside,
       # started in an empty folder: the page a person gets from the download.
       - name: The journeys against florn app (the runner built with the bundle inside)

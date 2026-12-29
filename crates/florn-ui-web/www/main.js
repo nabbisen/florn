@@ -89,7 +89,7 @@ class Display {
   }
   push(buffer) {
     const dropped = this.reader.push(buffer);
-    if (dropped > 0) this.worker.postMessage({ type: "display-dropped", records: dropped });
+    if (dropped > 0) this.worker.postMessage({ type: "display-dropped", records: dropped, run: this.reader.lostRun });
   }
   readOnce() {
     const t0 = performance.now();

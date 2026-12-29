@@ -560,7 +560,7 @@ impl<E: Engine> Run<E> {
 
     /// The display batch since the last take: the flights in order, then each actor's
     /// activity, then the tick reached (every event before it is handled); empty when the
-    /// display is off.
+    /// display is off. The closing record's display run and batch number are the controller's.
     pub fn take_display(&mut self) -> Vec<DisplayRecord> {
         let Some(activity) = &mut self.activity else {
             return Vec::new();
@@ -575,7 +575,11 @@ impl<E: Engine> Run<E> {
             },
         ));
         records.extend(self.samples());
-        records.push(DisplayRecord::Instant { tick: self.reached });
+        records.push(DisplayRecord::Instant {
+            tick: self.reached,
+            run: 0,
+            batch: 0,
+        });
         records
     }
 

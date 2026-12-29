@@ -1,15 +1,16 @@
-//! A chart is never emptier than the run (RFC 017 rule 3; PR-72a): where the display dropped
+//! A chart is never emptier than the run (RFC 017 rule 3; PR-72a): where the display lost
 //! samples, a span without a bar is not a span without a trade; the chart says its bars are
 //! incomplete while the run is running, and once it stops the series are filled from the trace
-//! the view model reads, so that they equal those of a run without drops. Over the real Host,
-//! with a display that drops every second sample and a Host that tells it (`telemetry.dropped`).
+//! the view model reads, so that they equal those of a run without losses. Over the real Host,
+//! with a display that loses whole batches, as both transports do (RFC 005 rule 14, version 3):
+//! the model knows the loss by the number of the next batch it reads, and by nothing else.
 use florn_admission::Admission;
 use florn_conformance::host;
 use florn_conformance::scenario::Scenario;
 use florn_conformance::shipped;
 use florn_control::display::{DisplayPath, Record};
 use florn_control::message::{Progress, Query};
-use florn_control::{At, Envelope, Message, RunState, Unit};
+use florn_control::{At, Command, Envelope, Message, RunState, Unit};
 use florn_host::Controller;
 use florn_platform::FixedPlatform;
 use florn_ui_model::ViewModel;
@@ -26,38 +27,23 @@ fn controller() -> C {
     )
 }
 
-thread_local! {
-    /// When above 0, a lossy display drops exactly the samples before this tick (the test's own).
-    static EARLIEST_KEPT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+/// What the display reads of a take: all of it, or, through a lossy display, all but the batches
+/// that carry samples. With the records lost.
+fn read(take: &[Record], lossy: bool) -> (Vec<Record>, u64) {
+    let (mut read, mut lost) = (Vec::new(), 0);
+    for batch in take.split_inclusive(|r| matches!(r, Record::Instant { .. })) {
+        if lossy && batch.iter().any(|r| matches!(r, Record::Sample { .. })) {
+            lost += batch.len() as u64;
+        } else {
+            read.extend_from_slice(batch);
+        }
+    }
+    (read, lost)
 }
 
-/// The records the display keeps: all of them, or all but every second sample and the bars'
-/// highs (the series 7 of the venue, whose reports are the only ones of the market it draws).
-fn kept(batch: &[Record], lossy: bool) -> Vec<Record> {
-    batch
-        .iter()
-        .enumerate()
-        .filter(|(i, r)| {
-            // Every second sample, and every bar's high: no bar is whole in a lossy display.
-            let earliest = EARLIEST_KEPT.with(|e| e.get());
-            !(lossy
-                && match r {
-                    Record::Sample { tick, .. } if earliest > 0 => *tick < earliest,
-                    Record::Sample { index, .. } => *index == 7 || i % 2 == 1,
-                    _ => false,
-                })
-        })
-        .map(|(_, r)| *r)
-        .collect()
-}
-
+/// Pump the model's messages through the Host. The records a lossy display loses are counted
+/// into the run's log, as the transport counts them.
 fn pump(c: &mut C, vm: &mut ViewModel, lossy: bool) {
-    pump_telling(c, vm, lossy, true, &mut 0);
-}
-
-/// Pump the model's messages through the Host. A lossy display drops every second sample; the
-/// drops are told (`telemetry.dropped`) as they happen when `tell`, and counted into `lost`.
-fn pump_telling(c: &mut C, vm: &mut ViewModel, lossy: bool, tell: bool, lost_total: &mut u64) {
     // A model that asks without end is a defect, not a long test.
     for _ in 0..100_000 {
         let out = vm.take_outbox();
@@ -68,19 +54,20 @@ fn pump_telling(c: &mut C, vm: &mut ViewModel, lossy: bool, tell: bool, lost_tot
             for reply in c.handle(Envelope::new(m)) {
                 vm.apply(&reply);
             }
-            let batch: Vec<Record> = c.take_display();
-            let shown = kept(&batch, lossy);
-            let lost = batch.len() - shown.len();
-            if !shown.is_empty() {
-                vm.display(&shown);
-            }
-            *lost_total += lost as u64;
-            if lost > 0 && tell {
-                tell_drops(c, vm, lost as u64);
+            let (batches, lost) = read(&c.take_display(), lossy);
+            vm.display(&batches);
+            if lost > 0 {
+                tell_drops(c, vm, lost);
             }
         }
     }
     panic!("the model's messages do not end");
+}
+
+/// The next batch the Host writes reaches the page: a loss before it is seen by its number.
+fn read_the_next_batch(c: &mut C, vm: &mut ViewModel) {
+    let next = c.take_display();
+    vm.display(&next);
 }
 
 /// The transport counted records dropped; the Host logs them and tells them on demand.
@@ -154,9 +141,9 @@ fn a_stopped_run_whose_display_dropped_samples_is_filled_to_what_a_run_without_d
 }
 
 #[test]
-fn a_drop_in_a_run_the_timeline_had_read_is_filled_from_the_records_read_again() {
-    // The first part of the run is read whole, with no drop; the rest loses samples: what the
-    // timeline had read before the drop was told is read again when the run stops.
+fn a_loss_in_a_run_the_timeline_had_read_is_filled_from_the_records_read_again() {
+    // The first part of the run is read whole, with no loss; the rest loses samples: what the
+    // timeline had read before the loss was seen is read again when the run stops.
     let s = scenario("market-latency");
     let (mut whole_c, mut whole) = started(&s, false);
     run_to(&mut whole_c, &mut whole, s.end, false);
@@ -184,23 +171,18 @@ fn told(vm: &mut ViewModel, state: RunState) {
 }
 
 /// The run advanced to `tick` through a lossy display, held at running as the shell's pace holds
-/// it: the drops are told, and nothing is read again until it stops.
+/// it: the loss is seen, and nothing is read again until it stops.
 fn run_held_running(c: &mut C, vm: &mut ViewModel, tick: u64) {
     vm.step(Unit::ToTick(tick));
     for m in vm.take_outbox() {
         for reply in c.handle(Envelope::new(m)) {
             vm.apply(&reply);
         }
-        let batch: Vec<Record> = c.take_display();
-        let shown = kept(&batch, true);
-        let lost = batch.len() - shown.len();
-        vm.display(&shown);
+        let (batches, lost) = read(&c.take_display(), true);
         told(vm, RunState::Running);
+        vm.display(&batches);
         if lost > 0 {
-            c.display_dropped(lost as u64, DisplayPath::Ring);
-            for n in c.drain() {
-                vm.apply(&n);
-            }
+            tell_drops(c, vm, lost);
         }
     }
 }
@@ -238,8 +220,9 @@ fn a_fill_on_its_way_when_a_new_run_starts_is_not_taken_for_the_new_runs() {
     assert!(vm.incomplete_from().is_some());
     // It stops, and the fill's window is asked for; the new run is asked for before it is answered.
     told(&mut vm, RunState::Paused);
-    vm.new_run(Some(1));
+    vm.reset();
     pump(&mut c, &mut vm, false);
+    assert_eq!(vm.run.now.map(|a| a.tick), Some(0), "the new run");
     assert!(
         vm.incomplete_from().is_none(),
         "a new run has nothing to fill"
@@ -261,31 +244,38 @@ fn a_fill_on_its_way_when_a_new_run_starts_is_not_taken_for_the_new_runs() {
     );
 }
 
-/// The run to `tick` through a lossy display that tells nothing of its drops until later: the
-/// timeline reads the records, and the series lack samples nobody has said so of.
-fn run_silently_lossy(c: &mut C, vm: &mut ViewModel, tick: u64) -> u64 {
-    let mut lost = 0;
+/// The run to `tick` with a page that reads nothing of the display meanwhile, as a tab behind
+/// another: the replies arrive, the timeline reads the records, and the series lack samples that
+/// nothing has said are lost.
+fn run_unread(c: &mut C, vm: &mut ViewModel, tick: u64) {
     vm.step(Unit::ToTick(tick));
-    pump_telling(c, vm, true, false, &mut lost);
-    pump_telling(c, vm, true, false, &mut lost);
-    lost
+    for _ in 0..100_000 {
+        let out = vm.take_outbox();
+        if out.is_empty() {
+            return;
+        }
+        for m in out {
+            for reply in c.handle(Envelope::new(m)) {
+                vm.apply(&reply);
+            }
+            let _ = c.take_display();
+        }
+    }
+    panic!("the model's messages do not end");
 }
 
 #[test]
-fn a_drop_told_after_the_timeline_read_the_records_is_filled_from_them_read_again() {
+fn a_loss_seen_after_the_timeline_read_the_records_is_filled_from_them_read_again() {
     let s = scenario("market-latency");
     let (mut whole_c, mut whole) = started(&s, false);
     run_to(&mut whole_c, &mut whole, s.end, false);
     let (mut c, mut vm) = started(&s, true);
-    let lost = run_silently_lossy(&mut c, &mut vm, s.end);
-    assert!(
-        lost > 0 && vm.incomplete_from().is_none(),
-        "nobody has said so"
-    );
+    run_unread(&mut c, &mut vm, s.end);
+    assert!(vm.incomplete_from().is_none(), "nothing has arrived since");
     assert_ne!(samples(&vm), samples(&whole), "the series lack samples");
-    // The drop is told while the run is told to be running: nothing is read again until it stops.
+    // The loss is seen while the run is told to be running: nothing is read again until it stops.
     told(&mut vm, RunState::Running);
-    tell_drops(&mut c, &mut vm, lost);
+    read_the_next_batch(&mut c, &mut vm);
     assert!(vm.incomplete_from().is_some());
     assert!(
         !vm.take_outbox()
@@ -318,17 +308,21 @@ fn a_move_back_keeps_a_drop_before_it_to_be_filled() {
     let target = ticks[1] + 1;
     assert!(whole.goto(target));
     pump(&mut whole_c, &mut whole, false);
-    EARLIEST_KEPT.with(|e| e.set(ticks[1]));
-    let (mut c, mut vm) = started(&s, true);
-    let lost = run_silently_lossy(&mut c, &mut vm, s.end);
-    assert!(lost > 0);
-    told(&mut vm, RunState::Running);
-    tell_drops(&mut c, &mut vm, lost);
-    // The way back is read through a display that keeps everything, so that what fills the series
-    // is the drop that was told before and not the drops of the way back (which would make a gap
-    // of their own); the first bar is older than what the series kept, and the series do not take
-    // it again from the way back.
-    EARLIEST_KEPT.with(|e| e.set(0));
+    let (mut c, mut vm) = started(&s, false);
+    run_unread(&mut c, &mut vm, ticks[1] - 1);
+    // The rest of the run is read, and the loss seen by the first batch of it.
+    vm.step(Unit::ToTick(s.end));
+    for m in vm.take_outbox() {
+        for reply in c.handle(Envelope::new(m)) {
+            vm.apply(&reply);
+        }
+        told(&mut vm, RunState::Running);
+        read_the_next_batch(&mut c, &mut vm);
+    }
+    assert!(vm.incomplete_from().is_some());
+    // The way back is read whole, so that what fills the series is the loss seen before and not
+    // one of the way back (which would make a gap of its own); the first bar is older than what
+    // the series kept, and the series do not take it again from the way back.
     assert!(vm.goto(target));
     pump(&mut c, &mut vm, false);
     assert!(vm.incomplete_from().is_none());
@@ -344,9 +338,9 @@ fn a_run_that_goes_on_while_the_fill_is_on_its_way_is_read_to_its_end_and_the_no
     run_to(&mut whole_c, &mut whole, s.end, false);
     let (mut c, mut vm) = started(&s, true);
     // The timeline has read all there is, so that the window asked for next is the fill's.
-    let lost = run_silently_lossy(&mut c, &mut vm, s.end / 2);
+    run_unread(&mut c, &mut vm, s.end / 2);
     told(&mut vm, RunState::Running);
-    tell_drops(&mut c, &mut vm, lost);
+    read_the_next_batch(&mut c, &mut vm);
     let _ = vm.take_outbox();
     let read = |vm: &ViewModel| {
         vm.timeline
@@ -361,7 +355,11 @@ fn a_run_that_goes_on_while_the_fill_is_on_its_way_is_read_to_its_end_and_the_no
     assert!(
         matches!(
             asked.as_slice(),
-            [Message::Query(Query::TraceWindow { from: 0, .. }), ..]
+            [
+                Message::Query(Query::RunState),
+                Message::Query(Query::TraceWindow { from: 0, .. }),
+                ..
+            ]
         ),
         "the fill's window, from a record the timeline has read: {asked:?}"
     );
@@ -380,4 +378,109 @@ fn a_run_that_goes_on_while_the_fill_is_on_its_way_is_read_to_its_end_and_the_no
     assert!(vm.incomplete_from().is_none(), "nothing is incomplete now");
     assert_eq!(read(&vm), read(&whole), "the timeline holds the whole run");
     assert_eq!(samples(&vm), samples(&whole));
+}
+
+#[test]
+fn a_refused_open_changes_neither_the_chart_nor_the_timeline() {
+    let s = scenario("market-latency");
+    let (mut c, mut vm) = started(&s, false);
+    run_to(&mut c, &mut vm, s.end / 2, false);
+    let held = |vm: &ViewModel| {
+        let read = vm.timeline.entries.iter().filter(|e| e.record.is_some());
+        (samples(vm), read.count(), vm.run.state)
+    };
+    vm.plots.put_cursor(s.end / 4);
+    let before = held(&vm);
+    assert_eq!(before.2, RunState::Paused);
+    assert!(
+        before.0.iter().any(|v| !v.is_empty()),
+        "the run has samples"
+    );
+    let loaded = vm.scenario.clone();
+    let other = scenario("market-lab");
+    vm.open_scenario(other.text(&other.hashes()).into_bytes());
+    let mut refused = false;
+    for m in vm.take_outbox() {
+        for reply in c.handle(Envelope::new(m)) {
+            refused |= format!("{reply:?}").contains("control.not-now");
+            vm.apply(&reply);
+        }
+    }
+    pump(&mut c, &mut vm, false);
+    assert!(refused, "a paused run takes no other scenario");
+    assert_eq!(
+        vm.scenario, loaded,
+        "the Host answers the scenario it holds, whole, while a run exists"
+    );
+    assert_eq!(vm.plots.cursor, Some(s.end / 4), "nothing was reset");
+    assert_eq!(held(&vm), before);
+}
+
+#[test]
+fn what_is_left_unread_of_a_run_is_not_read_into_the_next_and_its_drops_are_not_counted() {
+    let s = scenario("market-latency");
+    let (mut c, mut vm) = started(&s, false);
+    // The first run's display is written and not read before the person resets.
+    vm.step(Unit::ToTick(s.end / 2));
+    for m in vm.take_outbox() {
+        for reply in c.handle(Envelope::new(m)) {
+            vm.apply(&reply);
+        }
+    }
+    let unread = c.take_display();
+    let old = unread
+        .iter()
+        .find_map(|r| match r {
+            Record::Instant { run, .. } => Some(*run),
+            _ => None,
+        })
+        .expect("a batch");
+    pump(&mut c, &mut vm, false);
+    vm.reset();
+    pump(&mut c, &mut vm, false);
+    assert_eq!(vm.run.now.map(|a| a.tick), Some(0), "the new run");
+    let fresh = samples(&vm);
+    vm.display(&unread);
+    assert_eq!(samples(&vm), fresh, "nothing of the old run");
+    assert!(vm.incomplete_from().is_none());
+    // What the transport counted of the old run is not the new run's loss.
+    c.display_dropped_of(old, 5, DisplayPath::Ring);
+    for n in c.drain() {
+        vm.apply(&n);
+    }
+    assert_eq!(vm.status.dropped, 0);
+    c.display_dropped_of(old.wrapping_add(1), 5, DisplayPath::Ring);
+    for n in c.drain() {
+        vm.apply(&n);
+    }
+    assert_eq!(vm.status.dropped, 5);
+}
+
+#[test]
+fn a_move_back_a_restore_and_a_branch_each_start_a_display_run() {
+    // What was written before and is still unread must not be read into the history that
+    // follows (RFC 005 rule 14).
+    let s = scenario("market-latency");
+    let (mut c, _vm) = started(&s, false);
+    let mut run_after = |command: Command| {
+        for reply in c.handle(Envelope::new(Message::Command(command.clone()))) {
+            let said = format!("{reply:?}");
+            assert!(!said.contains("\"control."), "{command:?}: {said}");
+        }
+        match c.take_display().last() {
+            Some(Record::Instant { run, .. }) => *run,
+            other => panic!("{command:?}: {other:?}"),
+        }
+    };
+    let to = |tick: u64| Command::Advance {
+        unit: Unit::ToTick(tick),
+    };
+    let first = run_after(to(s.end / 2));
+    assert_eq!(run_after(to(s.end * 3 / 4)), first, "going on is the same");
+    let back = run_after(to(s.end / 4));
+    assert_ne!(back, first, "a move back");
+    let restored = run_after(Command::Restore { checkpoint: 0 });
+    assert_ne!(restored, back, "a restore");
+    let branched = run_after(Command::Branch);
+    assert_ne!(branched, restored, "a branch");
 }

@@ -1,8 +1,26 @@
 use super::*;
 use florn_ui_model::florn_control::message::{
-    ActorSummary, ConnectionSummary, PortSummary, ScenarioSummary,
+    ActorSummary, ConnectionSummary, DisplayPosition, Pacing, PortSummary, RunState, RunStateInfo,
+    ScenarioSummary,
 };
 use florn_ui_model::florn_control::{Answer, Message};
+
+/// The run state that names display run 0, as a page hears it before it reads a batch.
+pub(crate) fn reads_display_run_0(vm: &mut ViewModel) {
+    vm.apply(&Message::Answer(Answer::RunState(RunStateInfo {
+        state: RunState::Ready,
+        now: None,
+        handled: 0,
+        records: 0,
+        chain: None,
+        seed: None,
+        pacing: Pacing::Fastest,
+        ended: None,
+        reproducible: true,
+        run_id: None,
+        display: Some(DisplayPosition { run: 0, batches: 0 }),
+    })));
+}
 
 fn triangle() -> ViewModel {
     let port = |id: u32| PortSummary {
@@ -73,6 +91,7 @@ fn the_triangle_is_drawn_whole_and_a_flight_moves() {
     assert_eq!(segs, 3);
     // A flight on c0 from r1 (port index 0): at its sent tick it is on r1, half way at
     // half its delay, and gone once it arrived.
+    reads_display_run_0(&mut vm);
     vm.display(&[
         Record::Flight {
             connection: 0,
@@ -80,7 +99,11 @@ fn the_triangle_is_drawn_whole_and_a_flight_moves() {
             delay: 10.0,
             sent: 20,
         },
-        Record::Instant { tick: 20 },
+        Record::Instant {
+            tick: 20,
+            run: 0,
+            batch: 0,
+        },
     ]);
     let at = |vm: &ViewModel, tick: u64| -> Vec<Point> {
         build(vm, tick)
@@ -104,7 +127,11 @@ fn the_triangle_is_drawn_whole_and_a_flight_moves() {
         1,
         "at its destination, the delivery not yet handled"
     );
-    vm.display(&[Record::Instant { tick: 31 }]);
+    vm.display(&[Record::Instant {
+        tick: 31,
+        run: 0,
+        batch: 1,
+    }]);
     assert!(at(&vm, 31).is_empty());
     assert_eq!(build(&vm, 31).description.flights, 0);
 }

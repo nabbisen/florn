@@ -42,6 +42,8 @@ Rules:
 - A scenario of the circuit domain is a continuous class (RFC 001 section 1): two runs of one build compare by digest, and runs of one version on another Host, engine or architecture compare by the tolerance of RFC 013 rule 20, with the outcomes `matched`, `within-tolerance`, `needs-payloads` and `diverged`. The kit records a **results file** for each (`scenarios/results/<name>.results`, first line `florn-results 1`), which the other Hosts and engines are compared to; the format is frozen by the kit's format test.
 - Nothing is removed from a file format within a major version; fields are added with a version step.
 
+- Release 0.5.1 makes the display stream's version 3: the `instant` record that closes a batch carries the display run's number (its 16-bit field) and the batch's number in that run (its 32-bit field), and the answer to the run state gains a trailing optional section, within control version 1, with the current run's number and how many of its batches have been written. A page reads the stream of its own release; a reader of version 2 refuses a version 3 stream before it reads a record.
+
 ## What changes for a user of 0.4 in release 0.5.0
 
 Five changes reach people who use the network or the circuit domain, and a file written by 0.4. Nothing else in a 0.4 scenario, run record or checkpoint changes meaning, and every digest the network and the circuit scenarios recorded in 0.4 is the same in 0.5.

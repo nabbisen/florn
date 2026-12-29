@@ -165,8 +165,12 @@ fn run_of(n: u64) -> ViewModel {
             });
         }
     }
-    records.push(Record::Instant { tick: n * 10 });
-    vm.display(&records);
+    records.push(Record::Instant {
+        tick: n * 10,
+        run: 0,
+        batch: 0,
+    });
+    vm.show(&records);
     ran_to(&mut vm, 2_000_000);
     vm
 }
@@ -273,13 +277,13 @@ fn a_go_back_replayed_from_the_start_leaves_the_empty_first_spans_as_no_trade() 
     // "older than the chart holds" (RFC 017 rule 3).
     let n = 100 + crate::series::RING as u64 + 50;
     let mut vm = loaded(Some("10ns"));
-    vm.display(&bars_between(100, n));
+    vm.show(&bars_between(100, n));
     let late = vm.market().unwrap();
     assert!(late.held_from.is_some(), "the ring has let go bars");
     // The ring holds the bars from 1,510 on; the person goes back to 1,200, before them.
     went_back(&mut vm, &[0, 40_000], 1_200);
     // The display after the move is the replay from the start to the instant.
-    vm.display(&bars_between(100, 119));
+    vm.show(&bars_between(100, 119));
     ran_to(&mut vm, 1_200);
     let m = vm.market().unwrap();
     assert_eq!(m.held_from, None, "everything the ring let go is rewritten");
@@ -297,9 +301,9 @@ fn a_go_back_replayed_from_a_later_checkpoint_does_not_claim_what_it_did_not_wri
     // the ring had let go those up to 1,500: a span before the checkpoint is not held.
     let n = 100 + crate::series::RING as u64 + 50;
     let mut vm = loaded(Some("10ns"));
-    vm.display(&bars_between(100, n));
+    vm.show(&bars_between(100, n));
     went_back(&mut vm, &[0, 1_100, 40_000], 1_200);
-    vm.display(&bars_between(110, 119));
+    vm.show(&bars_between(110, 119));
     ran_to(&mut vm, 1_200);
     let m = vm.market().unwrap();
     assert_eq!(m.held_from, Some(1_099));
@@ -314,11 +318,11 @@ fn a_go_back_that_leaves_the_ring_samples_keeps_what_was_let_go_before_them() {
     // lies before the ring's oldest sample (it is not newer than what the series heard).
     let n = crate::series::RING as u64 + 400;
     let mut vm = loaded(Some("10ns"));
-    vm.display(&bars_between(1, n));
+    vm.show(&bars_between(1, n));
     let before = vm.market().unwrap().held_from;
     assert!(before.is_some());
     went_back(&mut vm, &[0], (n - 100) * 10);
-    vm.display(&bars_between(n - 150, n - 100));
+    vm.show(&bars_between(n - 150, n - 100));
     assert_eq!(vm.market().unwrap().held_from, before);
 }
 
@@ -328,9 +332,9 @@ fn a_go_back_with_no_checkpoint_listed_claims_nothing_before_the_instant() {
     // the safe side is the instant itself, and what the ring had let go stays missing.
     let n = 100 + crate::series::RING as u64 + 50;
     let mut vm = loaded(Some("10ns"));
-    vm.display(&bars_between(100, n));
+    vm.show(&bars_between(100, n));
     went_back(&mut vm, &[], 1_200);
-    vm.display(&bars_between(100, 119));
+    vm.show(&bars_between(100, 119));
     ran_to(&mut vm, 1_200);
     let m = vm.market().unwrap();
     assert_eq!(m.held_from, Some(1_199));
@@ -351,7 +355,7 @@ fn held_from_is_the_newest_tick_any_bar_series_let_go() {
         }
         records.push(r);
     }
-    vm.display(&records);
+    vm.show(&records);
     let m = vm.market().unwrap();
     // The others let go 100 bars (the newest at 1,000); the high series 2,148 (at 21,480).
     assert_eq!(m.held_from, Some(21_480));

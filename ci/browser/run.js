@@ -234,8 +234,8 @@ for (const name of browsers) {
       check(d.path === path && transportOf(r) === (path === "ring" ? "shared" : "messages"), `${name}: the ${path} is in use and the log says so`, { path: d.path, transport: transportOf(r), isolated: r.isolated });
       check(d.received_digest === d.produced_digest && d.records === d.produced && d.records > 0, `${name}: every record written to the ${path} was read`, { records: d.records, produced: d.produced, batches: d.batches, instants: d.instants, flights: d.flights, activity: d.activity, unknown: d.unknown });
       check(d.dropped === 0 && droppedOf(r).length === 0, `${name}: nothing dropped on the ${path}`, { dropped: d.dropped, reported: droppedOf(r) });
-      // The stream's version is 2 (RFC 014 rule 3), in the ring's header and in the first word of every batch.
-      check(d.version === 2 && d.refused === null, `${name}: the stream read from the ${path} declares version 2 and is not refused`, { version: d.version, refused: d.refused });
+      // The stream's version is 3 (RFC 005 rule 14), in the ring's header and in the first word of every batch.
+      check(d.version === 3 && d.refused === null, `${name}: the stream read from the ${path} declares version 3 and is not refused`, { version: d.version, refused: d.refused });
       console.log(JSON.stringify({ figure: "display", browser: name, path, records: d.records, frames: d.frames, interval_p95_ms: d.interval_p95_ms, read_p95_ms: d.read_p95_ms, read_max_ms: d.read_max_ms }));
     } catch (err) {
       check(false, `${name}: display over the ${path}`, { error: String(err).split("\n")[0] });

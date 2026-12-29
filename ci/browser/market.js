@@ -14,6 +14,10 @@
 //   M6  The filter's first change replaces the timeline's default whole, and a name a scenario
 //       declares is shown as written in Japanese (PR-77c).
 //   M7  A stop right after a drop: the page knows of the drop and the chart is filled (PR-77c).
+//   M8  On both transports: a page that does not draw for a while loses nothing from its chart,
+//       Reset leaves nothing of the old run in the new, a refused open changes nothing, and a
+//       Fit before the run is kept; a circuit's run that ends meanwhile is filled (PR-77d; a
+//       tab that is really hidden is hidden.js's).
 //
 // Usage: node market.js --browsers chromium,firefox[,webkit] [--port N]
 import { dirname, join, resolve } from "node:path";
@@ -33,6 +37,8 @@ const engines = { chromium, firefox, webkit };
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 const { server, origin } = await startServer({ www: join(root, "crates/florn-ui-web/www"), scenarios: join(root, "scenarios"), port: parseInt(arg("--port", "0"), 10) });
+// Without the isolation headers the page has no shared memory: the display comes as messages.
+const plain = await startServer({ www: join(root, "crates/florn-ui-web/www"), scenarios: join(root, "scenarios"), isolated: false });
 let failures = 0;
 function check(ok, what, detail) {
   if (!ok) failures += 1;
@@ -54,14 +60,30 @@ async function until(page, pred, timeout = 60000, what = "condition") {
 }
 // WebKit tabs through form fields only unless the person presses Option with Tab.
 const tabKey = "Tab";
-async function openApp(context, query = "") {
+// A page whose animation frames can be held: it draws nothing and reads no display, and its
+// messages are still handled, as in a tab behind another.
+const holdFrames = () => {
+  const frame = window.requestAnimationFrame.bind(window);
+  let held = null;
+  window.requestAnimationFrame = (f) => frame((ts) => (held ? held.push(f) : f(ts)));
+  window.holdFrames = () => {
+    held = [];
+  };
+  window.releaseFrames = () => {
+    const waiting = held || [];
+    held = null;
+    for (const f of waiting) window.requestAnimationFrame(f);
+  };
+};
+async function openApp(context, query = "", { at = origin, init = null } = {}) {
   const page = await context.newPage({ viewport: { width: 1400, height: 900 } });
+  if (init) await page.addInitScript(init);
   const errors = [];
   page.on("console", (m) => {
     if (m.type() === "error" && !/Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline'/.test(m.text())) errors.push(m.text());
   });
   page.on("pageerror", (e) => errors.push(String(e)));
-  await page.goto(`${origin}/index.html${query}`);
+  await page.goto(`${at}/index.html${query}`);
   await page.waitForFunction(() => window.florn && window.florn.state().admitted >= 2, null, { timeout: 60000 });
   return { page, errors };
 }
@@ -378,12 +400,10 @@ for (const name of browsers) {
     check(false, `${name}: M6`, { error: String(err).split("\n").slice(0, 6).join(" | ") });
   }
 
-  // M7: a drop found on the last turn before a stop is told by that turn: after it nothing else is
-  // sent, and a chart not told of it would say "no trade" over trading. "Go to 1s" drops display
-  // samples only, at its end. (A longer stop on this market overflows the Host's report buffer too,
-  // whose own notice travels with the replies and would have the chart filled either way.)
-  // It fails when nothing is sent after a display write; each turn's own sending is held by
-  // test-worker.mjs, since here a later turn sends what an earlier one left.
+  // M7: a drop found on the last turn before a stop is told by that turn, for the run's log and
+  // the page's count, and the chart is filled. "Go to 1s" drops display samples only, at its
+  // end. (Each turn's own sending is held by test-worker.mjs, since here a later turn sends what
+  // an earlier one left; the chart's fill no longer waits for the notice, PR-77d.)
   try {
     await writeFile(join(dir, "dense.toml"), await agentsScenario(50, 20000000000));
     const { page, errors } = await openApp(context);
@@ -406,6 +426,148 @@ for (const name of browsers) {
     await page.close();
   } catch (err) {
     check(false, `${name}: M7`, { error: String(err).split("\n").slice(0, 6).join(" | ") });
+  }
+
+  // M8: the stream says its own continuity (RFC 005 rule 14, version 3).
+  const settled = async (page) => {
+    let last = "";
+    for (let same = 0; same < 4; ) {
+      await sleep(250);
+      const s = await state(page);
+      const now = JSON.stringify([s.instant, s.records, s.market, s.dropped]);
+      same = now === last ? same + 1 : 0;
+      last = now;
+    }
+    return state(page);
+  };
+  const whole = async (page) => {
+    await page.focus("#topology");
+    await page.keyboard.press("f");
+    return settled(page);
+  };
+  const goTo = async (page, ns) => {
+    await page.selectOption("#speed", "0");
+    await page.fill("#goto-tick", `${ns}ns`);
+    await page.click("#goto");
+    await until(page, (x) => x.instant === ns && x.state !== "running", 300000, `Go to ${ns} ns`);
+  };
+  // The motor lab for three minutes: a circuit, whose view asks the Host for nothing by itself.
+  const circuit = join(dir, "circuit.toml");
+  await writeFile(circuit, (await readFile(join(root, "scenarios/motor-lab.toml"), "utf8")).replace(/^end = .*$/m, 'end = "180000000000ns"'));
+  const long = join(dir, "long.toml");
+  await writeFile(long, (await readFile(join(root, "scenarios/market-lab.toml"), "utf8")).replace(/^end = .*$/m, 'end = "1800000000000ns"'));
+  for (const [kind, at] of [["shared", origin], ["messages", plain.origin]]) {
+    const under = `${name}: M8 (${kind})`;
+    // Without the service worker: it adds the isolation headers to the pages after the first.
+    const opened = async () => {
+      const app = await openApp(context, "?sw=0", { at, init: holdFrames });
+      for (const m of ["market_maker.wasm", "trend_follower.wasm"]) await importModule(app.page, m);
+      await openScenarioFile(app.page, long, 5);
+      return app;
+    };
+    const figures = (s) => ({ state: s.state, instant: s.instant, bars: s.market.bars, closed: s.market.closed, trades: s.market.trades, incomplete: s.market.incomplete, dropped: s.dropped, transport: s.transport });
+    // Not drawn for three seconds of a run, then paused.
+    try {
+      const { page, errors } = await opened();
+      await page.selectOption("#speed", "0");
+      await page.click("#run");
+      await sleep(1500);
+      await page.evaluate(() => window.holdFrames());
+      await sleep(3000);
+      await page.evaluate(() => window.releaseFrames());
+      await sleep(500);
+      if ((await state(page)).state === "running") await page.click("#pause");
+      await until(page, (x) => x.state !== "running", 60000, "stopped");
+      const got = await whole(page);
+      const fresh = await opened();
+      await goTo(fresh.page, got.instant);
+      const want = await whole(fresh.page);
+      check(got.transport === kind && got.dropped > 0 && got.market.closed === want.market.closed && got.market.trades === want.market.trades && !got.market.incomplete, `${under} a page that did not draw for a while holds every bar of the run after the stop`, { got: figures(got), want: figures(want) });
+      check(errors.length === 0, `${under} no error of the application in the console (not drawn)`, { errors: errors.slice(0, 3) });
+      await page.close();
+      await fresh.page.close();
+    } catch (err) {
+      check(false, `${under} not drawn`, { error: String(err).split("\n").slice(0, 6).join(" | ") });
+    }
+    // A run that ends while the page does not draw, in a view that asks for nothing by itself:
+    // the loss is seen in what is read at last, and the fill's questions must go out from there.
+    try {
+      const { page, errors } = await openApp(context, "?sw=0", { at, init: holdFrames });
+      await importModule(page, "pid.wasm");
+      const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#open-scenario")]);
+      await chooser.setFiles(circuit);
+      await until(page, (x) => x.state === "ready" && x.scene === "schematic", 30000, "the circuit ready");
+      await page.evaluate(() => window.holdFrames());
+      await page.selectOption("#speed", "0");
+      await page.click("#run");
+      await until(page, (x) => x.state === "ended", 300000, "the circuit's run ended");
+      // The timeline has read the trace, and nothing more is on its way.
+      let read = -1;
+      for (let same = 0; same < 4; ) {
+        await sleep(500);
+        const now = (await state(page)).timeline;
+        same = now === read ? same + 1 : 0;
+        read = now;
+      }
+      await page.evaluate(() => window.releaseFrames());
+      const full = (x) => x.plots && x.plots.rows.length > 0 && x.plots.rows.every((r) => r.at >= 179000000000);
+      let waited = null;
+      try {
+        await until(page, (x) => x.dropped > 0 && full(x), 60000, "the plots filled");
+      } catch (err) {
+        waited = String(err).split("\n")[0].slice(0, 80);
+      }
+      const s = await state(page);
+      check(s.transport === kind && waited === null, `${under} a circuit's run that ended while the page did not draw is filled to its end`, { dropped: s.dropped, at: s.plots && s.plots.rows.map((r) => r.at), transport: s.transport });
+      check(errors.length === 0, `${under} no error of the application in the console (circuit)`, { errors: errors.slice(0, 3) });
+      await page.close();
+    } catch (err) {
+      check(false, `${under} circuit`, { error: String(err).split("\n").slice(0, 6).join(" | ") });
+    }
+    // Reset while what the display wrote of the old run is still unread.
+    try {
+      const { page, errors } = await opened();
+      await page.selectOption("#speed", "0");
+      await page.click("#run");
+      await sleep(500);
+      await page.evaluate(() => window.holdFrames());
+      await sleep(1000);
+      await page.click("#reset");
+      await until(page, (x) => x.instant === 0 && x.state === "paused", 60000, "the new run");
+      await page.evaluate(() => window.releaseFrames());
+      const s = await settled(page);
+      check(s.market.bars === 0 && s.dropped === 0, `${under} after Reset the new run holds nothing of the old one, nor its drops`, figures(s));
+      await goTo(page, 30000000000);
+      const later = await settled(page);
+      // At 30 s exactly the thirtieth span is still the one in progress.
+      check(later.transport === kind && later.market.bars === 30 && later.market.closed === 29 && !later.market.incomplete, `${under} and it goes on whole`, figures(later));
+      // Opening a scenario over the paused run is refused: the page stays as it is.
+      const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#open-scenario")]);
+      await chooser.setFiles(join(root, "scenarios/market-lab.toml"));
+      await until(page, (x) => (x.codes || []).includes("control.not-now"), 30000, "the load is refused");
+      const after = await settled(page);
+      check(after.market.bars === later.market.bars && after.market.closed === later.market.closed && after.timeline >= later.timeline, `${under} a refused open changes neither the chart nor the timeline`, { before: figures(later), after: figures(after), timeline: [later.timeline, after.timeline] });
+      check(errors.length === 0, `${under} no error of the application in the console (Reset and open)`, { errors: errors.slice(0, 3) });
+      await page.close();
+    } catch (err) {
+      check(false, `${under} Reset and open`, { error: String(err).split("\n").slice(0, 6).join(" | ") });
+    }
+    // Fit before the run.
+    try {
+      const { page } = await opened();
+      await page.focus("#topology");
+      await page.keyboard.press("f");
+      await page.selectOption("#speed", "0");
+      await page.click("#run");
+      await until(page, (x) => x.instant > 200000000000, 120000, "200 s of the run");
+      if ((await state(page)).state === "running") await page.click("#pause");
+      await until(page, (x) => x.state !== "running", 60000, "stopped");
+      const s = await settled(page);
+      check(s.plots.from === 0 && s.market.shown === s.market.bars, `${under} a Fit before the run is kept: the window holds the whole run`, { from: s.plots.from, shown: s.market.shown, bars: s.market.bars });
+      await page.close();
+    } catch (err) {
+      check(false, `${under} Fit`, { error: String(err).split("\n").slice(0, 6).join(" | ") });
+    }
   }
 
   // M5: the budgets, in a context of their own after the rest (a market of 50 agents is a load).
@@ -537,5 +699,6 @@ for (const name of browsers) {
   await browser.close();
 }
 server.close();
+plain.server.close();
 console.log(JSON.stringify({ failures }));
 process.exit(failures ? 1 : 0);

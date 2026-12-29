@@ -33,6 +33,7 @@ mod command;
 mod export;
 mod query;
 mod scenario;
+mod stream;
 mod summaries;
 
 pub use summaries::export_kinds;
@@ -78,11 +79,20 @@ pub struct Controller<E: Engine> {
     dropped_seen: u64,
     /// The display transport of this Host, when its front end draws (RFC 005 rule 14).
     transport: Option<Transport>,
+    /// The display run and its batches (rule 14).
+    numbering: stream::Numbering,
     /// The record of the run the current one branched from (RFC 009 rule 11), until the next
     /// run starts.
     parent_record: Option<Contents>,
     /// When `host.limited-by` was last said (the platform's monotonic microseconds), and what.
     limited: Option<(u64, &'static str)>,
+}
+
+/// The domains' worlds are admitted beside the core's (RFC 008 rule 6).
+fn admit_worlds(admission: &mut Admission, domains: &Domains) {
+    for w in domains.worlds() {
+        admission.add_world(w);
+    }
 }
 
 impl<E: Engine> Controller<E> {
@@ -98,10 +108,7 @@ impl<E: Engine> Controller<E> {
         // with a domain the Host lacks is left out, and a module of it is refused.
         let defects = domains.composition_defects();
         assert!(defects.is_empty(), "{}", defects.join("; "));
-        // The domains' worlds are admitted beside the core's (RFC 008 rule 6).
-        for w in domains.worlds() {
-            admission.add_world(w);
-        }
+        admit_worlds(&mut admission, &domains);
         Self {
             engine: Some(engine),
             admission: Some(admission),
@@ -118,6 +125,7 @@ impl<E: Engine> Controller<E> {
             log_seen: 0,
             dropped_seen: 0,
             transport: None,
+            numbering: stream::Numbering::default(),
             parent_record: None,
             limited: None,
         }
@@ -376,10 +384,11 @@ impl<E: Engine> Controller<E> {
         }
     }
 
-    /// The display batch since the last take (rule 14): the front end's transport carries it.
-    /// Empty without the `display` subscription or a run.
+    /// What the display stream took since the last call (rule 14), as numbered batches: the front
+    /// end's transport carries it. Empty without the `display` subscription or a run.
     pub fn take_display(&mut self) -> Vec<DisplayRecord> {
-        self.run.as_mut().map(Run::take_display).unwrap_or_default()
+        let records = self.run.as_mut().map(Run::take_display).unwrap_or_default();
+        self.numbering.number(records)
     }
 
     /// What the `events` subscription has not delivered yet: the notifications logged since the
@@ -393,6 +402,15 @@ impl<E: Engine> Controller<E> {
             self.log_seen = run.log().entries().len();
         }
         out
+    }
+
+    /// Records of the display run `run` that the display path dropped: as
+    /// [`display_dropped`](Self::display_dropped), when it is the present one. What another run's
+    /// queue let go is not this run's to log.
+    pub fn display_dropped_of(&mut self, run: u16, records: u64, path: DisplayPath) {
+        if run == self.numbering.run() {
+            self.display_dropped(records, path);
+        }
     }
 
     /// Records the display path dropped (rule 14): the transport counted them, the run's log

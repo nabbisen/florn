@@ -6,6 +6,7 @@ All notable changes to florn are recorded here. The format follows [Keep a Chang
 
 ### Changed
 - **`florn run` without `--seed` runs at the scenario file's `[seed] root`** (RFC 004 section 3.3), as the application does; 0.5.0 drew a seed. `--seed` overrides it; `resume` and `replay` keep the checkpoint's or the record's. No digest changes; see the compatibility page.
+- **The display stream is version 3** (RFC 005 rule 14, amended): the record that closes a batch carries the display run's number and the batch's number in that run, and the run state names both. See the compatibility page.
 
 ### Added
 - **"Fit" and "Follow the run" on the market's chart** (RFC 017 rule 1, amended): "Fit" (`F`) shows the whole run, from its first instant, and keeps showing the whole of it as it goes on; "Follow the run" (`Escape`) returns to the latest bars.
@@ -31,6 +32,10 @@ All notable changes to florn are recorded here. The format follows [Keep a Chang
 - **A message's payload and decoded fields are its own**: an answer that arrives after another message was selected is dropped.
 - **The runner writes an instant once**: five sentences read "tick tick".
 - "1 bar", not "1 bars"; one Japanese word for a span without a trade.
+- **The chart knows what its display lost from the stream itself**: behind another tab, or when reading lagged at the fastest speed, the chart could say "no trade" over spans that traded, with no note, because it waited for the drop's notice. After a Reset, the old run's unread samples and drop counts are no longer taken for the new run's.
+- **An open that is refused changes nothing**: opening a scenario over a paused or running run was refused, and still cleared the chart.
+- **A "Fit" asked before the run is kept** by Run and by Reset.
+- **A column cut by the window's edge is narrower, not doubled**: bars left over at an edge were joined to the next column, whose range and volume no other column could be compared with.
 - **A display drop on the last turn before a stop reaches the page**: the notice stayed in the Host, so the chart said "no trade" over trading, with no sign that samples were missing.
 - **The first change to the timeline's filter replaces the market's default whole**: the cancels refused `order-unknown` stayed hidden whatever filter was chosen.
 - **A name a scenario declares is shown as written**: in Japanese an actor or a session named `open`, `flow` or `none` was translated as a word.

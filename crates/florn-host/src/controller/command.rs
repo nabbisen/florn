@@ -165,6 +165,7 @@ impl<E: Engine> Controller<E> {
                             ),
                         );
                     }
+                    self.numbering.new_run();
                     // Back from the end as from a pause: the run goes on from here.
                     self.state = RunState::Paused;
                     if paced && run.kernel().now().tick < t {
@@ -262,6 +263,7 @@ impl<E: Engine> Controller<E> {
                 }
                 match run.restore_kept(index) {
                     Ok(()) => {
+                        self.numbering.new_run();
                         self.state = RunState::Paused;
                         self.target = None;
                         self.after_advance(out, true);
@@ -328,6 +330,7 @@ impl<E: Engine> Controller<E> {
                             out.push(Message::Notification(e.notification.clone()));
                         }
                         self.log_seen = 0;
+                        self.numbering.new_run();
                         self.parent_record = Some(parent);
                         self.state = RunState::Paused;
                         self.target = None;

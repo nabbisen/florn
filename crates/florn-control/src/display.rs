@@ -3,16 +3,17 @@
 //! OBS-008) and carried by a transport the reader does not see: a ring in shared memory, or
 //! one message per Host tick. The trace is never affected by this path.
 //!
-//! The stream is a sequence of batches, one per Host tick (a slice of a paced advance or one
-//! `advance` command); a batch ends with the instant the Host reached. A record stands alone:
-//! a reader needs no state to decode it.
+//! The stream is a sequence of batches: what the Host wrote since the last take, after a slice of
+//! a paced advance or a command, in one batch or, where it is long, in several. A batch ends with
+//! an `instant`: the tick the Host had reached, the number of the **display run** and the
+//! batch's number in that run. A record stands alone: a reader needs no state to decode it.
 //!
 //! ```text
 //! offset  size  field   instant        flight                          activity                        sample
 //! 0       1     kind    0              1                               2                               3
 //! 1       1     byte    0              the sender's port index         bit 0: a fault occurred         the index of the f64 field
-//! 2       2     half    0              the connection's index          activations (saturating)        the actor's index in id order
-//! 4       4     word    0              the delay in ticks, as an f32   the actor                       the value, as an f32
+//! 2       2     half    the run        the connection's index          activations (saturating)        the actor's index in id order
+//! 4       4     word    the batch      the delay in ticks, as an f32   the actor                       the value, as an f32
 //! 8       8     tick    the instant    the instant sent                the last activation             the tick of the report
 //! ```
 //!
@@ -28,6 +29,13 @@
 //! summaries it holds; the value is a float of 32 bits because the display interpolates and draws,
 //! and the exact `f64` is in the trace.
 //!
+//! **The stream says its own continuity** (RFC 005 rule 14, version 3). A new run, a move back's
+//! replay and a branch each start a new display run, whose number (wrapping) the run state names;
+//! the batches of a display run are numbered from 0 with none left out by the writer. So a reader
+//! drops the batches of another display run, and knows a loss, whatever caused it, by a number
+//! that is missing: the samples from the last batch it received to the next are lost. A batch is
+//! carried whole or not at all, by both transports.
+//!
 //! **Reader rules** (RFC 014 rule 3). A record of a kind the reader does not know is skipped by its
 //! fixed size (every record is sixteen bytes); the stream's version is [`VERSION`], carried in the
 //! ring's header and in the first word of every message batch, and a reader of a newer version
@@ -37,8 +45,9 @@ use std::collections::BTreeMap;
 /// The size of one record.
 pub const RECORD_BYTES: usize = 16;
 /// The stream's layout version, carried by the transport (the ring's header, the first word of a
-/// message batch), not by each record. Version 2 adds the `sample` record (RFC 012 finding F-6).
-pub const VERSION: u32 = 2;
+/// message batch), not by each record. Version 2 adds the `sample` record (RFC 012 finding F-6),
+/// version 3 the display run's and the batch's numbers in the `instant` record.
+pub const VERSION: u32 = 3;
 
 /// A stream of a newer version than this reader's: refused before a record is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,8 +69,9 @@ pub fn check_version(found: u32) -> Result<(), NewerStream> {
 /// One record of the display stream.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Record {
-    /// The instant the Host reached: the last record of a batch.
-    Instant { tick: u64 },
+    /// The last record of a batch: the instant the Host reached, the display run the batch is of
+    /// and the batch's number in that run, from 0.
+    Instant { tick: u64, run: u16, batch: u32 },
     /// A delivery in flight: on `connection`, from its port `port`, for `delay` ticks from
     /// `sent`. Written when the delivery is scheduled, so that the display can draw it moving.
     Flight {
@@ -98,7 +108,7 @@ impl Record {
     /// The sixteen bytes.
     pub fn encode(&self) -> [u8; RECORD_BYTES] {
         let (kind, byte, half, word, tick) = match *self {
-            Record::Instant { tick } => (KIND_INSTANT, 0, 0, 0, tick),
+            Record::Instant { tick, run, batch } => (KIND_INSTANT, 0, run, batch, tick),
             Record::Flight {
                 connection,
                 port,
@@ -138,7 +148,11 @@ impl Record {
         let word = u32::from_le_bytes([b[4], b[5], b[6], b[7]]);
         let tick = u64::from_le_bytes(b[8..16].try_into().ok()?);
         Some(match b[0] {
-            KIND_INSTANT => Record::Instant { tick },
+            KIND_INSTANT => Record::Instant {
+                tick,
+                run: half,
+                batch: word,
+            },
             KIND_FLIGHT => Record::Flight {
                 connection: half,
                 port: byte,
@@ -255,7 +269,7 @@ impl Reduced {
     pub fn fold(&mut self, records: &[Record]) {
         for r in records {
             match *r {
-                Record::Instant { tick } => self.instant = Some(tick),
+                Record::Instant { tick, .. } => self.instant = Some(tick),
                 Record::Flight { .. } => self.flights.push(*r),
                 Record::Sample { .. } => self.samples.push(*r),
                 Record::Activity {

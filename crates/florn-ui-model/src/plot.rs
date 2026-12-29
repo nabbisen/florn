@@ -30,8 +30,9 @@ pub struct PlotViewport {
     pub span: u64,
     /// The window follows the run (rule 7): its end is the run's instant.
     pub follow: bool,
-    /// While following, the person asked for the whole run ("Fit"), not only its newest part.
-    /// The market's chart reads it: its window would else hold the latest bars (RFC 017 rule 1).
+    /// The person asked for the whole run ("Fit"), not only its newest part: a new run keeps it,
+    /// until a pan, a zoom or "Follow the run". The market's chart reads it: its window would
+    /// else hold the latest bars (RFC 017 rule 1).
     pub whole: bool,
     /// The panel's size in pixels.
     pub size: Point,
@@ -96,7 +97,13 @@ impl PlotViewport {
         let shift = f64::from(dx) / f64::from(w) * self.span as f64;
         let from = self.from as f64 - shift;
         self.from = if from <= 0.0 { 0 } else { from as u64 };
+        self.release();
+    }
+
+    /// The person took the window: it neither follows the run nor holds the whole of it.
+    fn release(&mut self) {
         self.follow = false;
+        self.whole = false;
     }
 
     /// Zoom by `factor` (above 1 shows less time) keeping the tick under `px` where it is: the
@@ -109,7 +116,7 @@ impl PlotViewport {
         let from = anchor - k * span;
         self.span = span as u64;
         self.from = if from <= 0.0 { 0 } else { from as u64 };
-        self.follow = false;
+        self.release();
     }
 
     /// "Fit": the whole of what the run has produced, following it again.
@@ -280,7 +287,7 @@ impl Plots {
         self.cursor = Some(tick);
         let (from, to) = (self.viewport.from, self.viewport.to());
         if tick < from || tick > to {
-            self.viewport.follow = false;
+            self.viewport.release();
             self.viewport.from = if tick < from {
                 tick
             } else {
@@ -319,11 +326,11 @@ impl Plots {
             .collect()
     }
 
-    /// A new run: the window starts at 0 following the run, and the cursor follows it too.
+    /// A new run: the window starts at 0 following the run, and the cursor follows it too; a
+    /// "Fit" stays.
     pub fn new_run(&mut self) {
         self.viewport.from = 0;
         self.viewport.follow = true;
-        self.viewport.whole = false;
         self.cursor = None;
     }
 

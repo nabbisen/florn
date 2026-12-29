@@ -84,6 +84,7 @@ fn scenario() -> ScenarioSummary {
 fn model() -> ViewModel {
     let mut vm = ViewModel::new();
     vm.apply(&Message::Answer(Answer::Scenario(Some(scenario()))));
+    crate::tests::reads_display_run_0(&mut vm);
     vm.plots.viewport = PlotViewport {
         from: 0,
         span: 1_000,
@@ -94,13 +95,23 @@ fn model() -> ViewModel {
     vm
 }
 
+/// A sample as its own batch of display run 0, the next in this test's thread.
 fn sample(vm: &mut ViewModel, place: u16, index: u8, tick: u64, value: f32) {
-    vm.display(&[Record::Sample {
-        index,
-        actor: place,
-        value,
-        tick,
-    }]);
+    thread_local!(static BATCH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
+    let batch = BATCH.with(|b| b.replace(b.get() + 1));
+    vm.display(&[
+        Record::Sample {
+            index,
+            actor: place,
+            value,
+            tick,
+        },
+        Record::Instant {
+            tick: 0,
+            run: 0,
+            batch,
+        },
+    ]);
 }
 
 fn polylines(scene: &Scene) -> Vec<(&Vec<Point>, u8)> {

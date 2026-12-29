@@ -4,7 +4,7 @@
 use florn_admission::Admission;
 use florn_conformance::host;
 use florn_conformance::scenario::Scenario;
-use florn_control::display::{DisplayPath, Record};
+use florn_control::display::Record;
 use florn_control::message::Query;
 use florn_control::{Envelope, Message, Unit};
 use florn_host::Controller;
@@ -245,26 +245,31 @@ fn after_a_go_back_past_the_ring_the_chart_holds_and_draws_the_trace_up_to_the_i
 }
 
 #[test]
-fn a_go_back_after_dropped_samples_is_filled_and_holds_what_a_run_without_them_would() {
-    // A drop told and not yet filled when the person goes back: the fill of the way back covers
-    // it, the drop stays said until it is read, and nothing is left "not held" after.
+fn a_go_back_after_lost_samples_is_filled_and_holds_what_a_run_without_them_would() {
+    // A loss seen and not yet filled when the person goes back: the fill of the way back covers
+    // it, the loss stays said until it is read, and nothing is left "not held" after.
     let s = scenario();
     let reported = bars(&host::run(&s));
     let target = (RING as u64 + 500) * SPAN;
     let (mut c, mut vm) = started(&s);
-    for tick in [100 * SPAN, 200 * SPAN] {
+    // Read whole past the ring's worth, so that the chart has let bars go.
+    for tick in [100 * SPAN, (RING as u64 + 100) * SPAN] {
         run_to(&mut c, &mut vm, tick);
     }
-    // To the end, and the drop told as the worker tells it: after the step's reply, before a
-    // window of what the step recorded is read.
+    // To the end, the step's own display lost: the next batch read shows it by its number,
+    // before a window of what the step recorded is read.
     vm.step(Unit::ToTick(s.end));
-    let step = vm.take_outbox();
-    deliver(&mut c, &mut vm, step);
-    c.display_dropped(1, DisplayPath::Ring);
-    for n in c.drain() {
-        vm.apply(&n);
+    let mut step = vm.take_outbox();
+    let after = step.split_off(1);
+    for m in step {
+        for reply in c.handle(Envelope::new(m)) {
+            vm.apply(&reply);
+        }
+        let lost = c.take_display();
+        assert!(lost.iter().any(|r| matches!(r, Record::Sample { .. })));
     }
-    let from = vm.incomplete_from().expect("the drop is said");
+    deliver(&mut c, &mut vm, after);
+    let from = vm.incomplete_from().expect("the loss is seen");
     assert!(from < target, "{from}: before the instant gone back to");
     // A window is on its way when the person goes back.
     assert!(vm.goto(target));

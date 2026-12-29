@@ -22,6 +22,7 @@ pub mod inspector;
 pub mod market;
 pub mod plot;
 pub mod series;
+pub mod stream;
 pub mod time;
 pub mod timeline;
 pub mod topology;
@@ -29,7 +30,6 @@ pub mod workspace;
 
 use std::collections::{BTreeMap, VecDeque};
 
-use florn_control::display::Record;
 use florn_control::message::{
     ActorInfo, CapacityInfo, CheckpointSummary, ExportPreview, Inspection, ModuleSummary,
     RunStateInfo, ScenarioSummary, SupportInfo, TelemetryRecord,
@@ -409,6 +409,7 @@ pub struct ViewModel {
     window_pending: bool,
     /// The samples the display dropped, and the fill that makes them good (RFC 017 rule 3).
     gap: gap::Gap,
+    stream: stream::Stream,
     /// The `payload` and `decode` queries on their way, oldest first, each as the message it was
     /// asked for (its timeline entry and its payload's digest). The Host answers in the order it
     /// is asked, so each answer is matched to its own query and dropped when another message is
@@ -1194,28 +1195,22 @@ impl ViewModel {
         }
     }
 
-    /// A display batch (RFC 005 rule 14): the 60 Hz path, straight to the topology.
-    pub fn display(&mut self, records: &[Record]) {
-        for r in records {
-            match *r {
-                Record::Sample {
-                    index,
-                    actor,
-                    value,
-                    tick,
-                } => {
-                    self.series.display(actor, index, value, tick);
-                }
-                Record::Instant { tick } => self.follow_window(tick),
-                _ => {}
-            }
-        }
-        self.topology.apply_display(records);
-    }
-
     fn answer(&mut self, a: &Answer) {
         match a {
             Answer::Scenario(s) => {
+                // The scenario already held changes nothing that is on the page: the Host answers
+                // with it after a load it refused. Where no run is live a load may have been
+                // taken, and the draft is the file's again.
+                if s.is_some() && *s == self.scenario {
+                    if !self.loading_draft
+                        && !matches!(self.run.state, RunState::Running | RunState::Paused)
+                        && let Some(s) = s
+                    {
+                        self.draft = Draft::from_scenario(s);
+                    }
+                    self.loading_draft = false;
+                    return;
+                }
                 self.scenario = s.clone();
                 match s {
                     Some(s) => {
@@ -1400,6 +1395,9 @@ impl ViewModel {
             self.branching = None;
         } else if r.run_id.is_some() && same_id && self.rewound_to.is_some() {
             self.rewind(r.records, r.now.unwrap_or_default());
+        } else if r.run_id.is_none() && self.run.run_id.is_some() {
+            // The Host holds the run no more (its scenario was loaded again).
+            self.forget_run();
         } else if r.run_id.is_some()
             && (!same_id || r.records < self.run.records || r.handled < self.run.handled)
         {
@@ -1435,6 +1433,7 @@ impl ViewModel {
             },
         };
         self.records_available = r.records;
+        self.stream_position(r.display, r.now.map_or(0, |a| a.tick));
         if ends {
             self.fit_plots_at_end();
         }
@@ -1531,6 +1530,7 @@ impl ViewModel {
         self.reports.clear();
         self.events.clear();
         self.aside = None;
+        self.stream.forget();
         self.trace_seen = 0;
         self.trace_start = 0;
         self.unread_before = 0;
@@ -1590,7 +1590,6 @@ impl ViewModel {
     }
 
     fn progress(&mut self, p: &Progress) {
-        self.advance_gap(self.run.now.map_or(0, |a| a.tick));
         if p.records < self.run.records || p.handled < self.run.handled {
             if self.rewound_to.is_some() {
                 self.rewind(p.records, p.now);
@@ -1608,6 +1607,10 @@ impl ViewModel {
             self.run.answer_pending = false;
         }
         let ends = p.state == RunState::Ended && self.run.state != RunState::Ended;
+        // A paced advance reached its tick: the run state says what the stream had written.
+        if p.state == RunState::Paused && self.run.state == RunState::Running {
+            self.query(Query::RunState);
+        }
         self.run.state = p.state;
         self.run.now = Some(p.now);
         self.run.handled = p.handled;
@@ -1680,8 +1683,8 @@ impl ViewModel {
             }
             "telemetry.dropped" => {
                 if let Some(Value::Count(c)) = get("records") {
+                    // For the run's log and the count: a loss is known by the stream's numbers.
                     self.status.dropped += c;
-                    self.note_drop();
                 }
                 return;
             }

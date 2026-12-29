@@ -708,7 +708,13 @@ fn while_the_run_advances_the_chart_holds_its_latest_bars_and_fit_shows_the_whol
     // A display batch of an earlier instant read late does not move the window back.
     vm.follow_latest();
     let whole = (vm.plots.viewport.from, vm.plots.viewport.span);
-    vm.display(&[Record::Instant { tick: s.end / 2 }]);
+    let mut late = c.take_display();
+    for r in &mut late {
+        if let Record::Instant { tick, .. } = r {
+            *tick = s.end / 2;
+        }
+    }
+    vm.display(&late);
     assert_eq!((vm.plots.viewport.from, vm.plots.viewport.span), whole);
 }
 

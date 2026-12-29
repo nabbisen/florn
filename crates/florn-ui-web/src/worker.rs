@@ -360,9 +360,10 @@ pub extern "C" fn florn_display_ptr() -> *const u8 {
 }
 
 /// Records the display path dropped, as two words, on the ring (`path` 0) or in the message
-/// queue (1): the run's log records them as `telemetry.dropped`.
+/// queue (1), of the display run `run`: the run's log records them as `telemetry.dropped` when
+/// that is the present display run.
 #[unsafe(no_mangle)]
-pub extern "C" fn florn_display_dropped(lo: u32, hi: u32, path: u32) -> i32 {
+pub extern "C" fn florn_display_dropped(lo: u32, hi: u32, path: u32, run: u32) -> i32 {
     CONTROLLER.with(|slot| {
         let mut slot = slot.borrow_mut();
         let Some(c) = slot.as_mut() else {
@@ -374,7 +375,7 @@ pub extern "C" fn florn_display_dropped(lo: u32, hi: u32, path: u32) -> i32 {
         } else {
             DisplayPath::Messages
         };
-        c.display_dropped(records, path);
+        c.display_dropped_of(run as u16, records, path);
         0
     })
 }

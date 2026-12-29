@@ -547,6 +547,7 @@ fn state_answer(state: RunState, records: u64, chain: &str) -> Message {
         ended: (state == RunState::Ended).then(|| "end-reached".to_string()),
         reproducible: true,
         run_id: Some("run".into()),
+        display: None,
     }))
 }
 

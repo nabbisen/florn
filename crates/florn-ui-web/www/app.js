@@ -277,7 +277,7 @@ worker.onmessage = async (e) => {
     shell_reply(new Uint8Array(m.buffer));
   } else if (m.type === "display") {
     const dropped = reader.push(m.buffer);
-    if (dropped > 0) worker.postMessage({ type: "display-dropped", records: dropped });
+    if (dropped > 0) worker.postMessage({ type: "display-dropped", records: dropped, run: reader.lostRun });
   } else if (m.type === "error") {
     console.error("worker:", m.error);
   } else if (m.type === "host-failed") {

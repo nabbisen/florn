@@ -572,6 +572,14 @@ pub fn intervention_content(kind: &str, fields: &[(String, FieldValue)]) -> Vec<
     e.finish()
 }
 
+/// Where the display stream is (RFC 005 rule 14, version 3): the present display run's number
+/// and the batches written in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DisplayPosition {
+    pub run: u16,
+    pub batches: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunStateInfo {
     pub state: RunState,
@@ -584,6 +592,8 @@ pub struct RunStateInfo {
     pub ended: Option<String>,
     pub reproducible: bool,
     pub run_id: Option<String>,
+    /// With a run and the `display` subscription; carried by the answer's trailing section.
+    pub display: Option<DisplayPosition>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -188,38 +188,29 @@ pub fn column_ticks(span: u64, window: u64, pixels: usize) -> u64 {
 /// multiple of its length, so that the candles stay as they are while the window slides; bars
 /// that begin in one column are merged as bars (the first open, the highest high, the lowest
 /// low, the last close, the volumes summed; the bar covers from the first's start to the last's
-/// end). A column the window cuts at an edge would be too narrow: its bars join the whole column
-/// beside it, which then reaches the edge.
+/// end). A column the window cuts at an edge is narrower by what is cut, and merges only its own
+/// bars: joined to the column beside it, it drew twice the volume in twice the width.
 pub fn candles(bars: &[Bar], column: u64, span: u64, from: u64, to: u64) -> Vec<Candle> {
     let column = column.max(1);
     let merged = column > span.max(1);
     let end = to.saturating_add(1);
-    // The first and the last column the window holds whole; with none, one column of the window.
-    let first = from.div_ceil(column);
-    let last = (end / column).checked_sub(1).filter(|&l| l >= first);
-    let index = |start: u64| match last {
-        Some(last) => (start / column).clamp(first, last),
-        None => first,
-    };
     let extent = |i: u64, b: &Bar| {
         if !merged {
             return (b.start, b.end);
         }
-        match last {
-            Some(last) => (
-                if i == first { from } else { i * column },
-                if i == last {
-                    end
-                } else {
-                    (i + 1).saturating_mul(column)
-                },
-            ),
-            None => (from, end),
-        }
+        (
+            (i * column).max(from),
+            (i + 1).saturating_mul(column).min(end),
+        )
     };
     let mut out: Vec<(u64, Candle)> = Vec::new();
     for b in bars.iter().filter(|b| b.end > from && b.start <= to) {
-        let i = if merged { index(b.start) } else { b.start };
+        // A bar that began before the window is in its first column.
+        let i = if merged {
+            b.start.max(from) / column
+        } else {
+            b.start
+        };
         match out.last_mut() {
             Some((at, c)) if *at == i => {
                 let m = &mut c.bar;

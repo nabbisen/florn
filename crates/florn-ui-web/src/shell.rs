@@ -142,17 +142,23 @@ fn with_shared(f: impl FnOnce(&Shared)) {
 }
 
 impl Shared {
-    /// Send what the view model wants sent.
+    /// Send what the view model wants sent, and have the panels render again.
     pub fn flush(&self) {
+        self.send_outbox();
+        self.dirty.set(true);
+    }
+    /// Send what the view model wants sent. Whether there was anything.
+    fn send_outbox(&self) -> bool {
         let out = match self.vm.try_borrow_mut() {
             Ok(mut vm) => vm.take_outbox(),
-            Err(_) => return,
+            Err(_) => return false,
         };
+        let any = !out.is_empty();
         for m in out {
             let bytes = encode(&Envelope::new(m));
             self.bridge.send(&bytes);
         }
-        self.dirty.set(true);
+        any
     }
     /// Change the view model as a person asked: the panels re-render at once.
     pub fn update(&self, f: impl FnOnce(&mut ViewModel)) {
@@ -379,11 +385,20 @@ pub fn shell_offline(ready: bool) {
 pub fn shell_frame(ts: f64) {
     with_shared(|s| {
         let records = s.bridge.read_display().to_vec();
+        // With nothing read as well: that settles what the Host said it had written. A read the
+        // model cannot take is a loss it will see by the numbers.
         if let Ok(mut vm) = s.vm.try_borrow_mut()
-            && !records.is_empty()
             && let Some(decoded) = decode_all(&records)
         {
+            let before = (vm.filling(), vm.incomplete_from());
             vm.display(&decoded);
+            if !decoded.is_empty() || before != (vm.filling(), vm.incomplete_from()) {
+                s.dirty.set(true);
+            }
+        }
+        // A loss seen in what was read asks for the trace, and no message may follow that
+        // would send the question.
+        if s.send_outbox() {
             s.dirty.set(true);
         }
         s.frames.set(s.frames.get() + 1);

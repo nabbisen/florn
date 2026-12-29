@@ -438,17 +438,17 @@ fn a_column_is_whole_spans_at_least_the_minimum_wide() {
 }
 
 #[test]
-fn a_column_the_window_cuts_joins_the_whole_one_beside_it() {
+fn a_column_the_window_cuts_is_narrower_and_holds_only_its_own_bars() {
     let bars: Vec<Bar> = (0..10).map(|k| bar(k * 10, [10, 12, 9, 11], 1)).collect();
     // Columns of 30 over 0 to 99: whole ones at 0, 30 and 60, and 90 to 100 cut short.
     let got = candles(&bars, 30, SPAN, 0, 99);
     let said: Vec<_> = got.iter().map(|c| (c.from, c.to, c.bar.volume)).collect();
-    assert_eq!(said, [(0, 30, 3), (30, 60, 3), (60, 100, 4)]);
-    // A window that begins inside a column: its bars join the next.
+    assert_eq!(said, [(0, 30, 3), (30, 60, 3), (60, 90, 3), (90, 100, 1)]);
+    // A window that begins inside a column.
     let got = candles(&bars, 30, SPAN, 20, 89);
     let said: Vec<_> = got.iter().map(|c| (c.from, c.to, c.bar.volume)).collect();
-    assert_eq!(said, [(20, 60, 4), (60, 90, 3)]);
-    // A window that holds no whole column is one column.
+    assert_eq!(said, [(20, 30, 1), (30, 60, 3), (60, 90, 3)]);
+    // A window that holds no whole column, within one, is one column.
     let got = candles(&bars, 300, SPAN, 0, 99);
     assert_eq!((got.len(), got[0].from, got[0].to), (1, 0, 100));
     // A column of one span is its bar's own, at an edge too.

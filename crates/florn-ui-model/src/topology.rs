@@ -285,7 +285,7 @@ impl Topology {
                         n.faulted |= faulted;
                     }
                 }
-                Record::Instant { tick } => {
+                Record::Instant { tick, .. } => {
                     self.instant = tick;
                     self.flights.retain(|f| !f.arrived(tick));
                 }

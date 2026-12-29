@@ -23,8 +23,14 @@ impl<E: Engine> Controller<E> {
                     }
                 }
                 classes.sort();
+                // While a run holds the admission, one like it: the answer is the same whether
+                // a run exists or not.
                 let had_admission = self.admission.is_some();
-                let mut admission = self.admission.take().unwrap_or_default();
+                let mut admission = self.admission.take().unwrap_or_else(|| {
+                    let mut a = Admission::default();
+                    super::admit_worlds(&mut a, &self.domains);
+                    a
+                });
                 // The summary's admitted hashes are those of the Host's cost-model setting.
                 let cost_model = self.options.cost_model;
                 let modules = manifest
@@ -138,6 +144,8 @@ impl<E: Engine> Controller<E> {
                     .map(|e| e.as_str().to_string()),
                 reproducible: self.run.as_ref().is_none_or(|r| r.reproducible()),
                 run_id: self.run.as_ref().map(|r| r.run_id().to_string()),
+                display: (self.subs.display && self.run.is_some())
+                    .then(|| self.numbering.position()),
             }),
             Query::Actor { id } => Answer::Actor(
                 self.scenario

@@ -1,13 +1,14 @@
-//! Samples the display dropped (RFC 017 rule 3; RFC 005 `telemetry.dropped`). The display is a
-//! live view: where the worker makes samples faster than the page reads them, the ring drops
-//! some, and the Host says how many. A span whose samples were dropped is not a span without a
-//! trade, so from the first drop the chart says that its bars are **incomplete** and its table
-//! states no "no trade" there; and the samples are in the trace, which the view model already
-//! reads window by window for the timeline. Each window it reads after the first drop also fills
-//! the series ([`Series::fill`](crate::series::Series::fill)); the records it had read before the
-//! drop was told are read once more when the run stops, so that a stopped run's chart holds what
-//! a run without drops would have held, and the note goes. The fill is in the shared series layer:
-//! the circuit's plots are filled the same way.
+//! Samples the display lost (RFC 017 rule 3; RFC 005 rule 14). The display is a live view: where
+//! the worker makes samples faster than the page reads them, or the page does not draw, batches
+//! are lost, and the model knows which by their numbers ([`stream`](crate::stream)). A span
+//! whose samples were lost is not a span without a trade, so from the first loss the chart says
+//! that its bars are **incomplete** and its table states no "no trade" there; and the samples are
+//! in the trace, which the view model already reads window by window for the timeline. Each
+//! window it reads after the first loss also fills the series
+//! ([`Series::fill`](crate::series::Series::fill)); the records it had read before are read once
+//! more when the run stops, so that a stopped run's chart holds what a run without losses would
+//! have held, and the note goes. The fill is in the shared series layer: the circuit's plots are
+//! filled the same way.
 //!
 //! **A move back is a stop too.** The series let go of what they could not keep, and the way back
 //! writes the display only from the checkpoint it was replayed from, so what lies before is read
@@ -20,18 +21,18 @@ use florn_control::message::{Query, TraceEntry};
 
 use crate::ViewModel;
 
-/// What the model knows of the samples the display dropped in this run.
+/// What the model knows of the samples the display lost in this run.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Gap {
-    /// The tick of the run when the first drop was told, until the series are filled again: no
-    /// sample before it was dropped, and any after it may have been.
+    /// The instant of the last batch read before the first loss, until the series are filled
+    /// again: no sample before it was lost, and any after it may have been.
     from: Option<u64>,
     /// The fill is a move back's and nothing was dropped, so nothing is said of drops.
     rewound: bool,
     /// The fill is a move back's, over the whole trace as far as the series can hold it: when it
     /// is done they lack only what they cannot keep.
     whole: bool,
-    /// The records of the trace the timeline had read when the drop was told, from the first at
+    /// The records of the trace the timeline had read when the loss was seen, from the first at
     /// or after `from`: the next to read again, and the end. None when there is nothing to read
     /// again.
     refill: Option<(u64, u64)>,
@@ -44,16 +45,6 @@ pub struct Gap {
     inflight: Option<u64>,
     /// Answers of fill windows on their way from before a move or a new run: dropped on arrival.
     stale: u8,
-    /// The records the trace held when the series were last filled from the whole of it. A drop
-    /// told while it holds no more has lost nothing the series lack: the worker writes the
-    /// display at every turn, a query's too, and where the page reads none of it (a hidden tab)
-    /// each write is dropped and told, so reading the trace again for it would never end.
-    filled_to: Option<u64>,
-    /// The instants of the two progresses before the present one. A batch's drops are told after
-    /// the progress of the batch (the worker writes the display after the replies), and the
-    /// page's queue tells them later still: the samples dropped are of the span before the last
-    /// progress or the one before it, so the first drop is marked at the older of the two.
-    seen: [u64; 2],
 }
 
 impl ViewModel {
@@ -70,19 +61,15 @@ impl ViewModel {
         self.gap.from.is_some()
     }
 
-    /// The display dropped records (`telemetry.dropped`): the first of the run marks where the
+    /// Samples from the tick `from` on were lost: the first loss of the run marks where the
     /// series may be incomplete from, and what the timeline has read since is read again once the
     /// run stops.
-    pub(crate) fn note_drop(&mut self) {
+    pub(crate) fn note_loss(&mut self, from: u64) {
         if self.gap.from.is_some() {
             // What a move back was filling has lost samples since: that is said.
             self.gap.rewound = false;
             return;
         }
-        if self.gap.filled_to == Some(self.records_available) {
-            return;
-        }
-        let from = self.gap.seen[0];
         let seen = self.trace_seen;
         let start = self
             .timeline
@@ -158,16 +145,10 @@ impl ViewModel {
                     s.refilled(self.unread_before);
                 }
             }
-            self.gap.filled_to = Some(self.records_available);
             self.gap.from = None;
             self.gap.rewound = false;
             self.gap.whole = false;
         }
-    }
-
-    /// A progress is about to replace the run's instant `prev`.
-    pub(crate) fn advance_gap(&mut self, prev: u64) {
-        self.gap.seen = [self.gap.seen[1], prev];
     }
 
     /// A new run, or a move back: what was to be filled is not the run's any more. A window of
@@ -200,8 +181,6 @@ impl ViewModel {
             dropped: None,
             inflight: None,
             stale,
-            filled_to: None,
-            seen: [keep_before.unwrap_or(0); 2],
         };
         if let Some(f) = from {
             let seen = self.trace_seen;

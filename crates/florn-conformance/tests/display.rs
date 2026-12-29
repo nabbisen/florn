@@ -83,7 +83,7 @@ fn a_batch_holds_the_flights_the_activity_and_the_instant_reached() {
             "batch {i}: {kinds:?}"
         );
         match b.last() {
-            Some(Record::Instant { tick }) => instants.push(*tick),
+            Some(Record::Instant { tick, .. }) => instants.push(*tick),
             other => panic!("batch {i} ends with {other:?}"),
         }
         assert_eq!(
@@ -259,7 +259,14 @@ fn through_the_control_interface_with_the_transport_s_notice_and_its_drops() {
     );
     // The batch of `new-run`: every actor's initialisation (RFC 002 rule 36), at 0.
     let init = c.take_display();
-    assert_eq!(init.last(), Some(&Record::Instant { tick: 0 }));
+    assert_eq!(
+        init.last(),
+        Some(&Record::Instant {
+            tick: 0,
+            run: 1,
+            batch: 0
+        })
+    );
     assert_eq!(
         init.iter()
             .filter(|r| matches!(r, Record::Activity { .. }))
@@ -310,7 +317,14 @@ fn through_the_control_interface_with_the_transport_s_notice_and_its_drops() {
             );
         }
         let batch = c.take_display();
-        assert_eq!(batch.last(), Some(&Record::Instant { tick: i * 250 }));
+        assert_eq!(
+            batch.last(),
+            Some(&Record::Instant {
+                tick: i * 250,
+                run: 1,
+                batch: i as u32
+            })
+        );
         all.extend(batch);
     }
     assert_eq!(
@@ -386,7 +400,7 @@ fn a_paced_slice_advances_from_the_tick_reached() {
     let mut instants = Vec::new();
     for _ in 0..10 {
         c.pump(30);
-        if let Some(Record::Instant { tick }) = c.take_display().last() {
+        if let Some(Record::Instant { tick, .. }) = c.take_display().last() {
             instants.push(*tick);
         }
     }

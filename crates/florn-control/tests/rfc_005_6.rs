@@ -242,6 +242,7 @@ fn every_message_round_trips() {
             ended: None,
             reproducible: true,
             run_id: Some("r".into()),
+            display: None,
         }),
         Answer::Actor(None),
         Answer::Actor(Some(ActorInfo {

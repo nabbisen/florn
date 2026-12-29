@@ -4,7 +4,7 @@
 // it resolves; a guest reaches the Host through the Host's exports bound as its imports; the
 // budget global is shared by every guest and reached by the Host through the budget module.
 // When the page draws, each Host tick's display batch goes out through the display transport.
-import { RECORD, createWriter } from "./display.js";
+import { RECORD, createWriter, runOf } from "./display.js";
 import { guard, guestCall, reporter } from "./guard.js";
 
 // (module
@@ -326,9 +326,9 @@ async function sha256Hex(chunks) {
 
 // The display stream of this run (rule 14): the writer over the ring the page made, or over
 // messages; the drops the ring's writer counts go to the Host as `telemetry.dropped`, and so
-// do the queue's, which the page reports. The conformance kit's transport cell pads each
-// batch with `pad` synthetic flights so that the transport is measured at a chosen rate; the
-// Host's own records are untouched and come first.
+// do the queue's, which the page reports, each with its display run. The conformance kit's
+// transport cell pads what it takes with `pad` synthetic flights, before the closing `instant`,
+// so that the transport is measured at a chosen rate; the Host's own records are untouched.
 let display = null;
 // The page's answer to "flush": every message it sent before (its drop reports) has arrived.
 let flushed = null;
@@ -346,10 +346,12 @@ function writeDisplay() {
   let bytes = n > 0 ? hostBytes().slice(u(host.exports.florn_display_ptr()), u(host.exports.florn_display_ptr()) + n) : new Uint8Array(0);
   if (display.pad > 0) {
     const padded = new Uint8Array(bytes.length + display.pad * RECORD);
-    padded.set(bytes, 0);
+    const closing = Math.max(0, bytes.length - RECORD);
+    padded.set(bytes.subarray(0, closing), 0);
+    padded.set(bytes.subarray(closing), closing + display.pad * RECORD);
     const v = new DataView(padded.buffer);
     for (let i = 0; i < display.pad; i++) {
-      const at = bytes.length + i * RECORD;
+      const at = closing + i * RECORD;
       padded[at] = 1;
       padded[at + 1] = 0;
       v.setUint16(at + 2, 0, true);
@@ -365,7 +367,7 @@ function writeDisplay() {
   if (dropped > 0) {
     display.dropped += dropped;
     const [lo, hi] = words(dropped);
-    host.exports.florn_display_dropped(lo, hi, 0);
+    host.exports.florn_display_dropped(lo, hi, 0, runOf(bytes));
   }
 }
 
@@ -702,7 +704,7 @@ self.onmessage = async (e) => {
   if (m.type === "display-dropped") {
     // The page's queue let records go (rule 14): the run's log records it.
     const [lo, hi] = words(m.records);
-    host.exports.florn_display_dropped(lo, hi, 1);
+    host.exports.florn_display_dropped(lo, hi, 1, m.run);
     postLogged();
     return;
   }

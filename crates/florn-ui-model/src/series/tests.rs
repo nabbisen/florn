@@ -512,14 +512,18 @@ fn the_view_model_feeds_the_series_from_the_display_and_declares_them_with_the_s
     assert!(vm.series.is_empty());
     vm.apply(&Message::Answer(Answer::Scenario(Some(scenario()))));
     assert_eq!(vm.series.list().len(), 4);
-    vm.display(&[
+    vm.show(&[
         florn_control::display::Record::Sample {
             index: 0,
             actor: 1,
             value: 3.5,
             tick: 2_000_000,
         },
-        florn_control::display::Record::Instant { tick: 2_000_000 },
+        florn_control::display::Record::Instant {
+            tick: 2_000_000,
+            run: 0,
+            batch: 0,
+        },
     ]);
     assert_eq!(
         vm.series.get(2, 0).and_then(Series::latest),
@@ -605,10 +609,18 @@ fn a_signals_own_unit_is_the_series_unit_before_the_sensors() {
 fn a_following_window_is_moved_by_the_displays_instant_record_and_a_released_one_is_not() {
     let mut vm = crate::ViewModel::new();
     vm.plots.viewport.span = 1_000;
-    vm.display(&[florn_control::display::Record::Instant { tick: 5_000 }]);
+    vm.show(&[florn_control::display::Record::Instant {
+        tick: 5_000,
+        run: 0,
+        batch: 0,
+    }]);
     assert_eq!(vm.plots.viewport.from, 4_001);
     vm.plots.viewport.follow = false;
-    vm.display(&[florn_control::display::Record::Instant { tick: 9_000 }]);
+    vm.show(&[florn_control::display::Record::Instant {
+        tick: 9_000,
+        run: 0,
+        batch: 0,
+    }]);
     assert_eq!(vm.plots.viewport.from, 4_001);
 }
 
@@ -716,8 +728,13 @@ fn a_plant_that_stopped_converging_is_a_state_until_the_next_run() {
             iterations: 51
         })
     );
-    // A scenario answered again is a new run's start: the state goes.
+    // The same scenario answered again, as after a load the Host refused, changes nothing.
     vm.apply(&Message::Answer(Answer::Scenario(Some(scenario()))));
+    assert!(vm.non_convergence.is_some());
+    // Another scenario's answer: the state goes.
+    let mut other = scenario();
+    other.sha256.push('0');
+    vm.apply(&Message::Answer(Answer::Scenario(Some(other))));
     assert_eq!(vm.non_convergence, None);
 }
 
@@ -825,7 +842,7 @@ fn a_run_that_ends_while_the_plots_follow_it_shows_the_whole_run() {
     use florn_control::message::{Progress, RunState};
     let mut vm = crate::ViewModel::new();
     vm.apply(&Message::Answer(Answer::Scenario(Some(scenario()))));
-    vm.display(&[
+    vm.show(&[
         florn_control::display::Record::Sample {
             index: 0,
             actor: 1,
@@ -840,6 +857,8 @@ fn a_run_that_ends_while_the_plots_follow_it_shows_the_whole_run() {
         },
         florn_control::display::Record::Instant {
             tick: 3_000_000_000,
+            run: 0,
+            batch: 0,
         },
     ]);
     let at = |tick| At { tick, microstep: 0 };

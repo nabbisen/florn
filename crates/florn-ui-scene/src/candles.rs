@@ -10,7 +10,8 @@
 //! The bar in progress is outlined dashed, besides its place at the end of the bars.
 //!
 //! **A candle is wide enough to read at every zoom** (rule 6): a column is at least
-//! [`bars::COLUMN_PX`] wide, bars being merged as bars until it is ([`bars::candles`]), its body's
+//! [`bars::COLUMN_PX`] wide, bars being merged as bars until it is ([`bars::candles`], where only a
+//! column the window's edge cuts is narrower), its body's
 //! edges lie on pixels, and a hollow body is filled with the paper's colour, so that the wick does
 //! not run through it. What is drawn therefore grows with the width of the panel and never with
 //! the bars: at most three objects for each column, so the chart of a long run costs what the
@@ -206,14 +207,18 @@ pub fn market(vm: &ViewModel) -> Scene {
         let (x0, x1) = (vp.x_of(c.from), vp.x_of(c.to));
         // A whole, even number of pixels, its edges and its middle each in the middle of a pixel,
         // so that a line one pixel wide is one pixel of ink.
-        let bw = ((((x1 - x0) * BODY_SHARE) / 2.0).round() * 2.0).max(MIN_BODY_W);
+        // A column the window's edge cuts may be too narrow for a body: it is drawn as the
+        // stroke (rule 6), so that it meets no neighbour.
+        let share = (((x1 - x0) * BODY_SHARE) / 2.0).round() * 2.0;
+        let narrow = share < MIN_BODY_W;
+        let bw = share.max(2.0);
         let x = ((x0 + x1) / 2.0 - bw / 2.0).floor() + 0.5;
         let cx = x + bw / 2.0;
         wicks.push([cx, y_of(b.high), cx, y_of(b.low)]);
         let (yo, yc) = (y_of(b.open), y_of(b.close));
         let live = usize::from(b.in_progress);
         let direction = b.direction();
-        if direction == Direction::Unchanged || (yo - yc).abs() < MIN_BODY_PX {
+        if narrow || direction == Direction::Unchanged || (yo - yc).abs() < MIN_BODY_PX {
             let y = ((yo + yc) / 2.0).floor() + 0.5;
             strokes.push([x, y, x + bw, y]);
         } else {

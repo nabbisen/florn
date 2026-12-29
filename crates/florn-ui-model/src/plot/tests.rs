@@ -283,3 +283,19 @@ fn a_cursor_on_the_windows_last_tick_keeps_the_window_following_and_one_beyond_r
         "before the window (now 1 to 1,000): it starts at the cursor"
     );
 }
+
+#[test]
+fn a_new_run_keeps_a_fit_and_not_a_window_the_person_took() {
+    let mut p = Plots {
+        viewport: viewport(),
+        ..Plots::default()
+    };
+    p.viewport.whole = true;
+    p.viewport.from = 500;
+    p.new_run();
+    assert!(p.viewport.whole && p.viewport.follow && p.viewport.from == 0);
+    p.viewport.pan_by(5.0);
+    assert!(!p.viewport.whole && !p.viewport.follow);
+    p.new_run();
+    assert!(!p.viewport.whole && p.viewport.follow);
+}

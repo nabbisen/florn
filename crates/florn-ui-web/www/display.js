@@ -6,13 +6,15 @@
 // cross-origin isolated. A header of eight Int32 (head, tail, dropped, capacity in records, the
 // stream's version, three reserved), then the records. Head and tail are free-running counters; a record's index is the counter
 // masked by capacity - 1. The writer stores head after the bytes; the reader stores tail after
-// the copy; a record that does not fit is counted as dropped and never written.
+// the copy. A batch (the records up to and with its closing `instant`) is written whole or not at
+// all: what does not fit is counted as dropped, and the reader sees its number missing.
 //
-// Messages: one transferred buffer per batch, its first word the stream's version (a little-endian
-// u32) and then the records, queued on the page with a bound of 64; when the page falls behind,
-// the oldest buffer goes and its records are counted as dropped.
+// Messages: one transferred buffer for each write, its first word the stream's version (a
+// little-endian u32) and then the records of one or more whole batches, queued on the page with a
+// bound of 64; when the page falls behind, the oldest buffer goes and its records are counted as
+// dropped.
 //
-// The version (RFC 014 rule 3): 2 in this release. A reader of a newer stream refuses it before
+// The version (RFC 014 rule 3): 3 in this release. A reader of a newer stream refuses it before
 // it reads a record (`refused` holds the version found, and `read()` gives nothing); the layout of
 // a record and the kinds a reader does not know are the Host's (`florn-control`, `display`).
 //
@@ -23,9 +25,15 @@ export const RECORD = 16;
 export const RING_RECORDS = 65536;
 export const RING_HEADER = 32;
 export const QUEUE_BOUND = 64;
-export const VERSION = 2;
+export const VERSION = 3;
 /// The word before the records of a message batch.
 export const BATCH_WORD = 4;
+
+/// The display run of records that end with a batch's closing `instant` (RFC 005 rule 14).
+export function runOf(records) {
+  const at = records.length - RECORD;
+  return records[at + 2] | (records[at + 3] << 8);
+}
 
 /// Whether a reader of VERSION may read a stream of `found`: older or equal, yes.
 export function checkVersion(found) {
@@ -48,15 +56,17 @@ export class RingWriter {
     this.capacity = Atomics.load(this.header, 3);
     this.kind = "ring";
   }
-  /// Write what fits of `bytes` (a multiple of RECORD); the records that did not fit are
-  /// counted in the header and returned.
+  /// Write the whole batches of `bytes` (a multiple of RECORD) that fit, from the first; the
+  /// records that did not fit are counted in the header and returned.
   write(bytes) {
     const n = bytes.length / RECORD;
     const head = Atomics.load(this.header, 0) >>> 0;
     const tail = Atomics.load(this.header, 1) >>> 0;
     const used = (head - tail) >>> 0;
     const free = this.capacity - used;
-    const write = Math.min(n, free);
+    let write = Math.min(n, free);
+    // Back to the last closing `instant` (a record's kind is its first byte, an instant's 0).
+    while (write > 0 && write < n && bytes[(write - 1) * RECORD] !== 0) write -= 1;
     const dropped = n - write;
     if (dropped > 0) Atomics.add(this.header, 2, dropped);
     if (write === 0) return dropped;
@@ -123,6 +133,8 @@ export class QueueReader {
   constructor() {
     this.pending = [];
     this.lost = 0;
+    /// The display run of the records last let go.
+    this.lostRun = 0;
     this.kind = "messages";
     this.refused = null;
     /// The version of the last batch that arrived.
@@ -143,6 +155,7 @@ export class QueueReader {
     if (this.pending.length > QUEUE_BOUND) {
       const old = this.pending.shift();
       this.lost += old.length / RECORD;
+      this.lostRun = old.length > 0 ? runOf(old) : 0;
       return old.length / RECORD;
     }
     return 0;

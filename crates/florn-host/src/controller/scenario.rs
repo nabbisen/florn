@@ -259,6 +259,7 @@ impl<E: Engine> Controller<E> {
                     );
                 }
                 self.run = Some(run);
+                self.numbering.new_run();
                 self.parent_record = None;
                 self.state = RunState::Paused;
                 self.target = None;
