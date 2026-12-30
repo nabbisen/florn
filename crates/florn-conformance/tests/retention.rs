@@ -35,12 +35,16 @@ fn the_records_since_the_last_checkpoint_serve_every_window_and_the_whole_export
     let total = r.kernel().trace.records() as usize;
     assert!(kept < total && kept <= 100 + 50, "kept {kept} of {total}");
     assert_eq!(
-        r.trace_window(total as u64 - 10, 10),
+        r.trace_window(total as u64 - 10, 10).unwrap(),
         all[total - 10..total].to_vec()
     );
-    assert_eq!(r.trace_window(0, 50), all[..50].to_vec(), "by replay");
     assert_eq!(
-        r.trace_window(total as u64 - kept as u64 - 20, 40),
+        r.trace_window(0, 50).unwrap(),
+        all[..50].to_vec(),
+        "by replay"
+    );
+    assert_eq!(
+        r.trace_window(total as u64 - kept as u64 - 20, 40).unwrap(),
         all[total - kept - 20..total - kept + 20].to_vec(),
         "across the boundary"
     );

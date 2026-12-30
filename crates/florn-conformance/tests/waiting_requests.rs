@@ -108,12 +108,12 @@ fn waiting_through(look: impl Fn(&mut Host)) {
 
 #[test]
 fn a_trace_window_older_than_the_records_held_keeps_the_waiting_requests() {
-    waiting_through(|r| assert_eq!(r.trace_window(0, 10).len(), 10));
+    waiting_through(|r| assert_eq!(r.trace_window(0, 10).unwrap().len(), 10));
 }
 
 #[test]
 fn a_trace_window_with_its_payloads_keeps_them() {
-    waiting_through(|r| assert_eq!(r.trace_window_payloads(0, 10).0.len(), 10));
+    waiting_through(|r| assert_eq!(r.trace_window_payloads(0, 10).unwrap().0.len(), 10));
 }
 
 #[test]
@@ -156,7 +156,7 @@ fn a_request_waiting_in_a_replay_stays_waiting_too() {
     .unwrap();
     past_a_checkpoint(&mut r);
     link(&mut r, false);
-    assert_eq!(r.trace_window(0, 10).len(), 10);
+    assert_eq!(r.trace_window(0, 10).unwrap().len(), 10);
     assert_eq!(r.kernel().requests_waiting(), 1);
     r.run_to_end();
     assert_eq!(applied(&r).len(), 1);
@@ -176,7 +176,7 @@ fn looking_at_the_past_moves_no_automatic_checkpoint() {
         for tick in 1..60 {
             r.advance(Advance::ToTick(tick * 50));
             if look && tick > 10 {
-                assert_eq!(r.trace_window(0, 10).len(), 10);
+                assert_eq!(r.trace_window(0, 10).unwrap().len(), 10);
             }
         }
         r.kept().iter().map(|k| k.handled).collect::<Vec<_>>()

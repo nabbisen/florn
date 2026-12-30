@@ -19,6 +19,19 @@ use crate::snapshot::{ActorState, Checkpoint, CheckpointIdentity, SparseBytes};
 
 use super::{HostError, Kept, Options, Run, at, cost_table, size_of_checkpoint};
 
+/// Records of a window of the trace, and the payload bytes of their reports by digest.
+type Window = (Vec<florn_kernel::Record>, BTreeMap<Digest, Vec<u8>>);
+
+/// Why a window of the trace was not answered (RFC 009, amended 2026-12-30).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowRefusal {
+    /// Not at this moment: it needs a re-execution, which needs an instant boundary and a state
+    /// that can be taken and given back.
+    NotNow,
+    /// Never in this run: it begins before the run's first record.
+    OutOfRange,
+}
+
 /// What an in-place restore needs to put the run back if it is refused part of the way.
 struct UndoPoint {
     /// The kernel the restore replaced (set when it is replaced).
@@ -361,16 +374,31 @@ impl<E: Engine> Run<E> {
         self.restore_to(index, Some(to))
     }
 
-    /// The records of a window (RFC 001 rule 55; RFC 009 rule 9): from the kept records when
-    /// they hold it, else by re-execution through this run's own instances: the present is
-    /// checkpointed, the nearest kept checkpoint at or before the window is restored with
-    /// recording on, the run executes to the window's end, and the present is restored. The
-    /// run's instant, inputs, trace and kept set are as before, a request not yet applied still
-    /// waits (RFC 009 rule 9), and the next automatic checkpoint is due when it was. Nothing of
-    /// the way is logged, kept or displayed. Needs a boundary (RFC 001 rule 51); mid-instant,
-    /// the kept records alone answer.
-    pub fn trace_window(&mut self, from: u64, count: u32) -> Vec<florn_kernel::Record> {
-        let end = from.saturating_add(u64::from(count));
+    /// The records of a window (RFC 001 rule 55; RFC 009 rule 9): **exactly** those of the run
+    /// that the range holds (fewer than asked only where the trace ends, none only when it has
+    /// no record at or after `from`), or why not. From the kept records when they hold it, else
+    /// by re-execution through this run's own instances: the present is checkpointed, the
+    /// nearest kept checkpoint at or before the window is restored with recording on, the run
+    /// executes to the window's end, and the present is restored. The run's instant, inputs,
+    /// trace and kept set are as before, a request not yet applied still waits (RFC 009 rule
+    /// 9), and the next automatic checkpoint is due when it was. Nothing of the way is logged,
+    /// kept or displayed. Needs a boundary (RFC 001 rule 51): mid-instant, only a window the
+    /// kept records hold is answered. A window that begins before the run's first record (a
+    /// branch's point, whose records before are the parent's, rule 10, or a resumed
+    /// checkpoint) is never answered.
+    pub fn trace_window(
+        &mut self,
+        from: u64,
+        count: u32,
+    ) -> Result<Vec<florn_kernel::Record>, WindowRefusal> {
+        let total = self.kernel.trace.records();
+        if from >= total {
+            return Ok(Vec::new());
+        }
+        if from < self.kept.first().map_or(0, |k| k.records) {
+            return Err(WindowRefusal::OutOfRange);
+        }
+        let end = from.saturating_add(u64::from(count)).min(total);
         let from_kept =
             |records: &[florn_kernel::Record], first: u64| -> Vec<florn_kernel::Record> {
                 let lo = from.saturating_sub(first) as usize;
@@ -382,28 +410,22 @@ impl<E: Engine> Run<E> {
             };
         // The kept records cover the window: the Host keeps them from the start, or from the
         // last checkpoint (the browser), so the first kept record's index is known.
-        let total = self.kernel.trace.records();
         if let Some(records) = self.kernel.trace.kept_records() {
             let first = total.saturating_sub(records.len() as u64);
             if from >= first {
-                return from_kept(records, first);
+                return Ok(from_kept(records, first));
             }
         }
         if !self.kernel.at_boundary() {
-            return self
-                .kernel
-                .trace
-                .kept_records()
-                .map(|r| from_kept(r, total.saturating_sub(r.len() as u64)))
-                .unwrap_or_default();
+            return Err(WindowRefusal::NotNow);
         }
         let Some(index) = self.kept.iter().rposition(|k| k.records <= from) else {
-            return Vec::new();
+            return Err(WindowRefusal::OutOfRange);
         };
         // The present, to come back to: not a checkpoint of the run for anyone, so a run that has
         // stopped has one too.
         let Ok(present) = self.state_now() else {
-            return Vec::new();
+            return Err(WindowRefusal::NotNow);
         };
         let own_records = self.kernel.trace.kept_records().map(|r| r.to_vec());
         // The present's own pending replay list, as it was: the detail run's leftover is not it.
@@ -446,7 +468,11 @@ impl<E: Engine> Run<E> {
         if let Err(e) = returned {
             self.present_not_restored(&e);
         }
-        out
+        // A way that did not get as far as the window's end gives no part of it.
+        if out.len() as u64 != end - from {
+            return Err(WindowRefusal::NotNow);
+        }
+        Ok(out)
     }
 
     /// The kernel's part of a checkpoint, which cannot be refused: when the domains or the actors
@@ -468,7 +494,7 @@ impl<E: Engine> Run<E> {
         &mut self,
         from: u64,
         count: u32,
-    ) -> (Vec<florn_kernel::Record>, BTreeMap<Digest, Vec<u8>>) {
+    ) -> Result<Window, WindowRefusal> {
         let kept_before: Option<BTreeSet<Digest>> =
             (!self.options.keep_payloads).then(|| self.payloads.keys().copied().collect());
         let option = self.options.keep_payloads;
@@ -476,7 +502,7 @@ impl<E: Engine> Run<E> {
         let records = self.trace_window(from, count);
         self.options.keep_payloads = option;
         let mut found = BTreeMap::new();
-        for record in &records {
+        for record in records.iter().flatten() {
             if let florn_kernel::Record::Handled { effects, .. } = record {
                 for e in effects {
                     if let florn_kernel::trace::CommittedEffect::Report { digest, .. } = e
@@ -491,7 +517,7 @@ impl<E: Engine> Run<E> {
         if let Some(before) = kept_before {
             self.payloads.retain(|d, _| before.contains(d));
         }
-        (records, found)
+        records.map(|r| (r, found))
     }
 
     /// A restore for detail by replay (rule 9): the undone interventions are re-applied at their
@@ -1082,13 +1108,11 @@ impl<E: Engine> Run<E> {
         let mut from = 0u64;
         while from < total {
             let count = (total - from).min(10_000) as u32;
-            let window = self.trace_window(from, count);
-            // No trace rather than a part of one passed off as the whole.
-            if self.present_lost() {
+            // No trace rather than a part of one passed off as the whole: one refused (a
+            // branch or a resumed run that no longer keeps its first records) has none.
+            let window = self.trace_window(from, count).ok()?;
+            if self.present_lost() || window.is_empty() {
                 return None;
-            }
-            if window.is_empty() {
-                break;
             }
             from += window.len() as u64;
             out.extend(window);

@@ -10,7 +10,7 @@ use florn_conformance::scenario::Scenario;
 use florn_conformance::shipped;
 use florn_control::display::{DisplayPath, Record};
 use florn_control::message::{Progress, Query};
-use florn_control::{At, Command, Envelope, Message, RunState, Unit};
+use florn_control::{Answer, At, Command, Envelope, Message, RunState, Unit};
 use florn_host::Controller;
 use florn_platform::FixedPlatform;
 use florn_ui_model::ViewModel;
@@ -87,7 +87,10 @@ fn scenario(name: &str) -> Scenario {
 }
 
 fn started(s: &Scenario, lossy: bool) -> (C, ViewModel) {
-    let mut c = controller();
+    open(controller(), s, lossy)
+}
+
+fn open(mut c: C, s: &Scenario, lossy: bool) -> (C, ViewModel) {
     let mut vm = ViewModel::new();
     vm.connect();
     pump(&mut c, &mut vm, false);
@@ -483,4 +486,247 @@ fn a_move_back_a_restore_and_a_branch_each_start_a_display_run() {
     assert_ne!(restored, back, "a restore");
     let branched = run_after(Command::Branch);
     assert_ne!(branched, restored, "a branch");
+}
+
+// PR-77e: a fill ends only when it has read what was lost (RFC 017 rule 3, amended 2026-12-30;
+// RFC 009 rule 9). Over a Host that keeps only the records since its last checkpoint, as the
+// browser's does, so that a window of what was lost needs a re-execution.
+
+fn started_as_the_browser_does(s: &Scenario) -> (C, ViewModel) {
+    let c = Controller::new(
+        host::engine(),
+        Admission::default(),
+        Box::new(FixedPlatform::default()),
+        host::domains(),
+        florn_host::Options {
+            checkpoint_interval: 20,
+            checkpoint_memory: u64::MAX,
+            records_since_checkpoint: true,
+            ..host::options()
+        },
+    );
+    open(c, s, true)
+}
+
+/// A run to a quarter of the scenario read whole, then to three quarters unread; the loss is
+/// noticed by the next batch while the model is told that the run runs, so that nothing of it
+/// has been asked for again, and the Host stands at an instant boundary.
+fn lost_and_not_yet_asked(c: &mut C, vm: &mut ViewModel, s: &Scenario) {
+    run_to(c, vm, s.end / 4, false);
+    run_unread(c, vm, s.end / 4 * 3);
+    told(vm, RunState::Running);
+    read_the_next_batch(c, vm);
+    assert!(vm.incomplete_from().is_some(), "the loss is seen");
+}
+
+/// Whether the Host stands within an instant, where it cannot make its first records again.
+fn within_an_instant(c: &mut C) -> bool {
+    let ask = Message::Query(Query::TraceWindow { from: 0, count: 1 });
+    c.handle(Envelope::new(ask))
+        .iter()
+        .any(|m| matches!(m, Message::Notification(n) if n.code == "control.not-now"))
+}
+
+/// The spans the chart says had no trade, or does not hold, or may lack, by where they begin and
+/// end: (from, to, not held, incomplete).
+fn without_bar(vm: &ViewModel) -> Vec<(u64, u64, bool, bool)> {
+    vm.market()
+        .unwrap()
+        .stops()
+        .iter()
+        .filter(|r| r.bar.is_none() && !r.pending)
+        .map(|r| (r.from, r.to, r.not_held, r.incomplete))
+        .collect()
+}
+
+/// No span the chart says had no trade has a bar in the run without losses.
+fn no_false_no_trade(vm: &ViewModel, whole: &ViewModel, what: &str) {
+    let bars = whole.market().unwrap().bars;
+    for (from, to, not_held, incomplete) in without_bar(vm) {
+        if not_held || incomplete {
+            continue;
+        }
+        let lost: Vec<_> = bars
+            .iter()
+            .filter(|b| !b.in_progress && b.start >= from && b.end <= to)
+            .collect();
+        assert!(
+            lost.is_empty(),
+            "{what}: {from} to {to} reads no trade over {lost:?}"
+        );
+    }
+}
+
+/// The run of `s` to `tick` with nothing lost.
+fn whole_to(s: &Scenario, tick: u64) -> ViewModel {
+    let (mut c, mut vm) = started(s, false);
+    run_to(&mut c, &mut vm, tick, false);
+    vm
+}
+
+fn refusals_are_not_told(vm: &ViewModel) {
+    assert!(
+        !vm.notices
+            .iter()
+            .any(|n| n.notification.code.starts_with("control.")),
+        "the view's own question is not a person's to hear: {:?}",
+        vm.notices
+    );
+}
+
+#[test]
+fn a_step_during_the_fill_keeps_the_note_until_a_window_can_be_answered() {
+    let s = scenario("market-latency");
+    let (mut c, mut vm) = started_as_the_browser_does(&s);
+    run_to(&mut c, &mut vm, s.end / 4, false);
+    run_unread(&mut c, &mut vm, s.end / 4 * 3);
+    // Stepped, one event at a time, to where the Host stands within an instant; the loss is
+    // noticed by the last step's batch and only then is anything read again.
+    for _ in 0..200 {
+        vm.step(Unit::OneEvent);
+        for m in vm.take_outbox() {
+            for reply in c.handle(Envelope::new(m)) {
+                vm.apply(&reply);
+            }
+        }
+        if within_an_instant(&mut c) {
+            break;
+        }
+        let _ = c.take_display();
+    }
+    assert!(within_an_instant(&mut c), "no instant of two events");
+    told(&mut vm, RunState::Running);
+    read_the_next_batch(&mut c, &mut vm);
+    assert!(vm.incomplete_from().is_some(), "the loss is seen");
+    told(&mut vm, RunState::Paused);
+    pump(&mut c, &mut vm, false);
+    assert_eq!(vm.run.state, RunState::Paused);
+    assert!(
+        vm.incomplete_from().is_some(),
+        "the lost range has not been read: the note stays"
+    );
+    refusals_are_not_told(&vm);
+    let now = vm.run.now.unwrap().tick;
+    no_false_no_trade(&vm, &whole_to(&s, now), "within an instant");
+    // At the next stop that can be answered, the fill goes on and the note goes.
+    vm.step(Unit::OneInstant);
+    pump(&mut c, &mut vm, false);
+    assert!(vm.incomplete_from().is_none(), "nothing is incomplete now");
+    let now = vm.run.now.unwrap().tick;
+    let whole = whole_to(&s, now);
+    assert_eq!(vm.market().unwrap().bars, whole.market().unwrap().bars);
+    no_false_no_trade(&vm, &whole, "after the next instant");
+    refusals_are_not_told(&vm);
+}
+
+#[test]
+fn a_branch_during_the_fill_leaves_the_parents_lost_spans_not_held() {
+    let s = scenario("market-latency");
+    let (mut c, mut vm) = started_as_the_browser_does(&s);
+    lost_and_not_yet_asked(&mut c, &mut vm, &s);
+    let point = vm.run.now.unwrap().tick;
+    let whole = whole_to(&s, point);
+    // Branched before the loss could be filled: the records before the point are the parent's.
+    vm.branch();
+    pump(&mut c, &mut vm, false);
+    assert!(vm.run.parent.is_some(), "branched");
+    assert!(
+        vm.incomplete_from().is_none(),
+        "all that can be read has been"
+    );
+    refusals_are_not_told(&vm);
+    no_false_no_trade(&vm, &whole, "after the branch");
+    assert!(
+        without_bar(&vm).iter().any(|r| r.2),
+        "the parent's lost spans are not held: {:?}",
+        without_bar(&vm)
+    );
+    assert!(!vm.unheld().is_empty());
+    // The branch goes on: its own spans are held, from the live stream and from a fill.
+    run_to(&mut c, &mut vm, s.end, true);
+    assert!(vm.incomplete_from().is_none());
+    let whole = whole_to(&s, s.end);
+    no_false_no_trade(&vm, &whole, "the branch ended");
+    let after = |vm: &ViewModel| {
+        let bars = vm.market().unwrap().bars;
+        bars.into_iter()
+            .filter(|b| b.start >= point)
+            .collect::<Vec<_>>()
+    };
+    assert!(!after(&whole).is_empty(), "spans after the point");
+    assert_eq!(after(&vm), after(&whole));
+    let records = |vm: &ViewModel| vm.timeline.entries.iter().filter_map(|e| e.record).max();
+    assert_eq!(records(&vm), records(&whole), "the timeline went on");
+}
+
+#[test]
+fn an_empty_answer_does_not_end_a_fill() {
+    let s = scenario("market-latency");
+    let (mut c, mut vm) = started(&s, false);
+    lost_and_not_yet_asked(&mut c, &mut vm, &s);
+    told(&mut vm, RunState::Paused);
+    let mut asked = 0;
+    for m in vm.take_outbox() {
+        // The fill's window reads again what the timeline has read.
+        if let Message::Query(Query::TraceWindow { from, .. }) = m {
+            assert!(from < vm.run.records, "the fill's window: from {from}");
+            asked += 1;
+            vm.apply(&Message::Answer(Answer::TraceWindow(Vec::new())));
+        }
+    }
+    assert_eq!(asked, 1, "the fill's window");
+    assert!(vm.incomplete_from().is_some(), "nothing has been read");
+    // The next stop asks again.
+    told(&mut vm, RunState::Paused);
+    pump(&mut c, &mut vm, false);
+    assert!(vm.incomplete_from().is_none());
+    let now = vm.run.now.unwrap().tick;
+    assert_eq!(samples(&vm), samples(&whole_to(&s, now)));
+}
+
+/// A branch made while the page was away, the loss running across its point: what is before the
+/// point is not held, and what the branch has of its own is read.
+#[test]
+fn a_loss_across_a_branchs_point_is_read_from_the_point_on() {
+    let s = scenario("market-latency");
+    let (mut c, mut vm) = started_as_the_browser_does(&s);
+    run_to(&mut c, &mut vm, s.end / 4, false);
+    run_unread(&mut c, &mut vm, s.end / 2);
+    let point = vm.run.now.unwrap().tick;
+    vm.branch();
+    for _ in 0..100 {
+        for m in vm.take_outbox() {
+            for reply in c.handle(Envelope::new(m)) {
+                vm.apply(&reply);
+            }
+            let _ = c.take_display();
+        }
+    }
+    assert!(vm.run.parent.is_some(), "branched");
+    run_unread(&mut c, &mut vm, s.end / 4 * 3);
+    assert!(vm.incomplete_from().is_none(), "nothing has arrived since");
+    told(&mut vm, RunState::Running);
+    read_the_next_batch(&mut c, &mut vm);
+    assert!(vm.incomplete_from().is_some(), "the loss is seen");
+    told(&mut vm, RunState::Paused);
+    pump(&mut c, &mut vm, false);
+    assert!(vm.incomplete_from().is_none());
+    refusals_are_not_told(&vm);
+    let now = vm.run.now.unwrap().tick;
+    let whole = whole_to(&s, now);
+    no_false_no_trade(&vm, &whole, "across the point");
+    let after = |vm: &ViewModel| {
+        let bars = vm.market().unwrap().bars;
+        bars.into_iter()
+            .filter(|b| b.start >= point)
+            .collect::<Vec<_>>()
+    };
+    assert!(!after(&whole).is_empty(), "spans after the point");
+    assert_eq!(after(&vm), after(&whole), "the branch's own spans");
+    assert!(
+        without_bar(&vm).iter().all(|r| !r.2 || r.1 <= point),
+        "nothing after the point is not held: {:?}",
+        without_bar(&vm)
+    );
+    assert!(without_bar(&vm).iter().any(|r| r.2), "the parent's are");
 }

@@ -38,6 +38,9 @@ pub struct MarketView {
     /// (RFC 017 rule 3). `None` when the series hold every sample the run produced since its
     /// start, or since the checkpoint a move back was replayed from rewrote what they had let go.
     pub held_from: Option<u64>,
+    /// Ticks whose samples were lost and cannot be read again (a branch's parent): a span that
+    /// ends there and has no bar is not held.
+    pub unheld: Vec<(u64, u64)>,
     /// The run's instant, none before a run, and the scenario's end: what the span rules need.
     pub clock: Clock,
 }
@@ -104,6 +107,7 @@ impl ViewModel {
                 .unwrap_or_default(),
             last_price,
             incomplete_from: self.incomplete_from(),
+            unheld: self.unheld().to_vec(),
             held_from: bars::SERIES
                 .iter()
                 .filter_map(|i| self.series.get(venue, *i).and_then(|s| s.lost_to()))

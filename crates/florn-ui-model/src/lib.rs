@@ -446,6 +446,11 @@ pub struct ViewModel {
     /// The series never had what lies before this instant: 0, but for a run from a checkpoint
     /// file, where a span before it is one the chart does not hold.
     unread_before: u64,
+    /// The last tick whose records may be before `trace_start`, when the run has not all of its
+    /// own: from a checkpoint file, or a branch.
+    unreadable_to: Option<u64>,
+    /// The ticks whose samples were lost and cannot be read again ([`unheld`](Self::unheld)).
+    unheld: Vec<(u64, u64)>,
     /// The series had let samples go when the run moved back: they are filled from the trace.
     rewound_lost: bool,
     /// The instant a move backward reached, said by `run.rewound`, until the state follows.
@@ -1292,8 +1297,8 @@ impl ViewModel {
                 // progress asks.
                 if !entries.is_empty() {
                     self.fetch_trace();
+                    self.step_fill();
                 }
-                self.step_fill();
             }
             Answer::Capacity(c) => self.capacity = Some(c.clone()),
             Answer::Support(s) => self.support = Some(s.clone()),
@@ -1393,6 +1398,7 @@ impl ViewModel {
         let parent = self.run.parent.clone();
         if r.run_id.is_some() && !same_id && self.branching.is_some() {
             self.branching = None;
+            self.cut_before(r.records, r.now.map_or(0, |a| a.tick));
         } else if r.run_id.is_some() && same_id && self.rewound_to.is_some() {
             self.rewind(r.records, r.now.unwrap_or_default());
         } else if r.run_id.is_none() && self.run.run_id.is_some() {
@@ -1405,8 +1411,9 @@ impl ViewModel {
             // What went before a checkpoint is not the Host's to give.
             if std::mem::take(&mut self.from_checkpoint) {
                 self.trace_seen = r.records;
-                self.trace_start = r.records;
-                self.unread_before = r.now.map_or(0, |a| a.tick).saturating_add(1);
+                let now = r.now.map_or(0, |a| a.tick);
+                self.cut_before(r.records, now);
+                self.unread_before = now.saturating_add(1);
                 for s in self.series.list_mut() {
                     s.unread_before(self.unread_before);
                 }
@@ -1499,6 +1506,10 @@ impl ViewModel {
         // What the timeline had not read yet of what stands, it still has to read.
         self.trace_seen = self.trace_seen.min(records);
         self.records_available = records;
+        self.unheld.retain_mut(|r| {
+            r.1 = r.1.min(now.tick);
+            r.0 < now.tick
+        });
         self.reset_gap(Some(now.tick));
         self.refresh_selected();
         self.query(Query::Checkpoints);
@@ -1534,6 +1545,8 @@ impl ViewModel {
         self.trace_seen = 0;
         self.trace_start = 0;
         self.unread_before = 0;
+        self.unreadable_to = None;
+        self.unheld.clear();
         self.records_available = 0;
         self.reset_gap(None);
         self.status.dropped = 0;
@@ -1548,7 +1561,12 @@ impl ViewModel {
     }
 
     fn fetch_trace(&mut self) {
-        if self.window_pending || self.records_available <= self.trace_seen {
+        if self.window_pending {
+            return;
+        }
+        // What is before the run's first record is not there to read.
+        self.trace_seen = self.trace_seen.max(self.trace_start);
+        if self.records_available <= self.trace_seen {
             return;
         }
         let count = (self.records_available - self.trace_seen).min(u64::from(Query::MAX_WINDOW));
@@ -1660,6 +1678,16 @@ impl ViewModel {
     fn notification(&mut self, n: &Notification) {
         let get = |name: &str| n.params.iter().find(|(k, _)| k == name).map(|(_, v)| v);
         match n.code.as_str() {
+            // The view's own question for a window of the trace, refused: not a person's to hear.
+            "control.not-now" | "control.invalid" if matches!(get("command"), Some(Value::Name(c)) if c == "trace-window") =>
+            {
+                let out_of_range =
+                    matches!(get("reason"), Some(Value::Enum(r)) if r == "out-of-range");
+                if n.code == "control.not-now" || out_of_range {
+                    self.window_refused(out_of_range);
+                    return;
+                }
+            }
             "telemetry.transport" => {
                 if let Some(Value::Enum(t)) = get("transport") {
                     self.status.transport = Some(t.clone());

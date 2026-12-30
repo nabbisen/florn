@@ -385,7 +385,7 @@ fn the_trace_of_a_stopped_run_is_still_read() {
         run.records().expect("records kept").len() < all.len(),
         "the early records have left"
     );
-    assert_eq!(run.trace_window(0, 30), all[..30].to_vec());
+    assert_eq!(run.trace_window(0, 30).unwrap(), all[..30].to_vec());
     assert_eq!(run.ended(), Some(EndReason::ActorFault));
     assert!(run.checkpoint().is_err());
 }

@@ -36,6 +36,8 @@ All notable changes to florn are recorded here. The format follows [Keep a Chang
 - **An open that is refused changes nothing**: opening a scenario over a paused or running run was refused, and still cleared the chart.
 - **A "Fit" asked before the run is kept** by Run and by Reset.
 - **A column cut by the window's edge is narrower, not doubled**: bars left over at an edge were joined to the next column, whose range and volume no other column could be compared with.
+- **A step or a branch while a lost part is read back no longer ends the reading** (rule 3, amended): the chart could then say "no trade" over minutes of trading, and the plots lose the signal there, with no note. "Incomplete" now stays until the lost part has been read whole; after "Branch from here", what was lost of the parent's run cannot be read any more and reads "older than the chart holds".
+- **A window of the trace is exactly the records asked for, or refused** (RFC 009 rule 9, amended): in the middle of an instant the Host answered another range than the one asked, and after a branch or a resumed checkpoint an empty one. An export from a branch or a resumed run that no longer holds its first records now has no trace, where it had an empty one.
 - **A display drop on the last turn before a stop reaches the page**: the notice stayed in the Host, so the chart said "no trade" over trading, with no sign that samples were missing.
 - **The first change to the timeline's filter replaces the market's default whole**: the cancels refused `order-unknown` stayed hidden whatever filter was chosen.
 - **A name a scenario declares is shown as written**: in Japanese an actor or a session named `open`, `flow` or `none` was translated as a word.

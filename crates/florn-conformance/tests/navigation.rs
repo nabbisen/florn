@@ -8,7 +8,7 @@
 use florn_conformance::host::{self, options};
 use florn_conformance::scenario::Scenario;
 use florn_conformance::shipped;
-use florn_host::{Advance, Options};
+use florn_host::{Advance, Options, WindowRefusal};
 use florn_kernel::{EventKind, Record};
 use florn_model::canonical::Encoder;
 use florn_model::manifest::{DomainMap, DomainValue};
@@ -172,7 +172,7 @@ fn a_window_before_the_kept_records_is_produced_by_replay_and_the_present_is_unc
         (total / 2, 200),
         (total - 30, 60),
     ] {
-        let window = r.trace_window(from, count);
+        let window = r.trace_window(from, count).unwrap();
         let expected: Vec<Record> = all
             .iter()
             .skip(from as usize)
@@ -199,27 +199,27 @@ fn a_window_before_the_kept_records_is_produced_by_replay_and_the_present_is_unc
     again.advance(Advance::ToTick(2_000));
     again.intervene_map(Some(2_000), 1001, &cut(false)).unwrap();
     again.advance(Advance::ToTick(3_000));
-    let window = again.trace_window(0, 40);
+    let window = again.trace_window(0, 40).unwrap();
     assert_eq!(window.len(), 40);
     again.run_to_end();
     assert_eq!(again.chain(), full.chain());
 }
 
 #[test]
-fn a_window_within_the_kept_records_needs_no_replay_and_mid_instant_answers_what_is_kept() {
+fn a_window_within_the_kept_records_needs_no_replay_and_mid_instant_refuses_the_rest() {
     let s = shipped::dv_triangle(100);
     let mut r = host::try_start(&s, with(0, true)).unwrap();
     r.run_to_end();
     let all = r.records().unwrap().to_vec();
-    let w = r.trace_window(10, 5);
+    let w = r.trace_window(10, 5).unwrap();
     assert_eq!(w, all[10..15].to_vec());
     // Mid-instant with nothing kept: the kept records alone (none), never a restore.
     let mut m = host::try_start(&s, with(100, false)).unwrap();
     m.advance(Advance::ToTick(500));
     m.advance(Advance::OneEvent);
     let instant_before = m.kernel().now();
-    let w = m.trace_window(0, 10);
-    assert!(w.is_empty() || m.kernel().at_boundary());
+    assert!(!m.kernel().at_boundary());
+    assert_eq!(m.trace_window(0, 10), Err(WindowRefusal::NotNow));
     assert_eq!(m.kernel().now(), instant_before);
 }
 

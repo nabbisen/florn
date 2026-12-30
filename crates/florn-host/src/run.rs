@@ -11,6 +11,7 @@
 mod actions;
 mod activation;
 mod checkpoint;
+pub use checkpoint::WindowRefusal;
 mod compound;
 mod condition;
 mod end;

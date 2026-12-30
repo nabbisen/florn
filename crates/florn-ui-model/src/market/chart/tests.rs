@@ -60,7 +60,7 @@ fn a_span_with_no_trade_reads_as_the_span_and_not_as_the_bar_before_it() {
 /// The stops of the three bars with the run past them at 45: 0, 10, the empty 20 to 30, 30, and
 /// the span in progress 40 to 50.
 fn case_stops() -> Vec<Reading> {
-    stops(&case(), 10, at(Some(45), 10_000), None, None)
+    stops(&case(), 10, at(Some(45), 10_000), None, &[], None)
 }
 
 fn spans(stops: &[Reading]) -> Vec<(u64, u64, bool)> {
@@ -92,7 +92,7 @@ fn a_run_of_ended_spans_with_no_trade_is_one_stop_from_its_first_start_to_its_la
             ..b
         })
         .collect();
-    let all = stops(&late, 10, at(Some(5_000), 10_000), None, None);
+    let all = stops(&late, 10, at(Some(5_000), 10_000), None, &[], None);
     assert_eq!(
         spans(&all),
         [
@@ -111,7 +111,7 @@ fn a_run_of_ended_spans_with_no_trade_is_one_stop_from_its_first_start_to_its_la
 fn a_run_stops_where_what_can_be_said_of_its_spans_changes() {
     // No bar at all: spans ending by 35 are not held, those from the one holding 72 may lack
     // a bar, and between them there was no trade.
-    let all = stops(&[], 10, at(Some(105), 10_000), Some(35), Some(72));
+    let all = stops(&[], 10, at(Some(105), 10_000), Some(35), &[], Some(72));
     let said: Vec<_> = all
         .iter()
         .map(|s| (s.from, s.to, s.not_held, s.incomplete, s.pending))
@@ -125,7 +125,45 @@ fn a_run_stops_where_what_can_be_said_of_its_spans_changes() {
             (100, 110, false, false, true),
         ]
     );
-    assert!(stops(&[], 10, at(None, 100), None, None).is_empty());
+    assert!(stops(&[], 10, at(None, 100), None, &[], None).is_empty());
+}
+
+#[test]
+fn a_span_that_ends_at_a_tick_of_a_range_never_read_again_is_not_held() {
+    let said = |held, unheld: &[(u64, u64)], incomplete| -> Vec<(u64, u64, bool, bool)> {
+        stops(&[], 10, at(Some(105), 10_000), held, unheld, incomplete)
+            .iter()
+            .filter(|s| !s.pending)
+            .map(|s| (s.from, s.to, s.not_held, s.incomplete))
+            .collect()
+    };
+    // Ticks 35 to 72: the spans that end at 40, 50, 60 and 70.
+    assert_eq!(
+        said(None, &[(35, 72)], Some(90)),
+        [
+            (0, 30, false, false),
+            (30, 70, true, false),
+            (70, 90, false, false),
+            (90, 100, false, true),
+        ]
+    );
+    // A span ends at its last tick: one that ends at the range's first is in it.
+    assert_eq!(
+        said(None, &[(40, 70)], None),
+        [
+            (0, 30, false, false),
+            (30, 70, true, false),
+            (70, 100, false, false)
+        ]
+    );
+    // Beside what the chart does not hold anyway, and overlapping the incomplete: one run of
+    // each, not held before incomplete.
+    assert_eq!(
+        said(Some(30), &[(40, 60)], Some(20)),
+        [(0, 60, true, false), (60, 100, false, true)]
+    );
+    // A range within one span's ticks, before it ends: no span ends there.
+    assert_eq!(said(None, &[(41, 49)], None), [(0, 100, false, false)]);
 }
 
 #[test]

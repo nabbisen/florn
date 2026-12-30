@@ -103,13 +103,15 @@ pub fn reading(bars: &[Bar], span: u64, clock: Clock, at: u64) -> Option<Reading
 
 /// Where the cursor can stop, oldest first: every bar; every run of ended spans without a trade
 /// of which the same can be said; and the span in progress, when no bar covers it. Nothing
-/// before a run, and nothing after its instant (rule 3). `held_from` and `incomplete_from` are
-/// [`MarketView`]'s. It costs what the bars cost, however many spans a run of them holds.
+/// before a run, and nothing after its instant (rule 3). `held_from`, `unheld` and
+/// `incomplete_from` are [`MarketView`]'s. It costs what the bars and the unheld ranges cost,
+/// however many spans a run of them holds.
 pub fn stops(
     bars: &[Bar],
     span: u64,
     clock: Clock,
     held_from: Option<u64>,
+    unheld: &[(u64, u64)],
     incomplete_from: Option<u64>,
 ) -> Vec<Reading> {
     let Some(now) = clock.instant else {
@@ -118,27 +120,50 @@ pub fn stops(
     let span = span.max(1);
     // The end of the last span that has ended: a span ends at a multiple of the span.
     let ended = now.min(clock.end.saturating_sub(1)) / span * span;
-    // Spans ending at or before `held` are not held; spans from `unknown` on may lack a bar.
+    // Spans ending at or before `held` are not held, nor those that end at a tick of an unheld
+    // range (here by their starts); spans from `unknown` on may lack a bar.
     let held = held_from.map_or(0, |h| h / span * span);
+    let gone: Vec<(u64, u64)> = unheld
+        .iter()
+        .map(|&(a, b)| (a.div_ceil(span).saturating_sub(1) * span, b / span * span))
+        .filter(|(a, b)| a < b)
+        .collect();
     let unknown = incomplete_from.map_or(u64::MAX, |f| (f / span * span).max(held));
     let empty = |out: &mut Vec<Reading>, mut from: u64, to: u64| {
-        for (limit, not_held, incomplete) in [
-            (held, true, false),
-            (unknown, false, false),
-            (u64::MAX, false, true),
-        ] {
-            let end = to.min(limit);
-            if from < end {
-                out.push(Reading {
+        while from < to {
+            let in_gone = gone.iter().find(|(a, b)| (*a..*b).contains(&from));
+            let not_held = from < held || in_gone.is_some();
+            // Where what can be said of the spans next changes.
+            let change = if from < held {
+                held
+            } else if let Some(&(_, end)) = in_gone {
+                end
+            } else {
+                let next = gone.iter().map(|g| g.0).filter(|&a| a > from).min();
+                let limit = if from < unknown { unknown } else { u64::MAX };
+                next.map_or(limit, |a| a.min(limit))
+            };
+            let end = to.min(change);
+            let incomplete = !not_held && from >= unknown;
+            match out.last_mut() {
+                Some(r)
+                    if r.bar.is_none()
+                        && r.to == from
+                        && r.not_held == not_held
+                        && r.incomplete == incomplete =>
+                {
+                    r.to = end;
+                }
+                _ => out.push(Reading {
                     from,
                     to: end,
                     bar: None,
                     incomplete,
                     not_held,
                     pending: false,
-                });
-                from = end;
+                }),
             }
+            from = end;
         }
     };
     let mut out = Vec::new();
@@ -204,6 +229,7 @@ impl MarketView {
             self.span,
             self.clock,
             self.held_from,
+            &self.unheld,
             self.incomplete_from,
         )
     }

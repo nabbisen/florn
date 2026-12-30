@@ -117,6 +117,11 @@ pub struct Series {
     /// has let nothing go, and again when a move back is replayed from a checkpoint that
     /// rewrites what it had let go.
     lost_to: Option<u64>,
+    /// The tick of the newest sample the full ring let go of.
+    evicted_to: Option<u64>,
+    /// The values, at the ring's newest tick, that a fill from the trace put there before the
+    /// display stream brought them: the stream's own copy of each is not taken again.
+    ahead: Vec<u32>,
     /// After a move back, the tick of the newest sample kept: the way forward is told again, and
     /// what the series has is not taken twice.
     heard: Option<u64>,
@@ -143,6 +148,8 @@ impl Series {
             older: Vec::new(),
             count: 0,
             lost_to: None,
+            evicted_to: None,
+            ahead: Vec::new(),
             heard: None,
             overflowed: false,
             columns: None,
@@ -168,10 +175,19 @@ impl Series {
         {
             return;
         }
+        if self.ring.back().is_some_and(|l| l.tick == s.tick) {
+            if let Some(i) = self.ahead.iter().position(|&b| b == s.value.to_bits()) {
+                self.ahead.swap_remove(i);
+                return;
+            }
+        } else {
+            self.ahead.clear();
+        }
         if self.ring.len() == RING
             && let Some(gone) = self.ring.pop_front()
         {
             self.lost_to = self.lost_to.max(Some(gone.tick));
+            self.evicted_to = self.evicted_to.max(Some(gone.tick));
             self.overflowed = true;
             if self.columns.as_ref().is_some_and(|c| gone.tick >= c.from) {
                 // What the window counted of it is not in the ring any more: counted again at
@@ -260,6 +276,8 @@ impl Series {
         let mut ours = self.ring.iter().copied().peekable();
         let mut other = theirs.into_iter().peekable();
         let mut added = 0;
+        // What this adds at the newest tick of the merge: the stream may still bring it.
+        let mut ahead = Vec::new();
         loop {
             let tick = match (ours.peek(), other.peek()) {
                 (None, None) => break,
@@ -267,6 +285,7 @@ impl Series {
                 (None, Some(b)) => b.tick,
                 (Some(a), Some(b)) => a.tick.min(b.tick),
             };
+            ahead.clear();
             let from = merged.len();
             while let Some(x) = ours.next_if(|x| x.tick == tick) {
                 merged.push(x);
@@ -292,6 +311,7 @@ impl Series {
                     .count();
                 for _ in own..need {
                     merged.push(*y);
+                    ahead.push(bits);
                     added += 1;
                 }
             }
@@ -299,9 +319,16 @@ impl Series {
         if added == 0 {
             return 0;
         }
+        // Those that were ahead at this tick already stay so.
+        let newest = merged.last().map(|x| x.tick);
+        if self.ring.back().map(|x| x.tick) != newest {
+            self.ahead.clear();
+        }
+        self.ahead.append(&mut ahead);
         let split = merged.len().saturating_sub(RING);
         if let Some(cut) = split.checked_sub(1).and_then(|i| merged.get(i)) {
             self.lost_to = self.lost_to.max(Some(cut.tick));
+            self.evicted_to = self.evicted_to.max(Some(cut.tick));
             self.overflowed = true;
         }
         let start = merged.get(split).map_or(u64::MAX, |x| x.tick);
@@ -321,9 +348,11 @@ impl Series {
     /// Every record the trace has, from the instant `tick` on, has been filled in: what the
     /// series lacks now is what lies before `tick`, and what its ring cannot keep, everything
     /// before the oldest sample of a full one.
-    pub fn refilled(&mut self, tick: u64) {
+    pub fn refilled(&mut self, tick: u64, unreadable_to: Option<u64>) {
         self.lost_to = if self.ring.len() < RING {
-            tick.checked_sub(1)
+            // What the ring let go of from before the run's first record is not read again.
+            let gone = self.evicted_to.zip(unreadable_to).map(|(e, u)| e.min(u));
+            tick.checked_sub(1).max(gone)
         } else {
             self.ring.front().and_then(|s| s.tick.checked_sub(1))
         };
@@ -382,6 +411,7 @@ impl Series {
     /// missing any more, and only what lies before `replay_from` may be.
     pub fn truncate_from(&mut self, tick: u64, replay_from: u64) {
         let before = self.ring.len() + self.older.len();
+        self.ahead.clear();
         while self.ring.back().is_some_and(|s| s.tick >= tick) {
             self.ring.pop_back();
         }
@@ -405,6 +435,8 @@ impl Series {
         self.older.clear();
         self.count = 0;
         self.lost_to = None;
+        self.evicted_to = None;
+        self.ahead.clear();
         self.heard = None;
         self.overflowed = false;
         self.columns = None;

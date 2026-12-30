@@ -43,6 +43,7 @@ Rules:
 - Nothing is removed from a file format within a major version; fields are added with a version step.
 
 - Release 0.5.1 makes the display stream's version 3: the `instant` record that closes a batch carries the display run's number (its 16-bit field) and the batch's number in that run (its 32-bit field), and the answer to the run state gains a trailing optional section, within control version 1, with the current run's number and how many of its batches have been written. A page reads the stream of its own release; a reader of version 2 refuses a version 3 stream before it reads a record.
+- Release 0.5.1 makes the `trace-window` query's answer exact, within control version 1: it holds exactly the records asked for (fewer only where the trace ends), or a notification stands in its place: `control.not-now` in the middle of an instant for a window before the records the Host keeps, and `control.invalid` (`out-of-range`, field `from`) for a window that begins before the run's first record, a branch's point or a resumed checkpoint. 0.5.0 answered another range in the first case and an empty one in the second. A front end that pairs answers with its queries takes the notification as the reply.
 
 ## What changes for a user of 0.4 in release 0.5.0
 

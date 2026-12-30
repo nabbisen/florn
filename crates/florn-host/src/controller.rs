@@ -173,7 +173,10 @@ impl<E: Engine> Controller<E> {
                     {
                         out.push(Message::Notification(why.clone()));
                     }
-                    out.push(Message::Answer(self.query(&q)));
+                    match self.query(&q) {
+                        Ok(a) => out.push(Message::Answer(a)),
+                        Err(refusal) => out.push(Message::Notification(*refusal)),
+                    }
                 }
                 Err(n) => out.push(Message::Notification(*n)),
             },

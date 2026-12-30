@@ -1120,3 +1120,46 @@ fn a_new_run_forgets_what_the_series_let_go() {
     set.clear_run();
     assert_eq!(set.get(2, 0).and_then(Series::lost_to), None);
 }
+
+#[test]
+fn after_a_refill_what_the_ring_let_go_before_the_first_readable_record_stays_unheld() {
+    // A full ring lets its two oldest go; then a move back leaves it short of full.
+    let samples: Vec<(u64, f32)> = (0..RING as u64 + 2).map(|t| (t, 0.0)).collect();
+    let back = |readable_from: Option<u64>| {
+        let mut s = series_of(&samples);
+        s.truncate_from(100, 0);
+        s.refilled(0, readable_from);
+        s.lost_to()
+    };
+    // Every record can be read: the refill has all that the trace has.
+    assert_eq!(back(None), None);
+    // The records up to tick 50 are a branch's parent's: what was let go, at ticks 0 and 1, is
+    // not read again.
+    assert_eq!(back(Some(50)), Some(1));
+    // Let go beyond that tick, what is after it has been read again.
+    assert_eq!(back(Some(0)), Some(0));
+}
+
+#[test]
+fn a_sample_the_trace_filled_is_not_taken_again_when_the_stream_brings_it() {
+    let kept = |s: &Series| s.samples().map(|p| (p.tick, p.value)).collect::<Vec<_>>();
+    let mut s = series_of(&[(10, 1.0)]);
+    // The window of the trace is read before the display's batches of the same instants.
+    assert_eq!(
+        s.fill(&[sample(20, 2.0), sample(30, 3.0), sample(30, 3.0)]),
+        3
+    );
+    for late in [sample(20, 2.0), sample(30, 3.0), sample(30, 3.0)] {
+        s.push(late);
+    }
+    let all = [(10, 1.0), (20, 2.0), (30, 3.0), (30, 3.0)];
+    assert_eq!(kept(&s), all);
+    assert_eq!(s.count(), 4);
+    // Another of that tick that the trace did not hold then is taken.
+    s.push(sample(30, 4.0));
+    s.push(sample(40, 5.0));
+    assert_eq!(kept(&s)[4..], [(30, 4.0), (40, 5.0)]);
+    // And the stream's own two of one tick are two, where no fill came first.
+    s.push(sample(40, 5.0));
+    assert_eq!(kept(&s).len(), 7);
+}

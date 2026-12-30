@@ -6,7 +6,7 @@ use florn_admission::Admission;
 use florn_conformance::host::{self, log_param};
 use florn_conformance::test_domain::{self as td};
 use florn_control::{Answer, Command, Envelope, ExportKind, Message, Query, RunState, Unit};
-use florn_host::{Advance, Controller, EndReason, Options};
+use florn_host::{Advance, Controller, EndReason, Options, WindowRefusal};
 use florn_model::canonical::Encoder;
 use florn_model::manifest::{DomainMap, DomainValue};
 use florn_platform::FixedPlatform;
@@ -66,7 +66,7 @@ fn the_run_ends_with_host_fault_at_its_present_and_the_notice_names_the_window()
     let before = (r.kernel().now(), r.chain_hex(), r.run_toml().inputs);
     assert_eq!(before.2.interventions.len(), 1);
     assert_eq!(r.ended(), None);
-    r.trace_window(0, 10);
+    let _ = r.trace_window(0, 10);
     assert_eq!(r.ended(), Some(EndReason::HostFault));
     assert!(!r.reproducible());
     assert_eq!(said(&r), 1);
@@ -87,9 +87,13 @@ fn the_run_ends_with_host_fault_at_its_present_and_the_notice_names_the_window()
 #[test]
 fn nothing_is_made_of_the_state_afterwards() {
     let mut r = at_500(REFUSES);
-    r.trace_window(0, 10);
+    let _ = r.trace_window(0, 10);
     let kept = r.kept().len();
-    assert!(r.trace_window(0, 10).is_empty(), "no second look");
+    assert_eq!(
+        r.trace_window(0, 10),
+        Err(WindowRefusal::NotNow),
+        "no second look"
+    );
     assert_eq!(said(&r), 1);
     assert!(!r.request_checkpoint(), "no checkpoint");
     assert_eq!(r.kept().len(), kept);
@@ -114,7 +118,7 @@ fn a_move_back_to_a_kept_checkpoint_gives_a_sound_run_again() {
     never.restore_kept(0).unwrap();
     never.run_to_end();
     let mut r = at_500(REFUSES);
-    r.trace_window(0, 10);
+    let _ = r.trace_window(0, 10);
     r.restore_kept(0).unwrap();
     assert_eq!(r.ended(), None);
     assert!(r.checkpoint().is_ok());
@@ -125,7 +129,7 @@ fn a_move_back_to_a_kept_checkpoint_gives_a_sound_run_again() {
 #[test]
 fn a_domain_that_takes_its_state_back_is_looked_at_as_ever() {
     let mut r = at_500("note = \"nothing\"");
-    assert_eq!(r.trace_window(0, 10).len(), 10);
+    assert_eq!(r.trace_window(0, 10).unwrap().len(), 10);
     assert_eq!(r.ended(), None);
     assert_eq!(said(&r), 0);
     assert!(r.full_trace().is_some());
@@ -237,7 +241,7 @@ const WIRE: u32 = 100;
 fn no_inspection_after_the_fault_until_a_move_back() {
     let mut r = at_500(REFUSES);
     let present = r.inspect(WIRE).expect("inspected");
-    r.trace_window(0, 10);
+    let _ = r.trace_window(0, 10);
     assert_eq!(r.inspect(WIRE), None);
     assert_eq!(r.inspect(2), None, "no element's");
     r.restore_kept(0).unwrap();

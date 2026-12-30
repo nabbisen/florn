@@ -10,6 +10,12 @@
 //! have held, and the note goes. The fill is in the shared series layer: the circuit's plots are
 //! filled the same way.
 //!
+//! **A fill ends only when it has read what was lost.** The Host answers a window with exactly
+//! the records asked for or says why not (RFC 009 rule 9). "Not now" (mid-instant) leaves what
+//! is to be read as it was, and it is asked again at the next stop; "out of range" (before a
+//! branch's point or a resumed checkpoint) is a range this run can never read, which is **not
+//! held**; and an empty answer is the trace's end, never a finished fill.
+//!
 //! **A move back is a stop too.** The series let go of what they could not keep, and the way back
 //! writes the display only from the checkpoint it was replayed from, so what lies before is read
 //! again from the trace, up to the instant reached. Until it is read, a span there is one the
@@ -45,6 +51,8 @@ pub struct Gap {
     inflight: Option<u64>,
     /// Answers of fill windows on their way from before a move or a new run: dropped on arrival.
     stale: u8,
+    /// The tick of the last record the fill has read forward.
+    read_to: Option<u64>,
 }
 
 impl ViewModel {
@@ -100,9 +108,17 @@ impl ViewModel {
             return false;
         };
         self.window_pending = false;
+        // Nothing from `start` on: the trace ends before it, which is not a finished fill. What
+        // is to be read stays, and is asked at the next stop.
+        let (Some(oldest), Some(newest)) = (entries.first(), entries.last()) else {
+            return true;
+        };
+        let (oldest, newest) = (tick_of(oldest), tick_of(newest));
+        if !self.gap.backward {
+            self.gap.read_to = Some(newest);
+        }
         let next = start + entries.len() as u64;
         self.gap.refill = self.gap.refill.and_then(|(first, end)| {
-            let oldest = tick_of(entries.first()?);
             if !self.gap.backward {
                 return (next < end).then_some((next, end));
             }
@@ -119,10 +135,17 @@ impl ViewModel {
     /// and no window is on its way; and when that is read and the timeline has the whole trace,
     /// the series are as full as the trace makes them and the note goes.
     pub(crate) fn step_fill(&mut self) {
+        self.give_up_unreadable();
         if self.gap.from.is_none() || self.window_pending || self.run.state == RunState::Running {
             return;
         }
-        if let Some((first, end)) = self.gap.refill {
+        // Nothing is asked for beyond the trace's end.
+        let refill = self
+            .gap
+            .refill
+            .map(|(first, end)| (first, end.min(self.records_available)))
+            .filter(|(first, end)| first < end);
+        if let Some((first, end)) = refill {
             let count = (end - first).min(u64::from(Query::MAX_WINDOW));
             let next = if self.gap.backward {
                 end - count
@@ -142,13 +165,102 @@ impl ViewModel {
             // cannot keep, and what was before the trace (a run from a checkpoint).
             if self.gap.whole {
                 for s in self.series.list_mut() {
-                    s.refilled(self.unread_before);
+                    s.refilled(self.unread_before, self.unreadable_to);
                 }
             }
             self.gap.from = None;
             self.gap.rewound = false;
             self.gap.whole = false;
         }
+    }
+
+    /// A window of the trace was refused (RFC 009 rule 9). Not now: what was to be read is as it
+    /// was, and is asked at the next stop. Out of range: it is never asked again.
+    pub(crate) fn window_refused(&mut self, out_of_range: bool) {
+        if self.gap.stale > 0 {
+            self.gap.stale -= 1;
+            return;
+        }
+        if !std::mem::take(&mut self.window_pending) {
+            return;
+        }
+        match self.gap.inflight.take() {
+            // The timeline's own.
+            None if !out_of_range => return,
+            None => {
+                // Before the run's first record, which `fetch_trace` passes; anything else is
+                // not a point this view knows of, and the timeline goes on from the end.
+                if self.trace_seen >= self.trace_start {
+                    self.trace_seen = self.records_available;
+                }
+            }
+            Some(start) => {
+                if out_of_range && start >= self.trace_start {
+                    // Nor is this one known of: nothing of the fill is claimed.
+                    let now = self.run.now.map_or(0, |a| a.tick);
+                    if let Some(from) = self.gap.from {
+                        self.not_held(from.max(self.gap.read_to.unwrap_or(0)), now);
+                    }
+                    self.gap.refill = None;
+                    self.gap.whole = false;
+                }
+            }
+        }
+        // The run may have gone on while the window was on its way (as when it is answered).
+        self.fetch_trace();
+        if out_of_range {
+            self.step_fill();
+        }
+    }
+
+    /// The run has none of its records before the `records`th, the last of those at the tick
+    /// `last` (a branch's point, a resumed checkpoint): nothing there is asked for again.
+    pub(crate) fn cut_before(&mut self, records: u64, last: u64) {
+        self.trace_start = records;
+        self.unreadable_to = Some(last);
+    }
+
+    /// What of the lost range lies before the run's first record can never be read again: it
+    /// is not held, and the fill begins at that record.
+    fn give_up_unreadable(&mut self) {
+        let (Some(from), Some(last)) = (self.gap.from, self.unreadable_to) else {
+            return;
+        };
+        let floor = self.trace_start;
+        self.gap.refill = self.gap.refill.and_then(|(first, end)| {
+            let first = first.max(floor);
+            (first < end).then_some((first, end))
+        });
+        // A move back's fill has no lost range of its own, only what the display had dropped;
+        // what the series let go of there, `refilled` knows.
+        let from = if self.gap.whole {
+            self.gap.dropped
+        } else {
+            Some(from.max(self.gap.read_to.unwrap_or(0)))
+        };
+        if let Some(from) = from.filter(|f| *f <= last) {
+            self.not_held(from, last);
+        }
+    }
+
+    /// The samples at the ticks `from..=to` may be lacking and cannot be read again.
+    fn not_held(&mut self, mut from: u64, mut to: u64) {
+        self.unheld.sort_unstable();
+        self.unheld.retain(|&(a, b)| {
+            let apart = b < from || a > to;
+            if !apart {
+                from = from.min(a);
+                to = to.max(b);
+            }
+            apart
+        });
+        self.unheld.push((from, to));
+    }
+
+    /// The ticks whose samples were lost and cannot be read again (RFC 017 rule 3): a span that
+    /// ends there and has no bar is not held, never "no trade".
+    pub fn unheld(&self) -> &[(u64, u64)] {
+        &self.unheld
     }
 
     /// A new run, or a move back: what was to be filled is not the run's any more. A window of
@@ -181,6 +293,7 @@ impl ViewModel {
             dropped: None,
             inflight: None,
             stale,
+            read_to: None,
         };
         if let Some(f) = from {
             let seen = self.trace_seen;

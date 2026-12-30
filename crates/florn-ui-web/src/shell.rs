@@ -580,8 +580,27 @@ pub fn shell_state() -> String {
                         )
                     })
                     .collect();
+                // What each series holds: how many samples, over which ticks, and their sum.
+                let held: Vec<String> = vm
+                    .series
+                    .list()
+                    .iter()
+                    .map(|s| {
+                        let (mut count, mut from, mut to, mut sum) = (0u64, 0u64, 0u64, 0f64);
+                        for p in s.samples() {
+                            if count == 0 {
+                                from = p.tick;
+                            }
+                            count += 1;
+                            to = p.tick;
+                            sum += f64::from(p.value);
+                        }
+                        format!("[{count},{from},{to},{sum}]")
+                    })
+                    .collect();
                 format!(
-                    "{{\"series\":{},\"shown\":{},\"cursor\":{},\"follow\":{},\"from\":{},\"span\":{},\"rows\":[{}]}}",
+                    "{{\"held\":[{}],\"series\":{},\"shown\":{},\"cursor\":{},\"follow\":{},\"from\":{},\"span\":{},\"rows\":[{}]}}",
+                    held.join(","),
                     vm.series.list().len(),
                     rows.len(),
                     vm.plots.cursor.map_or("null".into(), |c| c.to_string()),

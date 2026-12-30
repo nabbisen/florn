@@ -17,7 +17,9 @@
 //   M8  On both transports: a page that does not draw for a while loses nothing from its chart,
 //       Reset leaves nothing of the old run in the new, a refused open changes nothing, and a
 //       Fit before the run is kept; a circuit's run that ends meanwhile is filled (PR-77d; a
-//       tab that is really hidden is hidden.js's).
+//       tab that is really hidden is hidden.js's). Step, "Step to here" and "Branch from here"
+//       while the lost part is read back leave no lost span "no trade", and Step leaves the
+//       plots whole (PR-77e).
 //
 // Usage: node market.js --browsers chromium,firefox[,webkit] [--port N]
 import { dirname, join, resolve } from "node:path";
@@ -451,6 +453,96 @@ for (const name of browsers) {
     await page.click("#goto");
     await until(page, (x) => x.instant === ns && x.state !== "running", 300000, `Go to ${ns} ns`);
   };
+  // Every stop of the chart's cursor as its table reads it, from the first to the last.
+  const chartRows = (page) =>
+    page.evaluate(async () => {
+      const canvas = document.querySelector("#topology");
+      canvas.focus();
+      const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+      const key = async (k) => {
+        canvas.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+        await new Promise((r) => setTimeout(r, 0));
+      };
+      const read = () => {
+        const tr = document.querySelector("#market-twin tbody tr");
+        return tr && { kind: tr.dataset.bar, cells: [...tr.querySelectorAll("td")].map((t) => t.textContent.trim()) };
+      };
+      const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      await key("Home");
+      await frame();
+      const rows = [read()];
+      for (let i = 0; i < 20000; i++) {
+        await key("ArrowRight");
+        if (same(read(), rows[rows.length - 1])) {
+          await frame();
+          if (same(read(), rows[rows.length - 1])) break;
+        }
+        rows.push(read());
+      }
+      return rows.filter(Boolean);
+    });
+  // What a row's time says, in seconds.
+  const seconds = (text) => parseFloat(text.replace(/[^0-9.]/g, "")) * ({ ns: 1e-9, "µs": 1e-6, us: 1e-6, ms: 1e-3, s: 1 }[text.trim().split(/\s+/).pop()] ?? 1);
+  // The rows that say "no trade" over a bar the other chart has, and the bars it has otherwise.
+  const against = (got, want) => {
+    const bars = new Map(want.filter((r) => r.kind === "yes").map((r) => [r.cells[0], JSON.stringify(r.cells)]));
+    const starts = [...bars.keys()].map(seconds);
+    return {
+      falseNone: got.filter((r) => r.kind === "no" && starts.some((t) => t >= seconds(r.cells[0]) && t < seconds(r.cells[1]))).map((r) => r.cells.slice(0, 3)),
+      wrongBars: got.filter((r) => r.kind === "yes" && bars.get(r.cells[0]) !== JSON.stringify(r.cells)).length,
+      notHeld: got.filter((r) => r.kind === "not-held").length,
+      bars: got.filter((r) => r.kind === "yes").length,
+      want: bars.size,
+    };
+  };
+  // A run not drawn for three seconds, drawn again and paused; then `act`, at once, while the
+  // lost part is being read back from the trace.
+  const lostThen = async (page, act) => {
+    await page.selectOption("#speed", "0");
+    await page.click("#run");
+    await sleep(800);
+    await page.evaluate(() => window.holdFrames());
+    await sleep(3000);
+    // Paused before it draws again: what the ring lost is then the run's latest part.
+    await page.evaluate(() => document.querySelector("#pause").click());
+    await sleep(300);
+    await page.evaluate(() => window.releaseFrames());
+    await sleep(30);
+    if (act.startsWith("Step ×")) {
+      // Events one by one, which stops within an instant, then to the instant's end.
+      for (let i = 0; i < Number(act.slice("Step ×".length)); i++) {
+        await page.click("#step");
+        await sleep(40);
+      }
+      await page.selectOption("#step-unit", "instant");
+      await page.click("#step");
+    } else if (act === "Step to here") {
+      await page.locator("#timeline button.step-to").last().click();
+    } else {
+      await page.click("#branch");
+    }
+    await sleep(1000);
+  };
+  // On to a tick just past where `act` left the run. "Go to" handles what is before its tick, so
+  // the run compared with it holds the same events; and it ends on an instant boundary, where
+  // the act may not have (a step of one instant from a boundary handles one event of the next).
+  const past = async (page) => goTo(page, (await state(page)).instant + 1000000);
+  // A square wave that moves every 0.7 s, read by two voltmeters each 1 ms, so that an instant
+  // has two events and one of them can be stepped alone.
+  const squareWave = async (end) => {
+    const diode = (await readFile(join(root, "scenarios/diode-clip.toml"), "utf8")).split("[[changes]]")[0];
+    const meter = '[[actors]]\nid = 5\nname = "vm2"\nkind = "builtin"\nbuiltin = "circuit/voltmeter"\nports = [{ id = 0, name = "p", type = "circuit/pin" }, { id = 1, name = "n", type = "circuit/pin" }]\n[actors.config]\nperiod = "1ms"\n\n';
+    let text = diode
+      .replace(/^end = .*$/m, `end = "${end}ns"`)
+      .replace('period = "10us"', 'period = "1ms"')
+      .replace("[[connections]]\nid = 100", `${meter}[[connections]]\nid = 100`)
+      .replace('"d.a", "vm.p"]', '"d.a", "vm.p", "vm2.p"]')
+      .replace('"d.k", "vm.n"]', '"d.k", "vm.n", "vm2.n"]');
+    for (let k = 1; k * 700000000 < end; k++) text += `[[changes]]\nat = "${k * 700000000}ns"\ntarget = "world:circuit"\n[changes.payload]\nactor = 1\nv = "${k % 2 ? "-5V" : "5V"}"\n\n`;
+    return text;
+  };
+  const square = join(dir, "square.toml");
+  await writeFile(square, await squareWave(600000000000));
   // The motor lab for three minutes: a circuit, whose view asks the Host for nothing by itself.
   const circuit = join(dir, "circuit.toml");
   await writeFile(circuit, (await readFile(join(root, "scenarios/motor-lab.toml"), "utf8")).replace(/^end = .*$/m, 'end = "180000000000ns"'));
@@ -543,6 +635,8 @@ for (const name of browsers) {
       check(later.transport === kind && later.market.bars === 30 && later.market.closed === 29 && !later.market.incomplete, `${under} and it goes on whole`, figures(later));
       // Opening a scenario over the paused run is refused: the page stays as it is.
       const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#open-scenario")]);
+      // The code is the load's own: no window of the trace was refused before it.
+      check(!(later.codes || []).includes("control.not-now"), `${under} nothing was refused before the open`, { codes: later.codes });
       await chooser.setFiles(join(root, "scenarios/market-lab.toml"));
       await until(page, (x) => (x.codes || []).includes("control.not-now"), 30000, "the load is refused");
       const after = await settled(page);
@@ -567,6 +661,69 @@ for (const name of browsers) {
       await page.close();
     } catch (err) {
       check(false, `${under} Fit`, { error: String(err).split("\n").slice(0, 6).join(" | ") });
+    }
+    // A fill ends only when it has read what was lost (PR-77e; RFC 017 rule 3): the person steps,
+    // steps back to a row, or branches while the lost part is being read back.
+    for (const act of ["Step ×5", "Step ×12", "Step to here", "Branch from here"]) {
+      try {
+        const { page, errors } = await opened();
+        if (act === "Branch from here") await page.click("#select-world");
+        await lostThen(page, act);
+        await past(page);
+        await until(page, (x) => x.state !== "running" && !x.market.filling && !x.market.incomplete, 120000, "the lost part is read");
+        const got = await whole(page);
+        const rows = await chartRows(page);
+        const fresh = await opened();
+        await goTo(fresh.page, got.instant);
+        await whole(fresh.page);
+        const seen = against(rows, await chartRows(fresh.page));
+        const truthful = got.dropped > 0 && seen.falseNone.length === 0 && seen.wrongBars === 0;
+        // After a branch the parent's lost spans can never be read again: not held, and said so.
+        const whole_ = act === "Branch from here" ? seen.notHeld > 0 && seen.bars < seen.want : seen.notHeld === 0 && seen.bars === seen.want;
+        check(truthful && whole_, `${under} ${act} during the fill leaves no lost span as "no trade"`, { ...seen, falseNone: seen.falseNone.slice(0, 3), got: figures(got) });
+        check(errors.length === 0, `${under} no error of the application in the console (${act})`, { errors: errors.slice(0, 3) });
+        await page.close();
+        await fresh.page.close();
+      } catch (err) {
+        check(false, `${under} ${act} during the fill`, { error: String(err).split("\n").slice(0, 6).join(" | ") });
+      }
+    }
+    // The plots share the fill. Shared memory only: a ring that is full loses the latest, which
+    // is what the plots hold; a message queue loses the oldest, which they let go anyway.
+    if (kind === "shared") {
+      try {
+        const opened_ = async () => {
+          const app = await openApp(context, "?sw=0", { at, init: holdFrames });
+          const [chooser] = await Promise.all([app.page.waitForEvent("filechooser"), app.page.click("#open-scenario")]);
+          await chooser.setFiles(square);
+          await until(app.page, (x) => x.state === "ready" && x.scene === "schematic", 60000, "the circuit ready");
+          return app;
+        };
+        const stood = async (page) => {
+          let last = "";
+          for (let same = 0; same < 4; ) {
+            await sleep(500);
+            const s = await state(page);
+            const now = JSON.stringify([s.instant, s.records, s.dropped, s.plots.held]);
+            same = now === last ? same + 1 : 0;
+            last = now;
+          }
+          return state(page);
+        };
+        const { page, errors } = await opened_();
+        await lostThen(page, "Step ×12");
+        await past(page);
+        const got = await stood(page);
+        const fresh = await opened_();
+        await goTo(fresh.page, got.instant);
+        const want = await stood(fresh.page);
+        check(got.dropped > 0 && want.plots.held.some((h) => h[0] === 4096) && JSON.stringify(got.plots.held) === JSON.stringify(want.plots.held), `${under} Step during the fill leaves the plots with every sample of the signal`, { dropped: got.dropped, got: got.plots.held, want: want.plots.held });
+        check(errors.length === 0, `${under} no error of the application in the console (plots)`, { errors: errors.slice(0, 3) });
+        await page.close();
+        await fresh.page.close();
+      } catch (err) {
+        check(false, `${under} the plots`, { error: String(err).split("\n").slice(0, 6).join(" | ") });
+      }
     }
   }
 

@@ -259,7 +259,7 @@ fn interventions_moving_back_and_detail_under_swapping_give_the_resident_digests
     r.advance(Advance::ToTick(1_500));
     r.intervene_map(Some(1_500), 1001, &cut(false)).unwrap();
     r.advance(Advance::ToTick(2_200));
-    let window = r.trace_window(0, 40);
+    let window = r.trace_window(0, 40).unwrap();
     assert_eq!(window, plain.records().unwrap()[..40].to_vec());
     r.go_back(1_000).unwrap();
     assert!(r.resident() <= 1);

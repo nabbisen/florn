@@ -1,14 +1,19 @@
 //! The queries of the control interface (RFC 005 rule 27): the Host's answers about the scenario, the
 //! run, an actor, the trace.
 
+use florn_control::Notification;
+
 use super::*;
+use crate::WindowRefusal;
 
 impl<E: Engine> Controller<E> {
-    pub(super) fn query(&mut self, q: &Query) -> Answer {
-        match q {
+    /// The answer to a query, or the refusal that stands in its place: only `trace-window` is
+    /// refused here, since its answer is exactly what was asked (RFC 009 rule 9).
+    pub(super) fn query(&mut self, q: &Query) -> Result<Answer, Box<Notification>> {
+        Ok(match q {
             Query::Scenario => {
                 let Some(l) = &self.scenario else {
-                    return Answer::Scenario(None);
+                    return Ok(Answer::Scenario(None));
                 };
                 let manifest = l.manifest.clone();
                 let (found, missing) = self.modules_for(&manifest);
@@ -203,20 +208,7 @@ impl<E: Engine> Controller<E> {
             ),
             // The window from the kept records, or by re-execution when they do not hold it
             // (RFC 009 rule 9); nothing of the way is logged or displayed.
-            Query::TraceWindow { from, count } => Answer::TraceWindow(
-                self.run
-                    .as_mut()
-                    .map(|r| {
-                        // The reports carry their payloads: those the Host kept, and those of
-                        // the window it re-executed with recording on (RFC 014 rule 2).
-                        let (records, payloads) = r.trace_window_payloads(*from, *count);
-                        records
-                            .iter()
-                            .map(|record| trace_entry(record, &payloads))
-                            .collect()
-                    })
-                    .unwrap_or_default(),
-            ),
+            Query::TraceWindow { from, count } => Answer::TraceWindow(self.window(*from, *count)?),
             Query::Inspect { id } => {
                 Answer::Inspection(self.run.as_ref().and_then(|r| r.inspect(*id)))
             }
@@ -273,6 +265,30 @@ impl<E: Engine> Controller<E> {
                     ],
                 })
             }
+        })
+    }
+
+    /// The window from the kept records, or by re-execution when they do not hold it (RFC 009
+    /// rule 9); nothing of the way is logged or displayed. Without a run no record exists.
+    fn window(&mut self, from: u64, count: u32) -> Result<Vec<TraceEntry>, Box<Notification>> {
+        let Some(run) = self.run.as_mut() else {
+            return Ok(Vec::new());
+        };
+        // The reports carry their payloads: those the Host kept, and those of the window it
+        // re-executed with recording on (RFC 014 rule 2).
+        match run.trace_window_payloads(from, count) {
+            Ok((records, payloads)) => Ok(records
+                .iter()
+                .map(|record| trace_entry(record, &payloads))
+                .collect()),
+            Err(WindowRefusal::NotNow) => {
+                Err(Box::new(control_not_now("trace-window", self.state)))
+            }
+            Err(WindowRefusal::OutOfRange) => Err(Box::new(control_invalid(
+                "trace-window",
+                "out-of-range",
+                "from",
+            ))),
         }
     }
 }
