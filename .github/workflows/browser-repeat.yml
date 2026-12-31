@@ -6,6 +6,12 @@ name: browser-repeat
 # is cannot be told from one failure. This runs the pages of the shipped scenarios (start, resume of a native
 # checkpoint, write of a checkpoint) in one browser, pass after pass, and prints how many of how many failed
 # and with what error. It publishes nothing and is not part of the gate.
+#
+# It also counts the application's own checks (PR-77g): the kinds `journeys` and `market` run journeys.js and
+# market.js, one after the other, pass after pass, and print each run's exit and failed checks with the times
+# it ran, by which a crash report of the system is matched to its run. `ref` names the commit to check out,
+# which builds itself and runs its own scripts, so that two commits can be compared.
+run-name: browser-repeat ${{ inputs.browser }} ${{ inputs.kinds }} x${{ inputs.passes }} ${{ inputs.ref }}
 on:
   workflow_dispatch:
     inputs:
@@ -18,8 +24,11 @@ on:
         description: "How many passes over the scenarios"
         default: "10"
       kinds:
-        description: "Which pages: start,resume,write"
+        description: "Which: start,resume,write (the kit's pages), journeys,market (the application's checks)"
         default: "start,resume,write"
+      ref:
+        description: "The commit to check out and run, by its full id (empty: the one dispatched)"
+        default: ""
       only:
         description: "Only these scenarios, comma separated (empty: all)"
         default: ""
@@ -44,9 +53,14 @@ jobs:
   repeat:
     name: repeat (${{ inputs.browser }})
     runs-on: ${{ inputs.browser == 'webkit' && 'macos-latest' || 'ubuntu-latest' }}
-    timeout-minutes: 240
+    # Eight passes of journeys and market under WebKit take about three hours.
+    timeout-minutes: 340
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - name: The commit under test
+        run: git rev-parse HEAD
       - name: Toolchain
         run: rustup target add wasm32-unknown-unknown
       - uses: actions/cache@v4
@@ -80,11 +94,13 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('ci/browser/package-lock.json') }}
       - name: Playwright (test tooling, pinned by the lock file)
+        id: playwright
         working-directory: ci/browser
         run: |
           npm ci
           npx playwright install --with-deps ${{ inputs.browser }}
       - name: The pages, pass after pass
+        if: contains(inputs.kinds, 'start') || contains(inputs.kinds, 'resume') || contains(inputs.kinds, 'write')
         working-directory: ci/browser
         env:
           PASSES: ${{ inputs.passes }}
@@ -93,7 +109,37 @@ jobs:
           SKIP: ${{ inputs.skip }}
           JSC: ${{ inputs.jsc }}
         run: |
-          node repeat.js --browsers "${{ inputs.browser }}" --passes "$PASSES" --kinds "$KINDS" --only "$ONLY" --skip "$SKIP" --jsc "$JSC" | tee repeat.log
+          pages=$(echo "$KINDS" | tr ',' '\n' | grep -xE 'start|resume|write' | paste -sd, -)
+          node repeat.js --browsers "${{ inputs.browser }}" --passes "$PASSES" --kinds "$pages" --only "$ONLY" --skip "$SKIP" --jsc "$JSC" | tee repeat.log
+      # A run that fails is the data: it is counted and listed, never run again, and the passes go on.
+      - name: The application's checks, pass after pass
+        if: ${{ !cancelled() && steps.playwright.outcome == 'success' && (contains(inputs.kinds, 'journeys') || contains(inputs.kinds, 'market')) }}
+        working-directory: ci/browser
+        env:
+          BROWSER: ${{ inputs.browser }}
+          PASSES: ${{ inputs.passes }}
+          KINDS: ${{ inputs.kinds }}
+        run: |
+          mkdir -p repeat-logs
+          failed=0
+          for pass in $(seq 1 "$PASSES"); do
+            for kind in journeys market; do
+              case ",$KINDS," in *",$kind,"*) ;; *) continue ;; esac
+              log="repeat-logs/pass-$pass-$kind.log"
+              from=$(date -u +%H:%M:%S)
+              status=0
+              # A run that hangs is ended after 45 minutes, with exit 142 (macOS has no `timeout`).
+              perl -e 'alarm shift; exec @ARGV' 2700 node "$kind.js" --browsers "$BROWSER" > "$log" 2>&1 || status=$?
+              echo "{\"pass\":$pass,\"kind\":\"$kind\",\"exit\":$status,\"from\":\"$from\",\"to\":\"$(date -u +%H:%M:%S)\"}" | tee -a repeat-logs/summary.log
+              grep '"check":.*"ok":false' "$log" | cut -c1-3000 | tee -a repeat-logs/summary.log || true
+              if [ "$status" != 0 ]; then
+                failed=$((failed + 1))
+                tail -n 3 "$log" | cut -c1-600
+              fi
+            done
+          done
+          echo "{\"failed_runs\":$failed}" | tee -a repeat-logs/summary.log
+          [ "$failed" = 0 ]
       # What the system wrote of a crash of the browser's web process (a `.ips` report with the stack of the
       # process, where the engine's own code is named), if there was one (PR-74c).
       - name: Crash reports of the browser, if any
@@ -108,5 +154,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: repeat-log-${{ inputs.browser }}
-          path: ci/browser/repeat.log
+          path: |
+            ci/browser/repeat.log
+            ci/browser/repeat-logs
+            ci/browser/j1-records
           if-no-files-found: ignore
