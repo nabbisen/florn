@@ -447,11 +447,31 @@ for (const name of browsers) {
     await page.keyboard.press("f");
     return settled(page);
   };
-  const goTo = async (page, ns) => {
+  // What a run that does not arrive is waiting for: whether it still moves, whether the worker
+  // answers and its timer still fires (`slices` grows), and whether the page still draws.
+  const liveness = (page) =>
+    page.evaluate(async () => {
+      const within = (promise, otherwise) => Promise.race([promise, new Promise((r) => setTimeout(() => r(otherwise), 5000))]);
+      const worker = async () => {
+        const p = await within(window.florn.profile(), null);
+        return p && { slices: p.slices, longest_slice_ms: p.longest_slice_ms, controls: p.controls };
+      };
+      const seen = async () => ({ instant: window.florn.state().instant, replies: window.florn.state().replies, worker: await worker() });
+      const before = await seen();
+      await new Promise((r) => setTimeout(r, 5000));
+      const after = await seen();
+      const frames = await within(new Promise((r) => requestAnimationFrame(() => r(true))), false);
+      return { before, after, frames, visibility: document.visibilityState };
+    });
+  const goTo = async (page, ns, who = "the page") => {
     await page.selectOption("#speed", "0");
     await page.fill("#goto-tick", `${ns}ns`);
     await page.click("#goto");
-    await until(page, (x) => x.instant === ns && x.state !== "running", 300000, `Go to ${ns} ns`);
+    try {
+      await until(page, (x) => x.instant === ns && x.state !== "running", 300000, `${who}: Go to ${ns} ns`);
+    } catch (err) {
+      throw new Error(`${err.message} ${JSON.stringify(await liveness(page))}`);
+    }
   };
   // Every stop of the chart's cursor as its table reads it, from the first to the last.
   const chartRows = (page) =>
@@ -538,7 +558,7 @@ for (const name of browsers) {
   // On to a tick just past where `act` left the run. "Go to" handles what is before its tick, so
   // the run compared with it holds the same events; and it ends on an instant boundary, where
   // the act may not have (a step of one instant from a boundary handles one event of the next).
-  const past = async (page) => goTo(page, (await state(page)).instant + 1000000);
+  const past = async (page) => goTo(page, (await state(page)).instant + 1000000, "the page after the act");
   // A square wave that moves every 0.7 s, read by two voltmeters each 1 ms, so that an instant
   // has two events and one of them can be stepped alone.
   const squareWave = async (end) => {
@@ -584,7 +604,7 @@ for (const name of browsers) {
       await until(page, (x) => x.state !== "running", 60000, "stopped");
       const got = await whole(page);
       const fresh = await opened();
-      await goTo(fresh.page, got.instant);
+      await goTo(fresh.page, got.instant, "the run compared with");
       const want = await whole(fresh.page);
       check(got.transport === kind && got.dropped > 0 && got.market.closed === want.market.closed && got.market.trades === want.market.trades && !got.market.incomplete, `${under} a page that did not draw for a while holds every bar of the run after the stop`, { got: figures(got), want: figures(want) });
       check(errors.length === 0, `${under} no error of the application in the console (not drawn)`, { errors: errors.slice(0, 3) });
@@ -686,7 +706,7 @@ for (const name of browsers) {
         const got = await whole(page);
         const rows = await chartRows(page);
         const fresh = await opened();
-        await goTo(fresh.page, got.instant);
+        await goTo(fresh.page, got.instant, "the run compared with");
         await whole(fresh.page);
         const seen = against(rows, await chartRows(fresh.page));
         const truthful = got.dropped > 0 && seen.falseNone.length === 0 && seen.wrongBars === 0;
@@ -768,7 +788,7 @@ for (const name of browsers) {
       const got = await whole(page);
       const rows = await chartRows(page);
       const fresh = await opened();
-      await goTo(fresh.page, got.instant);
+      await goTo(fresh.page, got.instant, "the run compared with");
       await whole(fresh.page);
       const want = await chartRows(fresh.page);
       // What was before the resume point the chart never had; everything from it on it reads.
@@ -808,7 +828,7 @@ for (const name of browsers) {
         await past(page);
         const got = await stood(page);
         const fresh = await opened_();
-        await goTo(fresh.page, got.instant);
+        await goTo(fresh.page, got.instant, "the run compared with");
         const want = await stood(fresh.page);
         check(got.dropped > 0 && want.plots.held.some((h) => h[0] === 4096) && JSON.stringify(got.plots.held) === JSON.stringify(want.plots.held), `${under} Step during the fill leaves the plots with every sample of the signal`, { dropped: got.dropped, got: got.plots.held, want: want.plots.held });
         check(errors.length === 0, `${under} no error of the application in the console (plots)`, { errors: errors.slice(0, 3) });
