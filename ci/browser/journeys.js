@@ -1051,6 +1051,17 @@ for (const name of browsers) {
     // and say what the list held.
     s = await until(again.page, (x) => x.files.some((f) => f.kind === "checkpoint"), 15000, "the checkpoint kept under Files").catch(() => state(again.page));
     check(s.now === cpInstant && s.files.some((f) => f.kind === "checkpoint"), `${name}: P3 the checkpoint loads at its instant and is kept under Files`, { now: s.now, instant: cpInstant, files: s.files.map((f) => `${f.kind}:${f.name}`) });
+    // PR-77f: the status line stands there too, and a record of this run says that it lacks
+    // the records from the start.
+    // The panels re-render a few times a second (rule 39): the line follows the state.
+    await sleep(600);
+    const line = await again.page.textContent("#status-instant");
+    check(s.instant === cpInstant && line.replace(/[^0-9×]/g, "").startsWith(`${cpInstant}×`), `${name}: P3 the status line shows the loaded checkpoint's instant`, { line, instant: cpInstant });
+    await again.page.click("#export-record");
+    await again.page.waitForSelector("#export-preview", { timeout: 10000 });
+    const lacks = await again.page.textContent("#preview-left-out").catch(() => "");
+    await again.page.click("#export-cancel");
+    check(/from the start are not held|最初からのレコード/.test(lacks), `${name}: P3 the preview of the resumed run's record says it has no trace`, { lacks });
     await runToEnd(again.page);
     s = await settledState(again.page);
     check(s.chain === lab.chain, `${name}: P3 the resumed run ends with the lab's digest`, { chain: s.chain, expected: lab.chain });

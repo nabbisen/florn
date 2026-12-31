@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use florn_admission::{ADMISSION_VERSION, Admission, STACK_EXPORT};
-use florn_control::{Ends, Notification, Scope, Severity, Value};
+use florn_control::{Ends, Notification, Scope, Severity, TraceLeftOut, Value};
 use florn_engine::{Engine, EngineError, GlobalValue};
 use florn_kernel::{Advance, AppliedIntervention, Digest, Identity, Instant, Kernel};
 use florn_model::Manifest;
@@ -330,8 +330,9 @@ impl<E: Engine> Run<E> {
     }
 
     /// The start as a kept checkpoint (rule 2): the instances before `init`, so that a restore of
-    /// it runs `init` again and the run begins as a fresh one, records and all; what moving back
-    /// to the beginning restores. Never dropped by the budget; not said in the log.
+    /// it runs `init` again and the run begins as a fresh one, records and all; or, for a resumed
+    /// run, the state it was resumed with. What moving back to the beginning restores. Never
+    /// dropped by the budget; not said in the log.
     pub(super) fn keep_start(&mut self) {
         if let Ok(c) = self.state_now() {
             let bytes = size_of_checkpoint(&c);
@@ -958,16 +959,21 @@ impl<E: Engine> Run<E> {
         for (id, state) in &checkpoint.actors {
             run.restore_actor(*id, state)?;
         }
+        // The run stands where the checkpoint does: what the display stream closes with.
+        run.reached = checkpoint.kernel.now.tick;
         run.say_swapping(platform)?;
-        // The start (RFC 009 rule 2) is the run before `init`: initialised, as a fresh run is.
-        if checkpoint.kernel.handled == 0 && checkpoint.kernel.trace.records == 0 {
-            run.init_and_start()?;
-        }
         // The built-in actors' kernel state is in the kernel's snapshot; the dead ones too.
         for (id, a) in &checkpoint.kernel.actors {
             if !a.alive {
                 run.world.dead.insert(*id);
             }
+        }
+        // The resume point is this run's start (rule 2), kept as a new run keeps its beginning:
+        // every record of its own can be read again, and what is before it is out of range.
+        run.keep_start();
+        // A checkpoint of the run before `init` is initialised, as a fresh run is.
+        if checkpoint.kernel.handled == 0 && checkpoint.kernel.trace.records == 0 {
+            run.init_and_start()?;
         }
         Ok(run)
     }
@@ -1022,7 +1028,12 @@ impl<E: Engine> Run<E> {
         self.end(EndReason::User);
         let parent_record = Contents {
             run: Some(self.run_toml()),
-            trace: self.records().map(|r| r.to_vec()),
+            // The whole of it or none: the Host may keep only the records since the last
+            // checkpoint, and a part is not a record's trace.
+            trace: self
+                .records()
+                .filter(|r| r.len() as u64 == self.kernel.trace.records())
+                .map(<[_]>::to_vec),
             payloads: None,
             log: self.log.clone(),
             readme: None,
@@ -1097,26 +1108,43 @@ impl<E: Engine> Run<E> {
 
     /// Every record of the run so far, for an export (RFC 005 rule 29): the kept ones when they
     /// are the whole trace, else assembled window by window, by replay where needed (rule 9).
-    /// `None` when the run keeps no records.
+    /// `None` when it cannot be read whole ([`whole_trace`](Self::whole_trace) says why).
     pub fn full_trace(&mut self) -> Option<Vec<florn_kernel::Record>> {
+        self.whole_trace().ok()
+    }
+
+    /// [`full_trace`](Self::full_trace), or why there is none: never a part of the trace in its
+    /// place.
+    pub fn whole_trace(&mut self) -> Result<Vec<florn_kernel::Record>, TraceLeftOut> {
         let total = self.kernel.trace.records();
-        let kept = self.kernel.trace.kept_records()?;
+        let kept = self
+            .kernel
+            .trace
+            .kept_records()
+            .ok_or(TraceLeftOut::Unreadable)?;
         if kept.len() as u64 == total {
-            return Some(kept.to_vec());
+            return Ok(kept.to_vec());
         }
         let mut out = Vec::with_capacity(total as usize);
         let mut from = 0u64;
         while from < total {
             let count = (total - from).min(10_000) as u32;
-            // No trace rather than a part of one passed off as the whole: one refused (a
-            // branch or a resumed run that no longer keeps its first records) has none.
-            let window = self.trace_window(from, count).ok()?;
+            // No trace rather than a part of one passed off as the whole.
+            let window = match self.trace_window(from, count) {
+                Ok(window) => window,
+                // A branch or a resumed run that no longer keeps its first records.
+                Err(WindowRefusal::OutOfRange) => return Err(TraceLeftOut::NotHeld),
+                Err(WindowRefusal::NotNow) if !self.kernel.at_boundary() => {
+                    return Err(TraceLeftOut::InsideInstant);
+                }
+                Err(WindowRefusal::NotNow) => return Err(TraceLeftOut::Unreadable),
+            };
             if self.present_lost() || window.is_empty() {
-                return None;
+                return Err(TraceLeftOut::Unreadable);
             }
             from += window.len() as u64;
             out.extend(window);
         }
-        Some(out)
+        Ok(out)
     }
 }

@@ -481,6 +481,18 @@ for (const name of browsers) {
       }
       return rows.filter(Boolean);
     });
+  const text = async (page, sel) => ((await page.textContent(sel).catch(() => "")) || "").trim();
+  // The preview of "Export run record": what it says is left out, if anything.
+  const previewOfRecord = async (page) => {
+    await page.click("#export-record");
+    await page.waitForSelector("#export-preview", { timeout: 30000 });
+    return { said: await text(page, "#preview-left-out") };
+  };
+  // Confirm the preview on show and read what is written.
+  const confirmed = async (page) => {
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.click("#export-confirm")]);
+    return readFile(await download.path());
+  };
   // What a row's time says, in seconds.
   const seconds = (text) => parseFloat(text.replace(/[^0-9.]/g, "")) * ({ ns: 1e-9, "µs": 1e-6, us: 1e-6, ms: 1e-3, s: 1 }[text.trim().split(/\s+/).pop()] ?? 1);
   // The rows that say "no trade" over a bar the other chart has, and the bars it has otherwise.
@@ -681,12 +693,93 @@ for (const name of browsers) {
         // After a branch the parent's lost spans can never be read again: not held, and said so.
         const whole_ = act === "Branch from here" ? seen.notHeld > 0 && seen.bars < seen.want : seen.notHeld === 0 && seen.bars === seen.want;
         check(truthful && whole_, `${under} ${act} during the fill leaves no lost span as "no trade"`, { ...seen, falseNone: seen.falseNone.slice(0, 3), got: figures(got) });
+        if (act === "Branch from here") {
+          // The parent's record is kept unasked, and the Host no longer held its first records.
+          const kept = await text(page, "#parent-left-out");
+          const preview = await previewOfRecord(page);
+          await page.click("#export-cancel");
+          check(/without its trace|トレースなし/.test(kept) && /from the start are not held|最初からのレコード/.test(preview.said), `${under} after a branch the parent's record and the branch's preview say they have no trace`, { kept, said: preview.said });
+        }
         check(errors.length === 0, `${under} no error of the application in the console (${act})`, { errors: errors.slice(0, 3) });
         await page.close();
         await fresh.page.close();
       } catch (err) {
         check(false, `${under} ${act} during the fill`, { error: String(err).split("\n").slice(0, 6).join(" | ") });
       }
+    }
+    // What an export leaves out is said before it is written (PR-77f; RFC 009): inside an
+    // instant, and how to keep it.
+    try {
+      const { page, errors } = await opened();
+      await goTo(page, 60000000000);
+      await page.click("#step");
+      await settled(page);
+      const inside = await previewOfRecord(page);
+      const lean = await confirmed(page);
+      check(/inside an instant|時点の途中/.test(inside.said) && /one instant|時点1つ/.test(inside.said) && !lean.includes("trace/0.bin"), `${under} an export inside an instant says it has no trace, and why`, { said: inside.said, bytes: lean.length });
+      await page.selectOption("#step-unit", "instant");
+      await page.click("#step");
+      await settled(page);
+      const after = await previewOfRecord(page);
+      const full = await confirmed(page);
+      check(after.said === "" && full.includes("trace/0.bin"), `${under} with the instant completed the record has its trace`, { said: after.said, bytes: full.length });
+      check(errors.length === 0, `${under} no error of the application in the console (export)`, { errors: errors.slice(0, 3) });
+      await page.close();
+    } catch (err) {
+      check(false, `${under} export inside an instant`, { error: String(err).split("\n").slice(0, 6).join(" | ") });
+    }
+    // A run continued from a checkpoint file reads its own records back (PR-77f). Resumed before
+    // the 10,000th event, so that the Host's own first checkpoint comes later, and not drawn from
+    // the start, so that what is lost begins at the resume point.
+    try {
+      const first = await opened();
+      await goTo(first.page, 100000000);
+      await first.page.click("#select-world");
+      const had = (await state(first.page)).checkpoints.length;
+      await first.page.click("#take-checkpoint");
+      const taken = await until(first.page, (x) => x.checkpoints.length > had, 20000, "a checkpoint");
+      const [download] = await Promise.all([
+        first.page.waitForEvent("download", { timeout: 30000 }),
+        (async () => {
+          await first.page.click(`#checkpoints li[data-index="${taken.checkpoints.length - 1}"] .export-checkpoint`);
+          await first.page.waitForSelector("#export-preview", { timeout: 10000 });
+          await first.page.click("#export-confirm");
+        })(),
+      ]);
+      const file = join(dir, `${name}-${kind}-100ms.florn-checkpoint`);
+      await download.saveAs(file);
+      await first.page.close();
+      const { page, errors } = await opened();
+      const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#load-checkpoint")]);
+      await chooser.setFiles(file);
+      const loaded = await until(page, (x) => x.state === "paused" && x.now >= 90000000, 60000, "loaded");
+      await settled(page);
+      const line = await text(page, "#status-instant");
+      check((await state(page)).instant === loaded.now && line.replace(/[^0-9]/g, "").startsWith(`${loaded.now}`), `${under} a loaded checkpoint stands at its instant in the status line`, { line, now: loaded.now });
+      await page.selectOption("#speed", "0");
+      await page.evaluate(() => window.holdFrames());
+      await page.click("#run");
+      await sleep(3000);
+      await page.evaluate(() => document.querySelector("#pause").click());
+      await sleep(300);
+      await page.evaluate(() => window.releaseFrames());
+      await past(page);
+      await until(page, (x) => x.state !== "running" && !x.market.filling && !x.market.incomplete, 120000, "the lost part is read");
+      const got = await whole(page);
+      const rows = await chartRows(page);
+      const fresh = await opened();
+      await goTo(fresh.page, got.instant);
+      await whole(fresh.page);
+      const want = await chartRows(fresh.page);
+      // What was before the resume point the chart never had; everything from it on it reads.
+      const from = (list) => list.filter((r) => seconds(r.cells[0]) >= 1);
+      const seen = against(from(rows), from(want));
+      check(got.dropped > 0 && seen.falseNone.length === 0 && seen.wrongBars === 0 && seen.notHeld === 0 && seen.bars === seen.want, `${under} after a loaded checkpoint a lost part is read back from the resume point`, { ...seen, falseNone: seen.falseNone.slice(0, 3), got: figures(got) });
+      check(errors.length === 0, `${under} no error of the application in the console (resumed)`, { errors: errors.slice(0, 3) });
+      await page.close();
+      await fresh.page.close();
+    } catch (err) {
+      check(false, `${under} a resumed run`, { error: String(err).split("\n").slice(0, 6).join(" | ") });
     }
     // The plots share the fill. Shared memory only: a ring that is full loses the latest, which
     // is what the plots hold; a message queue loses the oldest, which they let go anyway.

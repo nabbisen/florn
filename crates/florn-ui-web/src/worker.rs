@@ -500,7 +500,9 @@ fn frame_all(messages: &[Vec<u8>]) -> Vec<u8> {
     out
 }
 
-/// The run record of the current run (`export`, confirmed): the bytes in `OUT`, or -1.
+/// The run record of the current run (`export`, confirmed): the bytes in `OUT`, or -1. A run
+/// whose trace cannot be read whole (a branch) gives the record without it, which is what the
+/// Host then offers.
 #[unsafe(no_mangle)]
 pub extern "C" fn florn_export_record() -> i32 {
     CONTROLLER.with(|slot| {
@@ -508,18 +510,20 @@ pub extern "C" fn florn_export_record() -> i32 {
         let Some(c) = slot.as_mut() else {
             return -1;
         };
-        let replies = c.handle(Envelope::new(Message::Command(Command::Export {
-            kind: florn_control::ExportKind::RunRecord {
-                trace: true,
-                payloads: false,
-            },
-            confirmed: true,
-        })));
-        for m in replies {
-            if let Message::Answer(Answer::Exported { bytes, .. }) = m {
-                let n = bytes.len() as i32;
-                set_out(bytes);
-                return n;
+        for trace in [true, false] {
+            let replies = c.handle(Envelope::new(Message::Command(Command::Export {
+                kind: florn_control::ExportKind::RunRecord {
+                    trace,
+                    payloads: false,
+                },
+                confirmed: true,
+            })));
+            for m in replies {
+                if let Message::Answer(Answer::Exported { bytes, .. }) = m {
+                    let n = bytes.len() as i32;
+                    set_out(bytes);
+                    return n;
+                }
             }
         }
         set_out(Vec::new());

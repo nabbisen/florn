@@ -342,7 +342,9 @@ fn answer_body_w(e: &mut Encoder, a: &Answer) {
                 e.text(h);
             });
         }
-        Answer::Exported { kind, name, bytes } => {
+        Answer::Exported {
+            kind, name, bytes, ..
+        } => {
             e.u8(8);
             file_kind_w(e, *kind);
             e.text(name);
@@ -434,11 +436,15 @@ fn answer_body_r(d: &mut Decoder) -> Option<Answer> {
             bytes: d.u64()?,
             payloads: bool_r(d)?,
             modules: d.list(|d| Some((d.text()?, d.text()?)))?,
+            // Carried by the answer's trailing section, when there is one.
+            trace_left_out: None,
         }),
         8 => Answer::Exported {
             kind: file_kind_r(d)?,
             name: d.text()?,
             bytes: d.bytes()?,
+            // Carried by the answer's trailing section, when there is one.
+            trace_left_out: None,
         },
         9 => Answer::Done,
         10 => Answer::Decoded(d.option(pairs_r)?),
@@ -473,7 +479,8 @@ fn answer_body_r(d: &mut Decoder) -> Option<Answer> {
 // version 1 depends on the answer: a scenario carries each actor's built-in name, an actor's own
 // answer its built-in name, a trace window each entry's reports, an inspection its exact amounts
 // and tables with their places, `Done` the reference of the `intervene` it answers and whether
-// that was taken, and the run state where the display stream is.
+// that was taken, the run state where the display stream is, and an export's preview why the trace
+// asked for is left out.
 
 /// The version of the trailing section this release writes and reads.
 const EXTENSION_VERSION: u8 = 1;
@@ -573,6 +580,21 @@ fn extension_w(e: &mut Encoder, a: &Answer) -> bool {
             bool_w(e, *accepted);
             true
         }
+        Answer::Preview(ExportPreview {
+            trace_left_out: Some(why),
+            ..
+        })
+        | Answer::Exported {
+            trace_left_out: Some(why),
+            ..
+        } => {
+            e.u8(match why {
+                TraceLeftOut::InsideInstant => 0,
+                TraceLeftOut::NotHeld => 1,
+                TraceLeftOut::Unreadable => 2,
+            });
+            true
+        }
         _ => false,
     }
 }
@@ -638,6 +660,15 @@ fn extension_r(d: &mut Decoder, a: &mut Answer) -> Option<()> {
             r.display = Some(DisplayPosition {
                 run: u16::try_from(d.u32()?).ok()?,
                 batches: d.u32()?,
+            });
+        }
+        Answer::Preview(ExportPreview { trace_left_out, .. })
+        | Answer::Exported { trace_left_out, .. } => {
+            *trace_left_out = Some(match d.u8()? {
+                0 => TraceLeftOut::InsideInstant,
+                1 => TraceLeftOut::NotHeld,
+                2 => TraceLeftOut::Unreadable,
+                _ => return None,
             });
         }
         // A section for an answer that has none to read: skipped.

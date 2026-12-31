@@ -220,6 +220,55 @@ fn before_a_resumed_checkpoint_a_window_is_out_of_range() {
     assert_eq!(w.len(), 10);
 }
 
+/// A resumed run keeps its resume point as its start (RFC 009, amended 2026-12-31; PR-77f): its
+/// own records are read back by replay from there, before its first checkpoint of its own and
+/// after it, and what lies before is out of range at every moment, never "not now".
+#[test]
+fn a_resumed_run_reads_its_own_records_back_from_its_resume_point() {
+    let s = shipped::ospf_lab();
+    let mut a = start(&s, every_record());
+    a.advance(Advance::ToTick(2_000));
+    assert!(a.request_checkpoint() || a.advance(Advance::OneInstant) > 0);
+    let kept = a.kept().last().unwrap().checkpoint().clone();
+    let at = kept.kernel.trace.records;
+    a.run_to_end();
+    // The interval is counted from the run's beginning: the resumed run takes its first
+    // checkpoint some way past the resume point.
+    let options = Options {
+        checkpoint_interval: kept.kernel.handled + 200,
+        ..since_checkpoint()
+    };
+    let mut b = Run::from_checkpoint(
+        host::engine(),
+        host::admission(),
+        &mut FixedPlatform::default(),
+        &host::domains(),
+        s.manifest(),
+        &s.modules(),
+        &kept,
+        options,
+    )
+    .unwrap();
+    for (what, until) in [("no checkpoint of its own", 100), ("past its first", 400)] {
+        while b.kernel().handled() < kept.kernel.handled + until {
+            assert!(b.advance(Advance::OneInstant) > 0);
+        }
+        while !b.kernel().at_boundary() {
+            b.advance(Advance::OneEvent);
+        }
+        let so_far = b.kernel().trace.records() as usize;
+        let all = a.records().unwrap()[..so_far].to_vec();
+        if until == 400 {
+            assert!(first_held(&b) > at, "the Host let the first go");
+        }
+        check_windows(&mut b, &all, at, what);
+        mid_instant(&mut b);
+        let so_far = b.kernel().trace.records() as usize;
+        let all = a.records().unwrap()[..so_far].to_vec();
+        check_windows(&mut b, &all, at, &format!("{what}, mid-instant"));
+    }
+}
+
 /// An export's trace is the whole run's or none: a branch whose Host no longer holds the parent's
 /// records cannot make them again.
 #[test]

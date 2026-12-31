@@ -11,6 +11,8 @@ All notable changes to florn are recorded here. The format follows [Keep a Chang
 ### Added
 - **"Fit" and "Follow the run" on the market's chart** (RFC 017 rule 1, amended): "Fit" (`F`) shows the whole run, from its first instant, and keeps showing the whole of it as it goes on; "Follow the run" (`Escape`) returns to the latest bars.
 
+- **An export's preview says when the record will have no trace**, and why, in both languages: inside an instant (with what to do), after "Branch from here", or in a run continued from a checkpoint. The runner says it on standard error. See the compatibility page.
+
 ### Fixed
 - **The chart follows the run**: while the run advances it holds its latest bars, as many as can be told apart at its width. 0.5.0 showed a window of 1,000,000 ticks until the run ended, which at a tick of 1ns is 1 ms.
 - **The chart is filled again after a move back** (rule 3, amended), from the run's record up to the instant reached. 0.5.0 could show no bar at all after going back in a run longer than the chart holds.
@@ -38,6 +40,10 @@ All notable changes to florn are recorded here. The format follows [Keep a Chang
 - **A column cut by the window's edge is narrower, not doubled**: bars left over at an edge were joined to the next column, whose range and volume no other column could be compared with.
 - **A step or a branch while a lost part is read back no longer ends the reading** (rule 3, amended): the chart could then say "no trade" over minutes of trading, and the plots lose the signal there, with no note. "Incomplete" now stays until the lost part has been read whole; after "Branch from here", what was lost of the parent's run cannot be read any more and reads "older than the chart holds".
 - **A window of the trace is exactly the records asked for, or refused** (RFC 009 rule 9, amended): in the middle of an instant the Host answered another range than the one asked, and after a branch or a resumed checkpoint an empty one. An export from a branch or a resumed run that no longer holds its first records now has no trace, where it had an empty one.
+- **No record is written with less than was asked for, unsaid** (RFC 009, amended): an export inside an instant, of a branch or of a resumed run wrote a file without its trace and said nothing. The parent's record kept at "Branch from here" held only the records since the Host's last checkpoint, written as if they were its whole trace; it now holds the whole trace or none, and the application says which.
+- **A run continued from a checkpoint reads its own records back**: before its first checkpoint of its own it could not, and samples the display lost there, with everything lost after them, read "older than the chart holds". One refused part of the trace no longer ends the reading of the rest.
+- **The status line shows the checkpoint's instant after "Load a checkpoint"**, not `t = 0`.
+- **An export asked right after "Branch from here" no longer takes the parent's record**, which was then handed to the person as a download and not kept in the browser.
 - **A display drop on the last turn before a stop reaches the page**: the notice stayed in the Host, so the chart said "no trade" over trading, with no sign that samples were missing.
 - **The first change to the timeline's filter replaces the market's default whole**: the cancels refused `order-unknown` stayed hidden whatever filter was chosen.
 - **A name a scenario declares is shown as written**: in Japanese an actor or a session named `open`, `flow` or `none` was translated as a word.

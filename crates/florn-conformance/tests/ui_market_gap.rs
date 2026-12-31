@@ -10,7 +10,7 @@ use florn_conformance::scenario::Scenario;
 use florn_conformance::shipped;
 use florn_control::display::{DisplayPath, Record};
 use florn_control::message::{Progress, Query};
-use florn_control::{Answer, At, Command, Envelope, Message, RunState, Unit};
+use florn_control::{Answer, At, Command, Envelope, ExportKind, Message, RunState, Unit};
 use florn_host::Controller;
 use florn_platform::FixedPlatform;
 use florn_ui_model::ViewModel;
@@ -729,4 +729,105 @@ fn a_loss_across_a_branchs_point_is_read_from_the_point_on() {
         without_bar(&vm)
     );
     assert!(without_bar(&vm).iter().any(|r| r.2), "the parent's are");
+}
+
+// PR-77f: a run continued from a checkpoint file keeps its resume point as its start (RFC 009,
+// amended 2026-12-31).
+
+/// The scenario open in a page over `c`, with no run yet.
+fn scenario_open(c: &mut C, s: &Scenario) -> ViewModel {
+    let mut vm = ViewModel::new();
+    vm.connect();
+    pump(c, &mut vm, false);
+    vm.open_scenario(s.text(&s.hashes()).into_bytes());
+    pump(c, &mut vm, false);
+    for bytes in s.modules().into_values() {
+        vm.load_module(bytes);
+    }
+    pump(c, &mut vm, false);
+    vm
+}
+
+/// The checkpoint file of a run of `s` taken at `tick`, and the events it had handled.
+fn checkpoint_at(s: &Scenario, tick: u64) -> (Vec<u8>, u64) {
+    let (mut c, mut vm) = started(s, false);
+    run_to(&mut c, &mut vm, tick, false);
+    vm.take_checkpoint();
+    pump(&mut c, &mut vm, false);
+    let index = vm.checkpoints.len() as u32 - 1;
+    vm.confirm_export(ExportKind::Checkpoint { index });
+    pump(&mut c, &mut vm, false);
+    let file = vm.take_exported().expect("the checkpoint file").bytes;
+    (file, vm.run.handled)
+}
+
+/// A page that loads `file`, over a Host that keeps only the records since its last checkpoint
+/// and takes its first one `interval` events into the whole run.
+fn resumed(s: &Scenario, file: Vec<u8>, interval: u64) -> (C, ViewModel) {
+    let mut c = Controller::new(
+        host::engine(),
+        Admission::default(),
+        Box::new(FixedPlatform::default()),
+        host::domains(),
+        florn_host::Options {
+            checkpoint_interval: interval,
+            checkpoint_memory: u64::MAX,
+            records_since_checkpoint: true,
+            ..host::options()
+        },
+    );
+    let mut vm = scenario_open(&mut c, s);
+    vm.load_checkpoint(file);
+    pump(&mut c, &mut vm, false);
+    assert_eq!(vm.run.state, RunState::Paused);
+    (c, vm)
+}
+
+#[test]
+fn a_loaded_checkpoint_stands_at_its_instant_before_anything_happens() {
+    let s = scenario("market-latency");
+    let (file, _) = checkpoint_at(&s, s.end / 4);
+    let (_, vm) = resumed(&s, file, 1_000_000);
+    let now = vm.run.now.expect("an instant").tick;
+    assert!(now > 0);
+    assert_eq!(vm.topology.instant, now, "the status line's instant");
+}
+
+#[test]
+fn a_loss_across_a_resumed_runs_first_checkpoint_is_filled_from_the_resume_point() {
+    let s = scenario("market-latency");
+    let (file, handled) = checkpoint_at(&s, s.end / 4);
+    let (mut c, mut vm) = resumed(&s, file, handled + 20);
+    let resume = vm.run.now.unwrap().tick;
+    let span = vm.bar_span().expect("a market");
+    // Everything from just after the resume point is lost, across the run's first checkpoint.
+    run_unread(&mut c, &mut vm, s.end / 4 * 3);
+    told(&mut vm, RunState::Running);
+    read_the_next_batch(&mut c, &mut vm);
+    assert!(vm.incomplete_from().is_some(), "the loss is seen");
+    told(&mut vm, RunState::Paused);
+    pump(&mut c, &mut vm, false);
+    assert!(
+        vm.incomplete_from().is_none(),
+        "all that can be read has been"
+    );
+    refusals_are_not_told(&vm);
+    let now = vm.run.now.unwrap().tick;
+    let whole = whole_to(&s, now);
+    let from_the_next_span = |vm: &ViewModel| {
+        let bars = vm.market().unwrap().bars;
+        bars.into_iter()
+            .filter(|b| b.start >= resume.next_multiple_of(span))
+            .collect::<Vec<_>>()
+    };
+    assert!(!from_the_next_span(&whole).is_empty(), "spans after it");
+    assert_eq!(from_the_next_span(&vm), from_the_next_span(&whole));
+    no_false_no_trade(&vm, &whole, "after the resume point");
+    let not_held: Vec<_> = without_bar(&vm).into_iter().filter(|r| r.2).collect();
+    assert!(
+        not_held
+            .iter()
+            .all(|r| r.1 <= resume.next_multiple_of(span)),
+        "only what is before the resume point is not held: {not_held:?} (resumed at {resume})"
+    );
 }

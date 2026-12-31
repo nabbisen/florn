@@ -692,6 +692,22 @@ pub struct ExportPreview {
     pub payloads: bool,
     /// Every module by name and hash (RFC 005 rule 30).
     pub modules: Vec<(String, String)>,
+    /// Why the file has no trace although a run record with one was asked for: what is left out
+    /// is said before anything is written (RFC 009, amended 2026-12-31). Carried by the
+    /// answer's trailing section.
+    pub trace_left_out: Option<TraceLeftOut>,
+}
+
+/// Why a run's trace cannot be read whole for its record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TraceLeftOut {
+    /// The run stands inside an instant; once it is complete the trace can be read.
+    InsideInstant,
+    /// The record's first records are not held: a branch, a run continued from a checkpoint,
+    /// or the parent of a branch.
+    NotHeld,
+    /// The trace could not be read back.
+    Unreadable,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -712,6 +728,9 @@ pub enum Answer {
         kind: FileKind,
         name: String,
         bytes: Vec<u8>,
+        /// The record lacks its trace, and why: a parent's record, which is written as it is.
+        /// A record asked for with its trace is previewed instead of written without it.
+        trace_left_out: Option<TraceLeftOut>,
     },
     /// A command applied with nothing else to say.
     Done,

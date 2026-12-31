@@ -336,6 +336,7 @@ fn a_journey_through_the_interface() {
             kind: FileKind::RunRecord,
             name,
             bytes,
+            ..
         }) => {
             assert!(name.ends_with(".florn-run"));
             bytes.clone()
@@ -771,6 +772,7 @@ fn a_branch_through_the_interface() {
             kind: FileKind::RunRecord,
             name,
             bytes,
+            ..
         }) => (name.clone(), bytes.clone()),
         other => panic!("{other:?}"),
     };

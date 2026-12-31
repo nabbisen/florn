@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use florn_control::{
-    Answer, Command, Envelope, ExportKind, Message, Query, SeedChoice, Unit, Value,
+    Answer, Command, Envelope, ExportKind, Message, Query, SeedChoice, TraceLeftOut, Unit, Value,
 };
 use florn_domain_circuit::{CircuitDomain, Limits as CircuitLimits};
 use florn_domain_market::MarketDomain;
@@ -454,6 +454,17 @@ fn cmd_resume(args: &Args) -> Result<ExitCode, String> {
     finish(&mut c, args, &scenario)
 }
 
+/// Why a run's trace cannot be read whole for its record.
+fn left_out(why: TraceLeftOut) -> &'static str {
+    match why {
+        TraceLeftOut::InsideInstant => "the run stands inside an instant",
+        TraceLeftOut::NotHeld => {
+            "the records from the start are not held (a run continued from a checkpoint)"
+        }
+        TraceLeftOut::Unreadable => "the trace could not be read back",
+    }
+}
+
 /// Whether a run's end is a fault ending, which is exit code 3 (RFC 005 rule 31): every end
 /// reason but reaching the end (`user`, `host-fault`, `non-convergence`, `actor-fault`, and any
 /// that RFC 007 adds), whether or not `--to` was given; a run with no end reason is one stopped
@@ -479,16 +490,27 @@ fn finish(
             .unwrap_or_else(|| "run".into());
         PathBuf::from(format!("{stem}.florn-run"))
     });
-    let (answer, error) = send(
-        c,
+    let export = |trace: bool| {
         Message::Command(Command::Export {
             kind: ExportKind::RunRecord {
-                trace: args.trace,
+                trace,
                 payloads: args.payloads,
             },
             confirmed: true,
-        }),
-    );
+        })
+    };
+    let (mut answer, mut error) = send(c, export(args.trace));
+    // The Host writes no record with less than was asked for: it says why, and the runner says
+    // it before it asks for the record without its trace.
+    if let Some(Answer::Preview(p)) = &answer
+        && let Some(why) = p.trace_left_out
+    {
+        eprintln!(
+            "warning: the run record is written without its trace: {}",
+            left_out(why)
+        );
+        (answer, error) = send(c, export(false));
+    }
     match answer {
         Some(Answer::Exported { bytes, .. }) if !error => {
             std::fs::write(&out, bytes)

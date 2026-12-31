@@ -9,6 +9,8 @@ impl<E: Engine> Controller<E> {
             return self.notify(out, self.not_now("export"));
         }
         let file_kind = kind.file_kind();
+        // Why the record has no trace although one belongs to it: said with the preview.
+        let mut trace_left_out = None;
         let built: Built = match kind {
             ExportKind::RunRecord { trace, payloads } => match &mut self.run {
                 None => return self.notify(out, self.not_now("export")),
@@ -33,7 +35,14 @@ impl<E: Engine> Controller<E> {
                     }
                     // The whole trace, assembled by replay where the Host kept only the records
                     // since the last checkpoint (DATA-008).
-                    let records = if trace { run.full_trace() } else { None };
+                    let records = match trace.then(|| run.whole_trace()) {
+                        Some(Ok(records)) => Some(records),
+                        Some(Err(why)) => {
+                            trace_left_out = Some(why);
+                            None
+                        }
+                        None => None,
+                    };
                     let contents = Contents {
                         run: Some(run.run_toml()),
                         trace: records,
@@ -106,6 +115,9 @@ impl<E: Engine> Controller<E> {
             ExportKind::ParentRecord => match &self.parent_record {
                 None => return self.notify(out, self.not_now("export")),
                 Some(contents) => {
+                    if contents.trace.is_none() {
+                        trace_left_out = Some(TraceLeftOut::NotHeld);
+                    }
                     let run = contents.run.as_ref().expect("a kept record has run.toml");
                     let modules = run
                         .inputs
@@ -166,6 +178,7 @@ impl<E: Engine> Controller<E> {
                     bytes: bytes.len() as u64,
                     payloads,
                     modules,
+                    trace_left_out,
                 };
                 out.push(Message::Notification(Code::ExportPreview.notification(
                     Scope::file(&name),
@@ -175,11 +188,18 @@ impl<E: Engine> Controller<E> {
                         Value::Enum(if payloads { "yes" } else { "no" }.into()),
                     ],
                 )));
-                if confirmed {
+                // A record asked for with its trace is not written without it on the strength
+                // of a confirmation given for more: the preview says what is left out, and the
+                // record without its trace is then asked for as such. The parent's record is
+                // what there is of it.
+                let asked_more = trace_left_out.is_some()
+                    && matches!(kind, ExportKind::RunRecord { trace: true, .. });
+                if confirmed && !asked_more {
                     out.push(Message::Answer(Answer::Exported {
                         kind: file_kind,
                         name,
                         bytes,
+                        trace_left_out,
                     }));
                 } else {
                     out.push(Message::Answer(Answer::Preview(preview)));

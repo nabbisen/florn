@@ -152,6 +152,9 @@ fn both_catalogues_cover_every_code_and_enumeration_exactly() {
                 || k.starts_with("class.")
                 || k.starts_with("fault.")
                 || k == "timeline.unknown-intervention"
+                // Why an exported record has no trace: a whole sentence with nothing to put in.
+                || k.starts_with("files.trace-left-out.")
+                || k == "files.parent-left-out"
         });
         assert!(
             word || !placeholders(&text(&en)).is_empty(),

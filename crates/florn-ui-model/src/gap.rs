@@ -14,7 +14,9 @@
 //! the records asked for or says why not (RFC 009 rule 9). "Not now" (mid-instant) leaves what
 //! is to be read as it was, and it is asked again at the next stop; "out of range" (before a
 //! branch's point or a resumed checkpoint) is a range this run can never read, which is **not
-//! held**; and an empty answer is the trace's end, never a finished fill.
+//! held**; and an empty answer is the trace's end, never a finished fill. A refusal speaks for
+//! the window refused and no more: the fill goes on with the next one, and what is not held
+//! reaches from the last record read before the refused window to the first read after it.
 //!
 //! **A move back is a stop too.** The series let go of what they could not keep, and the way back
 //! writes the display only from the checkpoint it was replayed from, so what lies before is read
@@ -53,6 +55,11 @@ pub struct Gap {
     stale: u8,
     /// The tick of the last record the fill has read forward.
     read_to: Option<u64>,
+    /// The tick of the oldest record the fill has read backward.
+    read_from: Option<u64>,
+    /// Records read forward were refused as out of range and the one after them has not been
+    /// read: the tick from which samples may be lacking, and that record.
+    hole: Option<(u64, u64)>,
 }
 
 impl ViewModel {
@@ -104,6 +111,13 @@ impl ViewModel {
         if self.gap.from.is_some() {
             self.series.fill(entries);
         }
+        // The first record after refused ones closes what was not held for them.
+        if let (Some((from, after)), Some(first)) = (self.gap.hole, entries.first())
+            && self.gap.inflight.unwrap_or(self.trace_seen) == after
+        {
+            self.not_held(from, tick_of(first));
+            self.gap.hole = None;
+        }
         let Some(start) = self.gap.inflight.take() else {
             return false;
         };
@@ -114,7 +128,9 @@ impl ViewModel {
             return true;
         };
         let (oldest, newest) = (tick_of(oldest), tick_of(newest));
-        if !self.gap.backward {
+        if self.gap.backward {
+            self.gap.read_from = Some(oldest);
+        } else {
             self.gap.read_to = Some(newest);
         }
         let next = start + entries.len() as u64;
@@ -161,6 +177,10 @@ impl ViewModel {
             return;
         }
         if self.trace_seen >= self.records_available {
+            // Nothing was read after what was refused: up to the instant reached.
+            if let Some((from, _)) = self.gap.hole.take() {
+                self.not_held(from, self.run.now.map_or(0, |a| a.tick));
+            }
             // The whole trace has been read into the series: they lack only what their rings
             // cannot keep, and what was before the trace (a run from a checkpoint).
             if self.gap.whole {
@@ -175,7 +195,8 @@ impl ViewModel {
     }
 
     /// A window of the trace was refused (RFC 009 rule 9). Not now: what was to be read is as it
-    /// was, and is asked at the next stop. Out of range: it is never asked again.
+    /// was, and is asked at the next stop. Out of range: that window is never asked again, and
+    /// the rest still is.
     pub(crate) fn window_refused(&mut self, out_of_range: bool) {
         if self.gap.stale > 0 {
             self.gap.stale -= 1;
@@ -185,24 +206,28 @@ impl ViewModel {
             return;
         }
         match self.gap.inflight.take() {
-            // The timeline's own.
-            None if !out_of_range => return,
+            // The timeline's own. A window asked before the run's first record was known is
+            // passed by `fetch_trace`; anything else is skipped, and the series lack it.
             None => {
-                // Before the run's first record, which `fetch_trace` passes; anything else is
-                // not a point this view knows of, and the timeline goes on from the end.
+                if !out_of_range {
+                    return;
+                }
                 if self.trace_seen >= self.trace_start {
-                    self.trace_seen = self.records_available;
+                    let read = self
+                        .timeline
+                        .entries
+                        .iter()
+                        .rev()
+                        .find(|e| e.record.is_some())
+                        .map_or(0, |e| e.at.tick);
+                    self.trace_seen =
+                        (self.trace_seen + self.window_asked).min(self.records_available);
+                    self.refused_to(self.trace_seen, read);
                 }
             }
             Some(start) => {
                 if out_of_range && start >= self.trace_start {
-                    // Nor is this one known of: nothing of the fill is claimed.
-                    let now = self.run.now.map_or(0, |a| a.tick);
-                    if let Some(from) = self.gap.from {
-                        self.not_held(from.max(self.gap.read_to.unwrap_or(0)), now);
-                    }
-                    self.gap.refill = None;
-                    self.gap.whole = false;
+                    self.pass_refused_fill(start);
                 }
             }
         }
@@ -211,6 +236,40 @@ impl ViewModel {
         if out_of_range {
             self.step_fill();
         }
+    }
+
+    /// The fill's window from the record `start` is out of range.
+    fn pass_refused_fill(&mut self, start: u64) {
+        let Some((_, end)) = self.gap.refill else {
+            return;
+        };
+        if !self.gap.backward {
+            let after = end.min(start + u64::from(Query::MAX_WINDOW));
+            self.gap.refill = (after < end).then_some((after, end));
+            let read = self.gap.read_to.unwrap_or(0);
+            self.refused_to(after, read);
+            return;
+        }
+        // Backward: every window before this one begins before the run's first record too. What
+        // was read after it stands.
+        let to = self
+            .gap
+            .read_from
+            .unwrap_or_else(|| self.run.now.map_or(0, |a| a.tick));
+        self.not_held(0, to);
+        self.gap.refill = None;
+        self.gap.whole = false;
+    }
+
+    /// The records before `after` were refused, the last read before them at the tick `read`:
+    /// what is lost and lies there may be lacking until the record `after` says from where on it
+    /// is not.
+    fn refused_to(&mut self, after: u64, read: u64) {
+        let Some(from) = self.gap.from else {
+            return;
+        };
+        let from = self.gap.hole.map_or(from.max(read), |(f, _)| f);
+        self.gap.hole = Some((from, after));
     }
 
     /// The run has none of its records before the `records`th, the last of those at the tick
@@ -294,6 +353,8 @@ impl ViewModel {
             inflight: None,
             stale,
             read_to: None,
+            read_from: None,
+            hole: None,
         };
         if let Some(f) = from {
             let seen = self.trace_seen;

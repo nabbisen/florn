@@ -36,8 +36,8 @@ use florn_control::message::{
 };
 use florn_control::{
     Answer, At, Command, Ends, ExportKind, FieldValue, FileKind, Message, Notification, Pacing,
-    Progress, Query, Residency, RunState, Scope, SeedChoice, Severity, Subscription, Unit, Value,
-    intervention_content,
+    Progress, Query, Residency, RunState, Scope, SeedChoice, Severity, Subscription, TraceLeftOut,
+    Unit, Value, intervention_content,
 };
 
 pub use draft::Draft;
@@ -373,6 +373,9 @@ pub struct ViewModel {
     pub admitted: Vec<ModuleSummary>,
     /// The last export's preview (§3.9: explicit and previewed), until confirmed or dismissed.
     pub preview: Option<ExportPreview>,
+    /// The record of the run branched from is kept without its trace, and why: the Host kept it
+    /// for the person unasked, so it is said here (RFC 009, amended 2026-12-31).
+    pub parent_left_out: Option<TraceLeftOut>,
     /// The run's kept checkpoints (RFC 009 rule 3), as the Host last listed them.
     pub checkpoints: Vec<CheckpointSummary>,
     /// The last confirmed export: the file to hand to the person, taken by the shell.
@@ -407,6 +410,10 @@ pub struct ViewModel {
     /// Trace records fetched so far, and whether a window is on its way.
     trace_seen: u64,
     window_pending: bool,
+    /// How many records the timeline's window on its way was asked for.
+    window_asked: u64,
+    /// The name of the parent's record asked for at a branch, until it arrives.
+    parent_record: Option<String>,
     /// The samples the display dropped, and the fill that makes them good (RFC 017 rule 3).
     gap: gap::Gap,
     stream: stream::Stream,
@@ -1354,11 +1361,35 @@ impl ViewModel {
                     summary: Some(module.clone()),
                 });
             }
-            Answer::Preview(p) => self.preview = Some(p.clone()),
-            Answer::Exported { kind, name, bytes } => {
-                self.preview = None;
-                let keep_only = self.pending_export == Some(ExportKind::ParentRecord);
-                self.pending_export = None;
+            Answer::Preview(p) => {
+                // What is shown is what a confirmation writes: a record whose trace is left out
+                // is asked for without it.
+                if p.trace_left_out.is_some()
+                    && let Some(ExportKind::RunRecord { payloads, .. }) = self.pending_export
+                {
+                    self.pending_export = Some(ExportKind::RunRecord {
+                        trace: false,
+                        payloads,
+                    });
+                }
+                self.preview = Some(p.clone());
+            }
+            Answer::Exported {
+                kind,
+                name,
+                bytes,
+                trace_left_out,
+            } => {
+                // The parent's record of a branch is known by its name, not by what was asked
+                // last: the person may ask for an export while it is on its way.
+                let keep_only = self.parent_record.as_ref() == Some(name);
+                if keep_only {
+                    self.parent_record = None;
+                    self.parent_left_out = *trace_left_out;
+                } else {
+                    self.preview = None;
+                    self.pending_export = None;
+                }
                 self.exported = Some(Exported {
                     kind: *kind,
                     name: name.clone(),
@@ -1547,6 +1578,7 @@ impl ViewModel {
         self.unread_before = 0;
         self.unreadable_to = None;
         self.unheld.clear();
+        self.parent_left_out = None;
         self.records_available = 0;
         self.reset_gap(None);
         self.status.dropped = 0;
@@ -1571,6 +1603,7 @@ impl ViewModel {
         }
         let count = (self.records_available - self.trace_seen).min(u64::from(Query::MAX_WINDOW));
         self.window_pending = true;
+        self.window_asked = count;
         self.query(Query::TraceWindow {
             from: self.trace_seen,
             count: count as u32,
@@ -1782,7 +1815,13 @@ impl ViewModel {
                     self.branching = Some(parent.clone());
                     self.run.parent = Some((*at, parent.clone()));
                     // The parent's record is kept in origin storage (rule 11), not written out.
-                    self.confirm_export(ExportKind::ParentRecord);
+                    self.parent_left_out = None;
+                    self.parent_record =
+                        Some(format!("{parent}.{}", FileKind::RunRecord.extension()));
+                    self.command(Command::Export {
+                        kind: ExportKind::ParentRecord,
+                        confirmed: true,
+                    });
                 }
             }
             "domain.event" => {

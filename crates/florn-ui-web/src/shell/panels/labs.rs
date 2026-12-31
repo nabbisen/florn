@@ -4,7 +4,7 @@ use super::{roving, tabindex};
 use crate::shell::i18n_gen::i18n::*;
 use crate::shell::{Shared, catalogue, lang_of};
 use florn_ui_model::Selection;
-use florn_ui_model::florn_control::message::ExportPreview;
+use florn_ui_model::florn_control::message::{ExportPreview, TraceLeftOut};
 use florn_ui_model::florn_control::{Ends, ExportKind, Notification, Scope, Severity, Value};
 use leptos::prelude::*;
 
@@ -62,6 +62,16 @@ pub(super) fn Files(shared: Shared) -> impl IntoView {
         rev.track();
         sv.with_value(|s| s.read(|vm| vm.preview.clone()).flatten())
     };
+    // A parent's record that was kept without its trace (RFC 009, amended 2026-12-31).
+    let parent_left_out = move || -> String {
+        rev.track();
+        let kept_without = sv.with_value(|s| s.read(|vm| vm.parent_left_out.is_some()));
+        if kept_without == Some(true) {
+            catalogue::label(lang_of(i18n.get_locale()), "files.parent-left-out", &[])
+        } else {
+            String::new()
+        }
+    };
     // Origin storage's files (RFC 009 rule 16): kind, name, key, size.
     let files = move || -> Vec<(String, String, String, u64)> {
         rev.track();
@@ -115,6 +125,7 @@ pub(super) fn Files(shared: Shared) -> impl IntoView {
             <p class="help">{t!(i18n, files.replay_note)}</p>
             <h3 id="files-title">{t!(i18n, files.stored)}</h3>
             <p class="help" id="storage-note">{storage_note}</p>
+            <p id="parent-left-out" class="problems">{parent_left_out}</p>
             <ul class="files list" id="files" on:keydown=roving>{move || { let list = files(); if list.is_empty() { vec![view! { <li class="help">{t!(i18n, files.none_stored)}</li> }.into_any()] } else { list.into_iter().enumerate().map(|(i, (kind, name, key, bytes))| {
                 let (k1, k2, attr) = (key.clone(), key.clone(), key);
                 let text = catalogue::label(lang_of(i18n.get_locale()), "files.item", &[("kind", catalogue::enum_text(lang_of(i18n.get_locale()), "file-kind", &kind)), ("name", name), ("bytes", catalogue::value_text(lang_of(i18n.get_locale()), None, &Value::Bytes(bytes)))]);
@@ -129,6 +140,7 @@ pub(super) fn Files(shared: Shared) -> impl IntoView {
                     <div class="preview" id="export-preview" role="dialog" aria-labelledby="preview-title">
                         <h3 id="preview-title">{t!(i18n, files.preview_title)}</h3>
                         <p>{catalogue::label(lang_of(i18n.get_locale()), "files.preview", &[("kind", catalogue::enum_text(lang_of(i18n.get_locale()), "file-kind", &kind)), ("size", catalogue::group(p.bytes)), ("payloads", payloads)])}</p>
+                        {p.trace_left_out.map(|why| view! { <p id="preview-left-out" class="problems">{catalogue::label(lang_of(i18n.get_locale()), left_out_key(why), &[])}</p> })}
                         <ul>{modules.into_iter().map(|m| view! { <li>{m}</li> }).collect_view()}</ul>
                         <button type="button" id="export-confirm" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.confirm_pending_export()))>{t!(i18n, files.confirm)}</button>
                         <button type="button" id="export-cancel" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.dismiss_preview()))>{t!(i18n, cancel)}</button>
@@ -136,6 +148,15 @@ pub(super) fn Files(shared: Shared) -> impl IntoView {
                 }
             })}
         </section>
+    }
+}
+
+/// The catalogue's sentence for why a record is written without its trace.
+fn left_out_key(why: TraceLeftOut) -> &'static str {
+    match why {
+        TraceLeftOut::InsideInstant => "files.trace-left-out.inside-instant",
+        TraceLeftOut::NotHeld => "files.trace-left-out.not-held",
+        TraceLeftOut::Unreadable => "files.trace-left-out.unreadable",
     }
 }
 

@@ -15,8 +15,8 @@ use florn_control::message::{
 };
 use florn_control::{
     Answer, At, CONTROL_VERSION, Code, Command, Envelope, ExportKind, FileKind, Message, Pacing,
-    Progress, Query, RunState, Scope, SeedChoice, Subscription, SubscriptionKind, Unit, Value,
-    decode, encode,
+    Progress, Query, RunState, Scope, SeedChoice, Subscription, SubscriptionKind, TraceLeftOut,
+    Unit, Value, decode, encode,
 };
 use florn_engine::Engine;
 use florn_kernel::{Advance, Digest, Record};
