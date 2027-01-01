@@ -1053,6 +1053,9 @@ for (const name of browsers) {
     check(s.now === cpInstant && s.files.some((f) => f.kind === "checkpoint"), `${name}: P3 the checkpoint loads at its instant and is kept under Files`, { now: s.now, instant: cpInstant, files: s.files.map((f) => `${f.kind}:${f.name}`) });
     // PR-77f: the status line stands there too, and a record of this run says that it lacks
     // the records from the start.
+    // The shown instant comes with the display stream and the run's `now` with a reply: they can
+    // arrive apart, so it is waited for too.
+    s = await until(again.page, (x) => x.instant === cpInstant, 15000, "the checkpoint's instant shown").catch(() => state(again.page));
     // The panels re-render a few times a second (rule 39): the line follows the state.
     await sleep(600);
     const line = await again.page.textContent("#status-instant");
