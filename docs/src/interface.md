@@ -58,7 +58,7 @@ A `message` names the actor's port and writes its bytes as hexadecimal text: `po
 
 The world inspector shows the checkpoints the Host keeps, with their instants and the memory they use. "Take a checkpoint now" adds one at the next instant boundary; "Export" writes one as a `.florn-checkpoint` file after a preview; "Load a checkpoint…" under Files starts a run from such a file, which must be of the same scenario and modules, or it is refused with the field named. "Branch from here" ends the current run and starts a new one from this instant with the same inputs so far; the branch's inspector names the parent and the instant, the timeline marks it, and the parent's record is kept under Files to export or replay. A branch begins at its instant: going back stops there.
 
-"Export run record" writes the run's whole trace or none. Where it cannot be read whole the preview says so before anything is written: inside an instant (complete it with one "one instant" step and export again), after "Branch from here", and in a run started from a checkpoint file, where the records from the start are not this run's. A parent's record kept at a branch without its trace is said under Files.
+"Export run record" writes the run's whole trace or none. Where it cannot be read whole the preview says so before anything is written: inside an instant (complete it with one "one instant" step and export again; a run that has ended there cannot complete it, so write the file as it is, or use "Go to…" with an earlier time first), after "Branch from here", and in a run started from a checkpoint file, where the records from the start are not this run's. A parent's record kept at a branch without its trace is said under Files.
 
 ## Actors beyond the capacity
 

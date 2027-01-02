@@ -5,7 +5,9 @@ use crate::shell::i18n_gen::i18n::*;
 use crate::shell::{Shared, catalogue, lang_of};
 use florn_ui_model::Selection;
 use florn_ui_model::florn_control::message::{ExportPreview, TraceLeftOut};
-use florn_ui_model::florn_control::{Ends, ExportKind, Notification, Scope, Severity, Value};
+use florn_ui_model::florn_control::{
+    Ends, ExportKind, Notification, RunState, Scope, Severity, Value,
+};
 use leptos::prelude::*;
 
 #[component]
@@ -136,11 +138,13 @@ pub(super) fn Files(shared: Shared) -> impl IntoView {
                 let kind = p.kind.as_str().to_string();
                 let payloads = if p.payloads { t_string!(i18n, yes).to_string() } else { t_string!(i18n, no).to_string() };
                 let modules: Vec<String> = p.modules.iter().map(|(n, h)| format!("{n} {h}")).collect();
+                // The preview is drawn again as the run changes: it can end while this is open.
+                let ended = sv.with_value(|s| s.read(|vm| vm.run.state == RunState::Ended).unwrap_or(false));
                 view! {
                     <div class="preview" id="export-preview" role="dialog" aria-labelledby="preview-title">
                         <h3 id="preview-title">{t!(i18n, files.preview_title)}</h3>
                         <p>{catalogue::label(lang_of(i18n.get_locale()), "files.preview", &[("kind", catalogue::enum_text(lang_of(i18n.get_locale()), "file-kind", &kind)), ("size", catalogue::group(p.bytes)), ("payloads", payloads)])}</p>
-                        {p.trace_left_out.map(|why| view! { <p id="preview-left-out" class="problems">{catalogue::label(lang_of(i18n.get_locale()), left_out_key(why), &[])}</p> })}
+                        {p.trace_left_out.map(|why| view! { <p id="preview-left-out" class="problems">{catalogue::label(lang_of(i18n.get_locale()), left_out_key(why, ended), &[])}</p> })}
                         <ul>{modules.into_iter().map(|m| view! { <li>{m}</li> }).collect_view()}</ul>
                         <button type="button" id="export-confirm" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.confirm_pending_export()))>{t!(i18n, files.confirm)}</button>
                         <button type="button" id="export-cancel" on:click=move |_| sv.with_value(|s| s.update(|vm| vm.dismiss_preview()))>{t!(i18n, cancel)}</button>
@@ -151,9 +155,12 @@ pub(super) fn Files(shared: Shared) -> impl IntoView {
     }
 }
 
-/// The catalogue's sentence for why a record is written without its trace.
-fn left_out_key(why: TraceLeftOut) -> &'static str {
+/// The catalogue's sentence for why a record is written without its trace. A run that has ended
+/// inside an instant cannot complete it, and Step there begins a new run: its sentence advises
+/// neither (RFC 009).
+fn left_out_key(why: TraceLeftOut, ended: bool) -> &'static str {
     match why {
+        TraceLeftOut::InsideInstant if ended => "files.trace-left-out.ended-inside-instant",
         TraceLeftOut::InsideInstant => "files.trace-left-out.inside-instant",
         TraceLeftOut::NotHeld => "files.trace-left-out.not-held",
         TraceLeftOut::Unreadable => "files.trace-left-out.unreadable",

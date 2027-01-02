@@ -173,9 +173,14 @@ pub(super) fn ChartTwin(shared: Shared) -> impl IntoView {
         sv.with_value(|s| {
             s.read(|vm| {
                 vm.incomplete_from().map(|from| {
+                    let key = if vm.fill_needs_move_back() {
+                        "market.incomplete-ended"
+                    } else {
+                        "market.incomplete"
+                    };
                     catalogue::label(
                         lang(),
-                        "market.incomplete",
+                        key,
                         &[("time", time_text(from, vm.plots.seconds_per_tick))],
                     )
                 })

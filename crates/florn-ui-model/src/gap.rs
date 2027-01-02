@@ -60,6 +60,8 @@ pub struct Gap {
     /// Records read forward were refused as out of range and the one after them has not been
     /// read: the tick from which samples may be lacking, and that record.
     hole: Option<(u64, u64)>,
+    /// The last window answered was refused as not now.
+    refused: bool,
 }
 
 impl ViewModel {
@@ -74,6 +76,16 @@ impl ViewModel {
     /// until the last window has been read.
     pub fn filling(&self) -> bool {
         self.gap.from.is_some()
+    }
+
+    /// Whether the fill waits for a stop that will not come (RFC 017 rule 3): the run has ended
+    /// inside an instant, where a window refused as not now is refused for good. Only a move back
+    /// fills what was lost.
+    pub fn fill_needs_move_back(&self) -> bool {
+        self.run.state == RunState::Ended
+            && self.gap.refused
+            && !self.window_pending
+            && self.incomplete_from().is_some()
     }
 
     /// Samples from the tick `from` on were lost: the first loss of the run marks where the
@@ -108,6 +120,7 @@ impl ViewModel {
             self.gap.stale -= 1;
             return true;
         }
+        self.gap.refused = false;
         if self.gap.from.is_some() {
             self.series.fill(entries);
         }
@@ -205,6 +218,7 @@ impl ViewModel {
         if !std::mem::take(&mut self.window_pending) {
             return;
         }
+        self.gap.refused = !out_of_range;
         match self.gap.inflight.take() {
             // The timeline's own. A window asked before the run's first record was known is
             // passed by `fetch_trace`; anything else is skipped, and the series lack it.
@@ -355,6 +369,7 @@ impl ViewModel {
             read_to: None,
             read_from: None,
             hole: None,
+            refused: false,
         };
         if let Some(f) = from {
             let seen = self.trace_seen;

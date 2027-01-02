@@ -1,5 +1,5 @@
 use super::*;
-use florn_control::message::{Answer, control_invalid};
+use florn_control::message::{Answer, control_invalid, control_not_now};
 use florn_control::{At, Message};
 
 #[test]
@@ -157,4 +157,46 @@ fn a_refused_window_of_a_fill_backward_keeps_what_was_read_after_it() {
     assert_eq!(asked(&mut vm), [0u64; 0]);
     assert_eq!(vm.unheld(), [(0, 80)]);
     assert!(!vm.filling());
+}
+
+fn not_now(vm: &mut ViewModel) {
+    vm.apply(&Message::Notification(control_not_now(
+        "trace-window",
+        RunState::Ended,
+    )));
+}
+
+#[test]
+fn only_a_run_that_has_ended_with_its_window_refused_needs_a_move_back_to_fill() {
+    let mut vm = filling();
+    assert!(!vm.fill_needs_move_back(), "the window is on its way");
+    not_now(&mut vm);
+    assert!(
+        !vm.fill_needs_move_back(),
+        "a paused run has a later stop, as after a step of one event"
+    );
+    vm.run.state = RunState::Ended;
+    assert!(vm.fill_needs_move_back());
+    vm.step_fill();
+    assert!(!vm.fill_needs_move_back(), "asked again: not yet answered");
+    // An answer that holds nothing leaves what is to be read, with nothing on its way.
+    vm.apply(&Message::Answer(Answer::TraceWindow(Vec::new())));
+    assert!(vm.incomplete_from().is_some());
+    assert!(
+        !vm.fill_needs_move_back(),
+        "an answered window is no refusal"
+    );
+}
+
+#[test]
+fn a_run_that_ended_and_is_still_being_filled_does_not_ask_for_a_move_back() {
+    let mut vm = filling();
+    vm.run.state = RunState::Ended;
+    assert!(!vm.fill_needs_move_back());
+    not_now(&mut vm);
+    vm.reset_gap(Some(100));
+    assert!(
+        !vm.fill_needs_move_back(),
+        "a move back forgets the refusal"
+    );
 }

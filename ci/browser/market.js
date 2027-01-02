@@ -580,8 +580,105 @@ for (const name of browsers) {
   await writeFile(circuit, (await readFile(join(root, "scenarios/motor-lab.toml"), "utf8")).replace(/^end = .*$/m, 'end = "180000000000ns"'));
   const long = join(dir, "long.toml");
   await writeFile(long, (await readFile(join(root, "scenarios/market-lab.toml"), "utf8")).replace(/^end = .*$/m, 'end = "1800000000000ns"'));
+  // A run that stops inside an instant (PR-77h): `agent-fault-stop` with a second faulting agent on
+  // the same timers, its stop at 30 s and its orders twenty times as often, so that a page that does
+  // not draw loses samples before the stop.
+  const stopped = join(dir, "stopped.toml");
+  {
+    const swap = (text, was, is) => {
+      if (!text.includes(was)) throw new Error(`agent-fault-stop.toml has no ${was}`);
+      return text.replace(was, is);
+    };
+    let t = await readFile(join(root, "scenarios/agent-fault-stop.toml"), "utf8");
+    t = swap(t, 'end = "1000000000ns"', 'end = "60000000000ns"');
+    t = swap(t, 'mean-gap = "5000000ns"', 'mean-gap = "250000ns"');
+    t = swap(t, 'after = "100000000ns"', 'after = "30000000000ns"');
+    t = swap(t, '{ id = 1, name = "s1", type = "market/session" }]', '{ id = 1, name = "s1", type = "market/session" }, { id = 2, name = "s2", type = "market/session" }]');
+    const faulter = t.slice(t.indexOf("[[actors]]\nid = 3"), t.indexOf("[[connections]]\nid = 100"));
+    t = swap(t, faulter, faulter + swap(faulter, 'id = 3\nname = "faulter"', 'id = 4\nname = "second"'));
+    t += '\n[[connections]]\nid = 102\nname = "second"\ntype = "market/session"\nports = ["venue.s2", "second.venue"]\n[connections.attrs]\nlatency = "1000000ns"\n';
+    await writeFile(stopped, t);
+  }
   for (const [kind, at] of [["shared", origin], ["messages", plain.origin]]) {
     const under = `${name}: M8 (${kind})`;
+    // Every advice of a run ended inside an instant can be followed (PR-77h; RFC 009, RFC 017
+    // rule 3): neither Step, which begins a new run, nor a later stop, which does not come.
+    try {
+      const faulted = async () => {
+        const app = await openApp(context, "?sw=0", { at, init: holdFrames });
+        // The words are read in both languages: an earlier check's choice is not relied on.
+        await app.page.click("#lang-en");
+        await importModule(app.page, "agent_fault.wasm");
+        await openScenarioFile(app.page, stopped, 4);
+        await app.page.selectOption("#speed", "0");
+        return app;
+      };
+      const inJapanese = async (page, sel) => {
+        await page.click("#lang-ja");
+        await sleep(300);
+        const said = await text(page, sel);
+        await page.click("#lang-en");
+        await sleep(300);
+        return said;
+      };
+      const drawn = await faulted();
+      await drawn.page.click("#run");
+      await until(drawn.page, (x) => x.state === "ended", 180000, "the run stopped");
+      await settled(drawn.page);
+      const first = await previewOfRecord(drawn.page);
+      const ja = await inJapanese(drawn.page, "#preview-left-out");
+      check(/ended inside an instant/.test(first.said) && /Write the file/.test(first.said) && /Go to…/.test(first.said) && !/Step/.test(first.said), `${under} a run ended inside an instant: the export's advice does not say to press Step`, { said: first.said });
+      check(/時点の途中で終了/.test(ja) && /ファイルを書き出す/.test(ja) && /時刻へ移動…/.test(ja) && !/ステップ/.test(ja), `${under} a run ended inside an instant: the export's advice in Japanese`, { said: ja });
+      // Both acts the advice names: the file as it is, and an earlier time with its trace.
+      const lean = await confirmed(drawn.page);
+      await goTo(drawn.page, 20000000000, "the stopped run, moved back");
+      const earlier = await previewOfRecord(drawn.page);
+      const full = await confirmed(drawn.page);
+      check(!lean.includes("trace/0.bin") && earlier.said === "" && full.includes("trace/0.bin"), `${under} a run ended inside an instant: both acts of the advice keep what it says`, { lean: lean.length, said: earlier.said, full: full.length });
+      // A preview left open while the run comes to its stop: opened inside an instant of the
+      // paused run, which has the other advice.
+      let paused = { said: "" };
+      for (let i = 0; i < 40 && !paused.said; i++) {
+        await drawn.page.click("#step");
+        await settled(drawn.page);
+        paused = await previewOfRecord(drawn.page);
+        if (!paused.said) await drawn.page.click("#export-cancel");
+      }
+      await drawn.page.click("#run");
+      await until(drawn.page, (x) => x.state === "ended", 180000, "the run stopped again");
+      await settled(drawn.page);
+      const open_ = await text(drawn.page, "#preview-left-out");
+      check(/one instant/.test(paused.said) && /ended inside an instant/.test(open_) && !/Step/.test(open_), `${under} a run ended inside an instant: a preview open as it stops changes its advice`, { paused: paused.said, stopped: open_ });
+      await drawn.page.click("#export-cancel");
+      check(drawn.errors.length === 0, `${under} no error of the application in the console (a stopped run's export)`, { errors: drawn.errors.slice(0, 3) });
+      await drawn.page.close();
+
+      const { page, errors } = await faulted();
+      await page.click("#run");
+      await sleep(100);
+      await page.evaluate(() => window.holdFrames());
+      await until(page, (x) => x.state === "ended", 180000, "the run stopped, not drawn");
+      await page.evaluate(() => window.releaseFrames());
+      const lost = await settled(page);
+      const note = await text(page, "#market-incomplete");
+      const noteJa = await inJapanese(page, "#market-incomplete");
+      check(lost.dropped > 0 && lost.market.incomplete && /ended inside an instant/.test(note) && /Go to…/.test(note) && !/when the run stops/.test(note), `${under} a run ended inside an instant: the chart's note promises no fill at a stop`, { dropped: lost.dropped, incomplete: lost.market.incomplete, note });
+      check(/時点の途中で終了/.test(noteJa) && /時刻へ移動…/.test(noteJa) && !/止まると/.test(noteJa), `${under} a run ended inside an instant: the chart's note in Japanese`, { note: noteJa });
+      await goTo(page, 20000000000, "the run lost in, moved back");
+      await until(page, (x) => x.state !== "running" && !x.market.filling && !x.market.incomplete, 120000, "the lost part is read");
+      const got = await whole(page);
+      const rows = await chartRows(page);
+      const fresh = await faulted();
+      await goTo(fresh.page, 20000000000, "the run compared with");
+      await whole(fresh.page);
+      const seen = against(rows, await chartRows(fresh.page));
+      check(seen.falseNone.length === 0 && seen.wrongBars === 0 && seen.notHeld === 0 && seen.bars === seen.want && (await text(page, "#market-incomplete")) === "", `${under} a run ended inside an instant: going to an earlier time fills what was lost, as the note says`, { ...seen, falseNone: seen.falseNone.slice(0, 3), instant: got.instant, dropped: got.dropped });
+      check(errors.length === 0, `${under} no error of the application in the console (a stopped run's note)`, { errors: errors.slice(0, 3) });
+      await page.close();
+      await fresh.page.close();
+    } catch (err) {
+      check(false, `${under} a run ended inside an instant`, { error: String(err).split("\n").slice(0, 6).join(" | ") });
+    }
     // Without the service worker: it adds the isolation headers to the pages after the first.
     const opened = async () => {
       const app = await openApp(context, "?sw=0", { at, init: holdFrames });
